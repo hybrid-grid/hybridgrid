@@ -3,6 +3,7 @@ package server
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -365,6 +366,7 @@ func (s *Server) Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResp
 	var flutterConfig *pb.FlutterConfig
 	var unityConfig *pb.UnityConfig
 	var nodeConfig *pb.NodeConfig
+	var rustConfig *pb.RustConfig
 	switch req.BuildType {
 	case pb.BuildType_BUILD_TYPE_FLUTTER:
 		flutterConfig = req.GetFlutterConfig()
@@ -380,6 +382,11 @@ func (s *Server) Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResp
 		nodeConfig = req.GetNodeConfig()
 		if nodeConfig == nil || nodeConfig.GetTscProject() == "" {
 			return nil, status.Error(codes.InvalidArgument, "node_config.tsc_project required")
+		}
+	case pb.BuildType_BUILD_TYPE_RUST:
+		rustConfig = req.GetRustConfig()
+		if rustConfig == nil || len(rustConfig.GetRustcArgs()) == 0 {
+			return nil, status.Error(codes.InvalidArgument, "rust_config.rustc_args required")
 		}
 	default:
 		return nil, status.Error(codes.Unimplemented, "use Compile for compilation tasks")
@@ -415,6 +422,7 @@ func (s *Server) Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResp
 		FlutterConfig:  flutterConfig,
 		UnityConfig:    unityConfig,
 		NodeConfig:     nodeConfig,
+		RustConfig:     rustConfig,
 		OpenDeps:       openDeps,
 		SourceArchive:  req.SourceArchive,
 		TimeoutSeconds: req.TimeoutSeconds,
@@ -422,6 +430,15 @@ func (s *Server) Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResp
 	})
 	if err != nil {
 		atomic.AddInt64(&s.failedTasks, 1)
+		if rustConfig != nil {
+			// The rustc wrapper must tell a compile error (a response)
+			// from not being able to compile here (an error), which it
+			// answers by compiling locally.
+			if errors.Is(err, executor.ErrRustcMismatch) {
+				return nil, status.Error(codes.FailedPrecondition, err.Error())
+			}
+			return nil, status.Errorf(codes.Internal, "rustc task failed on worker: %v", err)
+		}
 		return &pb.BuildResponse{
 			Status:   pb.TaskStatus_STATUS_FAILED,
 			ExitCode: 1,

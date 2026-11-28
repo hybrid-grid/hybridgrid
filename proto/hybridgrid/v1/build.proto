@@ -87,6 +87,17 @@ message RustConfig {
   string target = 2;                // e.g., aarch64-linux-android
   repeated string features = 3;
   bool release = 4;
+
+  // One rustc invocation of a library crate, sent by `hgbuild cargo`
+  // (hgbuild as RUSTC_WRAPPER). The source archive holds every input
+  // file at its absolute client path; in args, absolute paths are
+  // prefixed with "{{HG_ROOT}}", which the worker replaces with the
+  // directory it extracted the archive into.
+  repeated string rustc_args = 5;
+  string cwd = 6;                   // client working directory (absolute)
+  map<string, string> env = 7;      // CARGO_* and env!-tracked variables
+  string rustc_version = 8;         // client `rustc -vV`; must match exactly
+  string out_dir = 9;               // --out-dir (absolute); outputs are relative to it
 }
 
 message GoConfig {
@@ -150,6 +161,7 @@ message CocosCapability {
 message RustCapability {
   repeated string toolchains = 1;
   repeated string targets = 2;
+  string version_verbose = 3;       // `rustc -vV` of the rustc on PATH
 }
 
 message GoCapability {

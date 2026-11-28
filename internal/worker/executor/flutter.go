@@ -3,6 +3,7 @@ package executor
 import (
 	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -496,6 +497,15 @@ func extractSourceArchive(dest string, data []byte) error {
 		}
 
 		return nil
+	}
+
+	if len(data) >= 2 && data[0] == 0x1f && data[1] == 0x8b {
+		gz, err := gzip.NewReader(bytes.NewReader(data))
+		if err != nil {
+			return fmt.Errorf("failed to open gzip archive: %w", err)
+		}
+		defer gz.Close()
+		return extractTarStream(dest, tar.NewReader(gz))
 	}
 
 	return extractTarStream(dest, tar.NewReader(bytes.NewReader(data)))

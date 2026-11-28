@@ -41,6 +41,10 @@ func (s *Server) dispatchBuild(ctx context.Context, req *pb.BuildRequest, buildI
 		return s.handleTscBuild(ctx, req, buildID)
 	}
 
+	if req.GetRustConfig() != nil {
+		return s.handleRustBuild(ctx, req, buildID)
+	}
+
 	return &pb.BuildResponse{
 		Status:   pb.TaskStatus_STATUS_FAILED,
 		ExitCode: 1,

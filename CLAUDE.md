@@ -65,9 +65,10 @@ Compilation flow (`hgbuild make`/`cc`/`c++`):
 
 | Package | Responsibility |
 |---|---|
+| `blobcache` | Size-bounded LRU blob store on disk; serves the Gradle remote cache, stores dependency layers |
 | `cache` | Content-addressable compile cache (xxhash) |
 | `capability` | Hardware/software/compiler capability detection on workers |
-| `cli` | `hgbuild` subcommands (build, fallback, output formatting) |
+| `cli` | `hgbuild` subcommands (build, fallback, output formatting); `cli/tscbuild` (`hgbuild tsc -b`), `cli/rustwrap` (`hgbuild cargo`, RUSTC_WRAPPER mode) |
 | `compiler` | Compiler argument parsing/preprocessing, MSVC flag translation |
 | `config` | Viper-based configuration (`XxxConfig` structs) |
 | `coordinator/registry` | Worker registration/heartbeats |
@@ -76,15 +77,17 @@ Compilation flow (`hgbuild make`/`cc`/`c++`):
 | `coordinator/metrics` | Prometheus instrumentation |
 | `coordinator/opshttp` | Coordinator HTTP endpoints (dashboard, `/health`, `/api/v1/workers`) |
 | `coordinator/server` | gRPC server wiring |
+| `depslayer` | Packs node_modules trees into a hash-keyed layer shipped once per machine |
 | `discovery` | mDNS/Zeroconf service discovery |
 | `graph` | Build dependency graph parsing/visualization (`hgbuild graph`) |
 | `grpc` | gRPC client wrapper (`client`) and interceptors (`interceptors`); server wiring lives in `coordinator/server` and `worker/server` |
 | `logging` | zerolog setup |
 | `observability` | OpenTelemetry tracing + Prometheus metrics wiring |
 | `platform` | Platform-specific code |
+| `rustdist` | Contract shared by the rustc wrapper and workers (path placeholder) |
 | `security` | Token auth, TLS/mTLS, input validation |
 | `telemetry` | Telemetry data types/collection |
-| `worker/executor` | Native, Docker, and MSVC compile execution |
+| `worker/executor` | Native, Docker, MSVC, Flutter, tsc and rustc execution |
 | `worker/server` | Worker gRPC/HTTP server wiring |
 
 Protobuf sources are in `proto/hybridgrid/v1/*.proto` (`build.proto`, `telemetry.proto`); generated Go code

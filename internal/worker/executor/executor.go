@@ -57,6 +57,8 @@ type Request struct {
 
 	// TypeScript project builds (TscExecutor).
 	NodeConfig *pb.NodeConfig
+	// Distributed rustc invocations (RustcExecutor).
+	RustConfig *pb.RustConfig
 	// OpenDeps opens the request's dependency layer (node_modules), or
 	// is nil when the request has none.
 	OpenDeps func() (io.ReadCloser, error)
@@ -82,6 +84,7 @@ type Manager struct {
 	flutter    Executor
 	unity      Executor
 	tsc        Executor
+	rustc      *RustcExecutor
 	nativeArch pb.Architecture
 }
 
@@ -117,6 +120,7 @@ func NewManager(nativeArch pb.Architecture, dockerAvailable bool, dockerImages m
 	m.flutter = NewFlutterExecutor()
 	m.unity = NewUnityExecutor()
 	m.tsc = NewTscExecutor()
+	m.rustc = NewRustcExecutor()
 
 	return m
 }
@@ -169,6 +173,10 @@ func (m *Manager) SelectForRequest(req *Request) Executor {
 
 	if req.BuildType == pb.BuildType_BUILD_TYPE_NODEJS {
 		return m.tsc
+	}
+
+	if req.BuildType == pb.BuildType_BUILD_TYPE_RUST {
+		return m.rustc
 	}
 
 	// If client OS is set and differs from this worker's OS,
