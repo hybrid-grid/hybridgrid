@@ -13,6 +13,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
+	"github.com/h3nr1-d14z/hybridgrid/internal/toolchain"
 )
 
 // Handshake handles worker registration.
@@ -66,10 +67,20 @@ func (s *Server) Handshake(ctx context.Context, req *pb.HandshakeRequest) (*pb.H
 		s.signalDispatchCapacity()
 	}
 
+	// A worker that re-registers may have been fixed or upgraded: lift any
+	// compile quarantine and judge it afresh.
+	if s.quarantine != nil {
+		s.quarantine.release(workerID, "worker re-registered")
+	}
+	warnIfNoCompilerVersions(workerID, req.Capabilities)
+
 	// Log C++ capabilities for debugging
-	var compilers []string
+	var compilers, toolchains []string
 	if req.Capabilities.Cpp != nil {
 		compilers = req.Capabilities.Cpp.Compilers
+		for _, id := range req.Capabilities.Cpp.CompilerIdentities {
+			toolchains = append(toolchains, fmt.Sprintf("%s=%s", id.GetName(), toolchain.FromProto(id)))
+		}
 	}
 
 	log.Info().
@@ -79,6 +90,7 @@ func (s *Server) Handshake(ctx context.Context, req *pb.HandshakeRequest) (*pb.H
 		Int32("max_parallel", maxParallel).
 		Str("arch", req.Capabilities.NativeArch.String()).
 		Strs("cpp_compilers", compilers).
+		Strs("compiler_versions", toolchains).
 		Bool("docker", req.Capabilities.DockerAvailable).
 		Msg("Worker registered")
 

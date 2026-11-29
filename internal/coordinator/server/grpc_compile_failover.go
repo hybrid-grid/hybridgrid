@@ -77,9 +77,46 @@ func (s *Server) reportCircuit(ctx context.Context, st *compileRun) {
 	if s.circuitManager == nil {
 		return
 	}
+	// A compile error about to be retried elsewhere is judged by the retry:
+	// reporting success now would offset the failure a toolchain-mismatch
+	// verdict adds (see reportFirstWorkerHealthy).
+	if s.canRetryCompile(ctx, st) {
+		return
+	}
 	if report, failure := circuitReportable(ctx, st.err); report {
 		s.circuitManager.ReportResult(st.worker.ID, failure)
 	}
+}
+
+// eligibleElsewhere reports whether a healthy worker that matches the request
+// — capability, OS, toolchain, not quarantined — and is not in skip is
+// registered. With requireCapacity it must also have a free slot.
+func (s *Server) eligibleElsewhere(st *compileRun, skip map[string]struct{}, requireCapacity bool) bool {
+	for _, w := range s.registry.List() {
+		if _, skipped := skip[w.ID]; skipped {
+			continue
+		}
+		if !s.workerCapableOfCompile(w, st) || !w.IsHealthy(s.config.HeartbeatTTL) {
+			continue
+		}
+		if ok, _ := workerToolchainOK(w, st.clientOSFilter, st.clientToolchain, st.compilerName); !ok {
+			continue
+		}
+		if st.preprocessed && s.quarantine != nil && s.quarantine.isQuarantined(w.ID) {
+			continue
+		}
+		if requireCapacity {
+			maxParallel := w.MaxParallel
+			if maxParallel <= 0 {
+				maxParallel = 4
+			}
+			if w.ActiveTasks >= maxParallel {
+				continue
+			}
+		}
+		return true
+	}
+	return false
 }
 
 // hasFailoverCandidate reports whether some healthy worker that matches the
@@ -88,25 +125,11 @@ func (s *Server) reportCircuit(ctx context.Context, st *compileRun) {
 // not considered: a busy worker is worth waiting for through the normal
 // backoff/queue, while "nobody else exists" must not wait at all.
 func (s *Server) hasFailoverCandidate(st *compileRun, failedID string) bool {
-	failed := map[string]struct{}{failedID: {}}
-	for _, id := range st.failedWorkers {
-		failed[id] = struct{}{}
+	skip := map[string]struct{}{failedID: {}}
+	for _, id := range st.excludedWorkers() {
+		skip[id] = struct{}{}
 	}
-	for _, w := range s.registry.List() {
-		if _, skip := failed[w.ID]; skip {
-			continue
-		}
-		if !matchesDispatchCapability(w.Capabilities, pb.BuildType_BUILD_TYPE_CPP, st.req.TargetArch) {
-			continue
-		}
-		if st.clientOSFilter != "" && w.Capabilities.Os != st.clientOSFilter && !w.Capabilities.DockerAvailable {
-			continue
-		}
-		if w.IsHealthy(s.config.HeartbeatTTL) {
-			return true
-		}
-	}
-	return false
+	return s.eligibleElsewhere(st, skip, false)
 }
 
 // failoverIfWorkerFailed handles a forward that failed for worker-side
@@ -167,52 +190,105 @@ func workerFailureMessage(st *compileRun) string {
 }
 
 // excludingRegistry is the registry view handed to schedulers. While the
-// dispatch loop is selecting for a request that already failed on some
-// workers, those workers are hidden from List and ListByCapability — the two
-// calls every scheduler (and the plugin scheduler's snapshot) uses to find
-// candidates — so exclusion works for every scheduler type without touching
-// their selection logic. Everything else delegates to the real registry.
+// dispatch loop is selecting for a request it narrows what List and
+// ListByCapability — the two calls every scheduler (and the plugin
+// scheduler's snapshot) uses to find candidates — return:
 //
-// Only dispatchLoop selects, one request at a time, so it sets and clears
-// the exclusion around each SelectWith call; the lock only guards the
-// scheduler's own goroutines against torn reads.
+//   - workers that already failed this request (failover and compile retry);
+//   - workers whose compiler toolchain cannot compile this request's
+//     preprocessed source (see workerToolchainOK);
+//   - workers in compile quarantine, for preprocessed C/C++ requests.
+//
+// Because the schedulers only ever see the narrowed view, the rules hold for
+// every scheduler type — including those that ignore circuit state — without
+// touching their selection logic. Everything else delegates to the real
+// registry.
+//
+// Only dispatchLoop selects, one request at a time, so it sets and clears the
+// view around each SelectWith call; the lock only guards the scheduler's own
+// goroutines against torn reads.
 type excludingRegistry struct {
 	registry.Registry
-	mu       sync.RWMutex
+	quarantine *workerQuarantine // nil: no quarantine
+
+	mu   sync.RWMutex
+	view selectionView
+}
+
+// selectionView is the per-request narrowing of the scheduler's registry view.
+type selectionView struct {
 	excluded map[string]struct{}
+	// keep, when non-nil, must return true for a worker to be visible.
+	keep func(*registry.WorkerInfo) bool
+	// quarantine hides quarantined workers (preprocessed C/C++ requests).
+	quarantine bool
 }
 
 func newExcludingRegistry(reg registry.Registry) *excludingRegistry {
 	return &excludingRegistry{Registry: reg}
 }
 
-// setExcluded replaces the hidden worker set; nil or empty clears it.
-func (r *excludingRegistry) setExcluded(ids []string) {
+// setView replaces the narrowing applied to List and ListByCapability; the
+// zero selectionView (what setExcluded(nil) used to do) clears it.
+func (r *excludingRegistry) setView(ids []string, keep func(*registry.WorkerInfo) bool, quarantine bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if len(ids) == 0 {
-		r.excluded = nil
-		return
+	r.view = selectionView{keep: keep, quarantine: quarantine}
+	if len(ids) > 0 {
+		r.view.excluded = make(map[string]struct{}, len(ids))
+		for _, id := range ids {
+			r.view.excluded[id] = struct{}{}
+		}
 	}
-	r.excluded = make(map[string]struct{}, len(ids))
-	for _, id := range ids {
-		r.excluded[id] = struct{}{}
-	}
+}
+
+// setExcluded replaces the hidden worker set; nil or empty clears it.
+func (r *excludingRegistry) setExcluded(ids []string) {
+	r.setView(ids, nil, false)
 }
 
 func (r *excludingRegistry) filter(workers []*registry.WorkerInfo) []*registry.WorkerInfo {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
-	if len(r.excluded) == 0 {
+	v := r.view
+	r.mu.RUnlock()
+	if len(v.excluded) == 0 && v.keep == nil && !v.quarantine {
 		return workers
 	}
 	kept := make([]*registry.WorkerInfo, 0, len(workers))
 	for _, w := range workers {
-		if _, skip := r.excluded[w.ID]; !skip {
-			kept = append(kept, w)
+		if _, skip := v.excluded[w.ID]; skip {
+			continue
+		}
+		if v.keep != nil && !v.keep(w) {
+			continue
+		}
+		kept = append(kept, w)
+	}
+	if v.quarantine && r.quarantine != nil {
+		open := make([]*registry.WorkerInfo, 0, len(kept))
+		for _, w := range kept {
+			if !r.quarantine.isQuarantined(w.ID) {
+				open = append(open, w)
+			}
+		}
+		// Never quarantine the last eligible worker: if hiding the
+		// quarantined ones would leave nobody usable, show them.
+		if hasUsableWorker(open) {
+			kept = open
 		}
 	}
 	return kept
+}
+
+// hasUsableWorker reports whether any worker in the list is not marked
+// unhealthy.
+func hasUsableWorker(workers []*registry.WorkerInfo) bool {
+	for _, w := range workers {
+		if w.State != registry.WorkerStateUnhealthy {
+			return true
+		}
+	}
+	return false
 }
 
 // List implements registry.Registry.

@@ -17,6 +17,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/scheduler"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/metrics"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/tracing"
+	"github.com/h3nr1-d14z/hybridgrid/internal/toolchain"
 )
 
 // maxDispatchAttempts bounds the fast select-book-forward budget of one
@@ -86,6 +87,39 @@ type compileRun struct {
 	// failedWorkers are the workers whose attempt failed for worker-side
 	// reasons (failover): later dispatches of this request exclude them.
 	failedWorkers []string
+
+	// preprocessed marks a request carrying preprocessed source: the
+	// compiler's headers are baked in, so toolchain matching and worker
+	// quarantine apply. Raw-source (cross-compile) requests are exempt.
+	preprocessed bool
+	// clientToolchain is the identity of the compiler that preprocessed the
+	// source; zero when the client did not report one (old client). The
+	// compiler command name workers are matched on is compilerName.
+	clientToolchain toolchain.Identity
+	compilerName    string
+
+	// retry is set once a compile error was re-dispatched to another
+	// worker; see grpc_compile_retry.go.
+	retry *compileRetry
+
+	// rewarded marks that the current attempt's scheduler outcome was
+	// already recorded (when it was settled ahead of a re-dispatch), so the
+	// completion bookkeeping must not record it again.
+	rewarded bool
+
+	// dispatchErr, when set by dispatchAndForward alongside its failure
+	// response, is returned to the client as the RPC error instead.
+	dispatchErr error
+}
+
+// excludedWorkers are the workers later dispatches of this request must not
+// select: those that failed it for worker-side reasons plus the one whose
+// compile error is being retried elsewhere.
+func (st *compileRun) excludedWorkers() []string {
+	if st.retry == nil {
+		return st.failedWorkers
+	}
+	return append(append([]string(nil), st.failedWorkers...), st.retry.first.worker.ID)
 }
 
 // newCompileRun builds the request-scoped state, records the upload size
@@ -96,8 +130,11 @@ func newCompileRun(ctx context.Context, req *pb.CompileRequest, buildID string, 
 	//   using dockcross images. Workers with matching OS use native compiler.
 	// - Preprocessed mode: must match OS since headers are already expanded.
 	clientOSFilter := ""
-	if len(req.RawSource) == 0 && len(req.PreprocessedSource) > 0 {
+	preprocessed := len(req.RawSource) == 0 && len(req.PreprocessedSource) > 0
+	var clientToolchain toolchain.Identity
+	if preprocessed {
 		clientOSFilter = req.ClientOs
+		clientToolchain = toolchain.FromProto(req.CompilerIdentity)
 	}
 
 	// Select worker with tracing
@@ -123,6 +160,10 @@ func newCompileRun(ctx context.Context, req *pb.CompileRequest, buildID string, 
 		m:              m,
 		clientOSFilter: clientOSFilter,
 		taskCtx:        taskCtx,
+
+		preprocessed:    preprocessed,
+		clientToolchain: clientToolchain,
+		compilerName:    toolchain.NormalizeName(req.Compiler),
 	}
 }
 
@@ -172,8 +213,23 @@ const (
 // terminal failure response for Compile to return as-is.
 func (s *Server) dispatchAndForward(ctx context.Context, span trace.Span, st *compileRun) *pb.CompileResponse {
 	for attempt := 1; ; attempt++ {
-		selection := s.dispatchExcluding(pb.BuildType_BUILD_TYPE_CPP, st.req.TargetArch, st.clientOSFilter, st.taskCtx, st.failedWorkers)
+		selection := s.dispatchCompile(pb.BuildType_BUILD_TYPE_CPP, st.req.TargetArch, st.clientOSFilter, st.taskCtx, st.selectionFilter())
 		if selection.err != nil {
+			if st.retry != nil {
+				// The retry of a compile error found nobody to run on
+				// (capacity went to other requests meanwhile): do not wait
+				// for one, answer with the first worker's diagnostics.
+				s.abandonCompileRetry(st)
+				return nil
+			}
+			if shortfall := s.toolchainShortfall(st); shortfall != nil {
+				st.dispatchErr = shortfall
+				return &pb.CompileResponse{
+					Status:   pb.TaskStatus_STATUS_FAILED,
+					ExitCode: 1,
+					Stderr:   status.Convert(shortfall).Message(),
+				}
+			}
 			action, failure := s.handleNoWorker(ctx, span, st, attempt, selection.err)
 			if action == loopReturn {
 				return failure
@@ -188,6 +244,12 @@ func (s *Server) dispatchAndForward(ctx context.Context, span trace.Span, st *co
 		s.reportCircuit(ctx, st)
 
 		if st.err != nil && status.Code(st.err) == codes.ResourceExhausted {
+			if st.retry != nil {
+				s.registry.DecrementTasks(st.worker.ID, false, 0)
+				s.releaseWorkerSlot(st.m, st.worker.ID)
+				s.abandonCompileRetry(st)
+				return nil
+			}
 			action, failure := s.handleWorkerRejected(ctx, span, st, attempt)
 			if action == loopReturn {
 				return failure
@@ -206,6 +268,15 @@ func (s *Server) dispatchAndForward(ctx context.Context, span trace.Span, st *co
 			attempt = 0
 			continue
 		}
+		if st.retry != nil {
+			// This attempt was the single retry of a compile error.
+			s.finishCompileRetry(ctx, st)
+			return nil
+		}
+		if s.retryCompileErrorElsewhere(ctx, st) {
+			attempt = 0
+			continue
+		}
 		return nil
 	}
 }
@@ -219,6 +290,7 @@ func (s *Server) bookAndAnnounce(ctx context.Context, span trace.Span, st *compi
 	worker := selection.worker
 	st.worker, st.dispatchInfo, st.activeAtDispatch = worker, selection.info, selection.activeAtDispatch
 	st.unbooked = false
+	st.rewarded = false
 
 	tracing.AddEvent(ctx, "scheduler.select.done")
 	st.dispatchSeq, st.dispatchTS, st.candidates = selection.seq, selection.dispatchTS, selection.candidates
