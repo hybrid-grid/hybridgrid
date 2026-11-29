@@ -114,7 +114,7 @@ func (e *UnityExecutor) Execute(ctx context.Context, req *Request) (*Result, err
 				}
 			}
 			if editor == "" {
-				return nil, fmt.Errorf("Unity Editor %q is not installed", version)
+				return nil, fmt.Errorf("unity editor %q is not installed", version)
 			}
 		}
 		cmd = exec.CommandContext(execCtx, launcher, append([]string{editor}, args...)...)

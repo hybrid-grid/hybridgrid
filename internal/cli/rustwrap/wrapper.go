@@ -85,8 +85,15 @@ func Main(ctx context.Context, deps Deps, args []string, stdin io.Reader, stdout
 				logf("%s %s in %.1fs (dep-info %.1fs, %d inputs %.1f MiB, remote %.1fs)",
 					inv.crateName, where, time.Since(start).Seconds(),
 					st.depInfo.Seconds(), st.inputs, float64(st.bytes)/(1<<20), st.remote.Seconds())
-				io.WriteString(stdout, resp.GetStdout())
-				io.WriteString(stderr, resp.GetStderr())
+				// The artifacts are already extracted, so a failure to relay
+				// rustc's diagnostics (e.g. cargo closed the pipe) must not
+				// fail or rerun the build; record it in verbose output only.
+				if _, err := io.WriteString(stdout, resp.GetStdout()); err != nil {
+					logf("%s: failed to relay rustc stdout: %v", inv.crateName, err)
+				}
+				if _, err := io.WriteString(stderr, resp.GetStderr()); err != nil {
+					logf("%s: failed to relay rustc stderr: %v", inv.crateName, err)
+				}
 				return 0
 			}
 		}
