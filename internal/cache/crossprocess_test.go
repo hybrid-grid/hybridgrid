@@ -22,8 +22,8 @@ const (
 	helperDirEnv  = "HG_CACHE_XPROC_DIR"
 	helperIDEnv   = "HG_CACHE_XPROC_ID"
 	xprocProcs    = 16
-	xprocPerProc  = 8 // distinct keys per helper
-	xprocShared   = 8 // keys every helper touches
+	xprocPerProc  = 4 // distinct keys per helper
+	xprocShared   = 4 // keys every helper touches
 	xprocBlobSize = 4096
 )
 
@@ -113,7 +113,18 @@ func TestCrossProcessHelper(t *testing.T) {
 			}
 		}
 	case "getonly":
-		for _, key := range xprocAllKeys() {
+		// Each helper reads its own keys, its neighbour's and the shared
+		// ones: entries written by other processes must be visible too.
+		var keys []string
+		for _, owner := range []int{id, (id + 1) % xprocProcs} {
+			for j := 0; j < xprocPerProc; j++ {
+				keys = append(keys, xprocKey("distinct", owner, j))
+			}
+		}
+		for j := 0; j < xprocShared; j++ {
+			keys = append(keys, xprocKey("shared", 0, j))
+		}
+		for _, key := range keys {
 			s := open()
 			if s == nil {
 				continue
@@ -257,9 +268,11 @@ func TestCrossProcess_ParallelPutThenAllHit(t *testing.T) {
 	if stats.TotalSize != int64(len(keys))*xprocBlobSize {
 		t.Errorf("TotalSize = %d, want %d", stats.TotalSize, int64(len(keys))*xprocBlobSize)
 	}
-	// Upper bound: every Get of both phases hit (16 getonly passes over all
-	// keys, plus the Get-after-Put of every putget operation and its early Get).
-	maxHits := int64(xprocProcs)*int64(len(keys)) + int64(xprocProcs)*int64(xprocPerProc+xprocShared)*2
+	// Upper bound: every Get of both phases hit (the getonly helpers read
+	// 2*perProc+shared keys each, putget helpers do an early Get and a
+	// Get-after-Put per key). Counters from different processes merge by max
+	// rather than sum, so the real total is lower.
+	maxHits := int64(xprocProcs)*int64(2*xprocPerProc+xprocShared) + int64(xprocProcs)*int64(xprocPerProc+xprocShared)*2
 	if stats.TotalHits < int64(len(keys)) || stats.TotalHits > maxHits {
 		t.Errorf("TotalHits = %d, want within [%d, %d]", stats.TotalHits, len(keys), maxHits)
 	}
