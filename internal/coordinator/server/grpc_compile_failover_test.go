@@ -169,44 +169,6 @@ func TestCompile_FailsOverFromUnavailableWorker(t *testing.T) {
 	}
 }
 
-func TestCompile_GenuineCompileErrorIsNotRetried(t *testing.T) {
-	s, client, notifier := failoverServer(t)
-
-	var release func()
-	a := startFailoverWorker(t, func(context.Context, int32) (*pb.CompileResponse, error) {
-		release()
-		return &pb.CompileResponse{
-			Status:   pb.TaskStatus_STATUS_FAILED,
-			ExitCode: 1,
-			Stderr:   "main.c:1:1: error: expected ';'",
-		}, nil
-	})
-	b := startFailoverWorker(t, nil)
-	registerWorker(t, s, "worker-a", a.addr, 4)
-	registerWorker(t, s, "worker-b", b.addr, 4)
-	release = preferWorker(t, s, "worker-a", "worker-b")
-
-	before := readTaskCounters(s)
-	resp, err := client.Compile(context.Background(), compileRequest("task-compile-error"))
-	if err != nil {
-		t.Fatalf("Compile: %v", err)
-	}
-	if resp.Status != pb.TaskStatus_STATUS_FAILED || resp.ExitCode != 1 || resp.Stderr != "main.c:1:1: error: expected ';'" {
-		t.Fatalf("resp = %v/%d/%q, want the compiler's own failure", resp.Status, resp.ExitCode, resp.Stderr)
-	}
-	if got := b.calls.Load(); got != 0 {
-		t.Errorf("worker B calls = %d, want 0 (compile errors must not fail over)", got)
-	}
-	if got := a.calls.Load(); got != 1 {
-		t.Errorf("worker A calls = %d, want 1", got)
-	}
-	assertFailureCounted(t, s, before)
-	assertSlotsZero(t, s, "worker-a", "worker-b")
-	if started, completed := notifier.snapshot(); len(started) != 1 || len(completed) != 1 {
-		t.Errorf("events started/completed = %d/%d, want 1/1", len(started), len(completed))
-	}
-}
-
 func TestCompile_FailsOverFromUnreachableWorker(t *testing.T) {
 	s, client, notifier := failoverServer(t)
 

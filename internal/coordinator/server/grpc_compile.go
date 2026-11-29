@@ -73,6 +73,9 @@ func (s *Server) Compile(ctx context.Context, req *pb.CompileRequest) (*pb.Compi
 	if failure := s.dispatchAndForward(ctx, span, st); failure != nil {
 		s.countDispatchFailure()
 		s.notifyDispatchFailed(st, failure, time.Now())
+		if st.dispatchErr != nil {
+			return nil, st.dispatchErr
+		}
 		return failure, nil
 	}
 	span.SetAttributes(tracing.AttrQueueTimeMs.Int64(st.queueTime.Milliseconds()))
@@ -86,7 +89,9 @@ func (s *Server) Compile(ctx context.Context, req *pb.CompileRequest) (*pb.Compi
 	}
 
 	success := s.settleWorker(st)
-	s.recordSchedulerReward(st, success)
+	if !st.rewarded {
+		s.recordSchedulerReward(st, success)
+	}
 
 	taskCompletedTime := time.Now()
 	totalDuration := taskCompletedTime.Sub(start)

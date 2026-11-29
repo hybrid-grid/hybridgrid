@@ -10,9 +10,13 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/rs/zerolog/log"
+
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/toolchain"
 )
 
 // unityVersionPattern matches Unity version directory names such as
@@ -207,7 +211,48 @@ func detectDocker() bool {
 }
 
 func detectCpp() *pb.CppCapability {
-	return detectCppForGOOS(runtime.GOOS, exec.LookPath, DetectMSVC)
+	cap := detectCppForGOOS(runtime.GOOS, exec.LookPath, DetectMSVC)
+	attachCompilerIdentities(context.Background(), cap, toolchain.Probe)
+	return cap
+}
+
+// identityProbeFunc probes one compiler's identity; toolchain.Probe in
+// production.
+type identityProbeFunc func(ctx context.Context, compiler string) (toolchain.Identity, error)
+
+// attachCompilerIdentities records the family, version and target triple of
+// every advertised GCC/Clang compiler (cl.exe has its own MSVC fields) so the
+// coordinator can match preprocessed compiles to a compatible toolchain. A
+// compiler that cannot be probed is simply left out; the coordinator treats
+// it as unknown rather than excluding the worker.
+func attachCompilerIdentities(ctx context.Context, cap *pb.CppCapability, probe identityProbeFunc) {
+	var names []string
+	for _, c := range cap.Compilers {
+		if toolchain.NormalizeName(c) != "cl" {
+			names = append(names, c)
+		}
+	}
+	found := make([]*pb.CompilerIdentity, len(names))
+	var wg sync.WaitGroup
+	for i, name := range names {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			id, err := probe(ctx, name)
+			if err != nil {
+				log.Warn().Err(err).Str("compiler", name).Msg("Could not determine compiler version; it will be treated as toolchain-unknown")
+				return
+			}
+			id.Name = name
+			found[i] = id.ToProto()
+		}()
+	}
+	wg.Wait()
+	for _, id := range found {
+		if id != nil {
+			cap.CompilerIdentities = append(cap.CompilerIdentities, id)
+		}
+	}
 }
 
 func detectCppForGOOS(goos string, lookPath func(string) (string, error), detectMSVCFn func() *MSVCInfo) *pb.CppCapability {

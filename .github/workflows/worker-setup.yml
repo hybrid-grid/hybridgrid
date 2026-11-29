@@ -1,0 +1,385 @@
+# Hybrid-Grid Build - worker bootstrap scripts (scripts/worker-setup)
+# Runs the real setup script on Windows, Linux and macOS against a coordinator
+# built from this checkout, then proves the worker works end to end.
+
+name: Worker Setup
+
+on:
+  pull_request:
+    paths:
+      - "scripts/worker-setup/**"
+      - ".github/workflows/worker-setup.yml"
+      - ".gitattributes"
+  push:
+    branches: [main]
+    paths:
+      - "scripts/worker-setup/**"
+      - ".github/workflows/worker-setup.yml"
+      - ".gitattributes"
+  workflow_dispatch:
+
+env:
+  # Same toolchain pin as ci.yml.
+  GO_VERSION: "1.27.4"
+  # Release used to exercise the "download from GitHub release" path.
+  RELEASE_TEST_VERSION: "0.5.0"
+  COORD_ADDR: "127.0.0.1:9000"
+
+jobs:
+  setup-worker:
+    name: setup-worker (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-latest, ubuntu-latest, macos-latest]
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Static checks on the scripts
+        if: runner.os == 'Linux'
+        run: |
+          shellcheck scripts/worker-setup/setup-worker.sh
+          bash -n scripts/worker-setup/setup-worker.sh
+          # Windows scripts: ASCII only, CRLF line endings.
+          for f in scripts/worker-setup/setup-worker.ps1 scripts/worker-setup/setup-worker.cmd; do
+            if LC_ALL=C grep -nP '[^\x00-\x7F]' "$f"; then echo "::error::$f contains non-ASCII characters"; exit 1; fi
+            lines=$(wc -l < "$f"); crlf=$(grep -c $'\r$' "$f")
+            if [ "$lines" != "$crlf" ]; then echo "::error::$f is not CRLF ($crlf of $lines lines)"; exit 1; fi
+          done
+
+      - name: Parse PowerShell script (Windows PowerShell 5.1)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $PSVersionTable.PSVersion
+          $errors = $null
+          [void][System.Management.Automation.Language.Parser]::ParseFile("$env:GITHUB_WORKSPACE\scripts\worker-setup\setup-worker.ps1", [ref]$null, [ref]$errors)
+          if ($errors -and $errors.Count -gt 0) { $errors | ForEach-Object { Write-Host $_.ToString() }; exit 1 }
+
+      - name: Build coordinator, worker and client from this checkout
+        shell: bash
+        run: |
+          mkdir -p hgbin
+          go build -o hgbin/ ./cmd/hg-coord ./cmd/hg-worker ./cmd/hgbuild
+          ls -l hgbin
+
+      - name: Start coordinator on loopback
+        shell: bash
+        run: |
+          mkdir -p "$RUNNER_TEMP/hglogs"
+          ext=""; [ "$RUNNER_OS" = Windows ] && ext=".exe"
+          nohup "./hgbin/hg-coord$ext" serve --grpc-port 9000 --http-port 8080 --no-mdns \
+            > "$RUNNER_TEMP/hglogs/coord.log" 2>&1 &
+          for _ in $(seq 1 40); do
+            curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1 && { echo "coordinator up"; exit 0; }
+            sleep 0.5
+          done
+          cat "$RUNNER_TEMP/hglogs/coord.log"
+          exit 1
+
+      # ------------------------------------------------------------ Windows
+      - name: Windows - dry run changes nothing
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'hg-dry'
+          & "$env:GITHUB_WORKSPACE\scripts\worker-setup\setup-worker.ps1" -Coordinator $env:COORD_ADDR -InstallDir $dir -WhatIf -InstallService
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (Test-Path $dir) { Write-Host "dry run created $dir"; exit 1 }
+
+      - name: Windows - install pinned toolchain + worker from the GitHub release (download path, no start)
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'hg'
+          & "$env:GITHUB_WORKSPACE\scripts\worker-setup\setup-worker.cmd" -Coordinator $env:COORD_ADDR -WorkerId hg-ci-windows -InstallDir $dir -WorkerVersion $env:RELEASE_TEST_VERSION -NoStart -NoFirewall
+          if ($LASTEXITCODE -ne 0) { Write-Host "setup exit code $LASTEXITCODE"; exit 1 }
+          $v = & "$dir\bin\hg-worker.exe" version
+          Write-Host $v
+          if ($v -notmatch [regex]::Escape($env:RELEASE_TEST_VERSION)) { Write-Host "release binary version mismatch"; exit 1 }
+
+      - name: Windows - upgrade to this checkout's worker, open firewall, autostart, start
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'hg'
+          & "$env:GITHUB_WORKSPACE\scripts\worker-setup\setup-worker.ps1" -Coordinator $env:COORD_ADDR -WorkerId hg-ci-windows -InstallDir $dir -BinaryPath "$env:GITHUB_WORKSPACE\hgbin\hg-worker.exe" -InstallService
+          if ($LASTEXITCODE -ne 0) { Write-Host "setup exit code $LASTEXITCODE"; exit 1 }
+
+      - name: Windows - assert pinned gcc in the worker environment, firewall, task, registration
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'hg'
+          # Replay the PATH line the worker launcher uses and ask gcc.
+          $lines = Get-Content "$dir\start-worker.cmd" | Select-Object -First 3
+          $probe = "$dir\probe.cmd"
+          Set-Content -Path $probe -Value ($lines + 'where gcc', 'gcc --version') -Encoding ASCII
+          $out = cmd /c "`"$probe`" 2>&1" | Out-String
+          Write-Host $out
+          if ($out -notmatch 'gcc.*16\.2\.0') { Write-Host 'pinned gcc 16.2.0 is not what the worker environment resolves'; exit 1 }
+          $first = ($out -split "`r?`n" | Where-Object { $_ -match 'gcc\.exe' } | Select-Object -First 1).Trim()
+          if ($first -notlike "$dir*") { Write-Host "first gcc on the worker PATH is '$first', not the pinned one"; exit 1 }
+          $rules = @(Get-NetFirewallRule -Group 'HybridGrid Worker')
+          if ($rules.Count -ne 2) { Write-Host "expected 2 firewall rules, found $($rules.Count)"; exit 1 }
+          $rules | Format-Table DisplayName, Enabled, Direction, Profile
+          if (-not (Get-ScheduledTask -TaskName 'HybridGrid Worker' -ErrorAction SilentlyContinue)) { Write-Host 'scheduled task missing'; exit 1 }
+          $h = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9090/health
+          if ($h.StatusCode -ne 200) { exit 1 }
+          $hb = "$dir\bin\hgbuild.exe"
+          if (-not (Test-Path $hb)) { $hb = "$env:GITHUB_WORKSPACE\hgbin\hgbuild.exe" }
+          $w = cmd /c "`"$hb`" -C $env:COORD_ADDR workers 2>&1" | Out-String
+          Write-Host $w
+          if ($w -notmatch 'hg-ci-windows') { Write-Host 'worker not listed by hgbuild workers'; exit 1 }
+
+      - name: Windows - client toolchain-only run, then remote compile through the worker
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'hg'
+          & "$env:GITHUB_WORKSPACE\scripts\worker-setup\setup-worker.ps1" -ToolchainOnly -NoUserPath -InstallDir $dir
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          $bin = (Get-ChildItem "$dir\toolchain" -Directory | Where-Object Name -like 'gcc-*' | Select-Object -First 1).FullName + '\mingw64\bin'
+          $env:PATH = "$bin;$env:PATH"
+          $work = Join-Path $env:RUNNER_TEMP 'hgwork'
+          New-Item -ItemType Directory -Force $work | Out-Null
+          Set-Location $work
+          Set-Content -Encoding ASCII hello.c "#include <stdio.h>`nint main(void){ puts(`"hi`"); return 0; }"
+          Set-Content -Encoding ASCII hello.cpp "#include <iostream>`nint main(){ std::cout << `"hi`" << std::endl; }"
+          $hg = "$env:GITHUB_WORKSPACE\hgbin\hgbuild.exe"
+          $c = cmd /c "`"$hg`" -C $env:COORD_ADDR -v --no-fallback cc -c hello.c -o hello.o 2>&1" | Out-String
+          Write-Host $c
+          if ($LASTEXITCODE -ne 0 -or $c -notmatch '\[remote\]') { Write-Host 'C compile was not done remotely'; exit 1 }
+          $x = cmd /c "`"$hg`" -C $env:COORD_ADDR -v --no-fallback c++ -c hello.cpp -o hello_cpp.o 2>&1" | Out-String
+          Write-Host $x
+          if ($LASTEXITCODE -ne 0 -or $x -notmatch '\[remote\]') { Write-Host 'C++ compile was not done remotely'; exit 1 }
+
+      - name: Windows - re-run is idempotent
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'hg'
+          & "$env:GITHUB_WORKSPACE\scripts\worker-setup\setup-worker.ps1" -Coordinator $env:COORD_ADDR -WorkerId hg-ci-windows -InstallDir $dir -BinaryPath "$env:GITHUB_WORKSPACE\hgbin\hg-worker.exe" -InstallService
+          if ($LASTEXITCODE -ne 0) { Write-Host "second run exit code $LASTEXITCODE"; exit 1 }
+          $n = @(Get-Process -Name hg-worker -ErrorAction SilentlyContinue).Count
+          if ($n -ne 1) { Write-Host "expected exactly 1 hg-worker process, found $n"; exit 1 }
+          if (@(Get-NetFirewallRule -Group 'HybridGrid Worker').Count -ne 2) { Write-Host 'firewall rules duplicated or lost'; exit 1 }
+          if (@(Get-ScheduledTask -TaskName 'HybridGrid Worker').Count -ne 1) { Write-Host 'scheduled task duplicated or lost'; exit 1 }
+          (Invoke-WebRequest -UseBasicParsing http://127.0.0.1:9090/health).StatusCode
+
+      - name: Windows - uninstall
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP 'hg'
+          & "$env:GITHUB_WORKSPACE\scripts\worker-setup\setup-worker.ps1" -Uninstall -InstallDir $dir
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          if (Test-Path $dir) { Write-Host 'install dir still exists'; exit 1 }
+          if (Get-Process -Name hg-worker -ErrorAction SilentlyContinue) { Write-Host 'worker still running'; exit 1 }
+          if (@(Get-NetFirewallRule -Group 'HybridGrid Worker' -ErrorAction SilentlyContinue).Count -ne 0) { Write-Host 'firewall rules remain'; exit 1 }
+          if (Get-ScheduledTask -TaskName 'HybridGrid Worker' -ErrorAction SilentlyContinue) { Write-Host 'scheduled task remains'; exit 1 }
+
+      # ------------------------------------------------------- Linux / macOS
+      - name: Unix - enable ufw so the firewall path is exercised (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          sudo ufw --force enable
+          sudo ufw status
+
+      - name: Unix - dry run changes nothing
+        if: runner.os != 'Windows'
+        run: |
+          dir="$RUNNER_TEMP/hg-dry"
+          scripts/worker-setup/setup-worker.sh --coordinator "$COORD_ADDR" --install-dir "$dir" --dry-run --token secret-token-value | tee "$RUNNER_TEMP/dry.out"
+          [ ! -e "$dir" ] || { echo "dry run created $dir"; exit 1; }
+          if grep -q secret-token-value "$RUNNER_TEMP/dry.out"; then echo "token leaked in dry-run output"; exit 1; fi
+
+      - name: Unix - install worker from the GitHub release (download path, no start)
+        if: runner.os != 'Windows'
+        run: |
+          scripts/worker-setup/setup-worker.sh --coordinator "$COORD_ADDR" --worker-id hg-ci-unix \
+            --install-dir "$RUNNER_TEMP/hg" --version "$RELEASE_TEST_VERSION" --no-start --no-firewall
+          v="$("$RUNNER_TEMP/hg/bin/hg-worker" version)"; echo "$v"
+          case "$v" in *"$RELEASE_TEST_VERSION"*) ;; *) echo "release binary version mismatch"; exit 1 ;; esac
+
+      - name: Unix - upgrade to this checkout's worker, open firewall, install service, start
+        if: runner.os != 'Windows'
+        run: |
+          svc=""
+          [ "$RUNNER_OS" = Linux ] && svc="--systemd system"
+          [ "$RUNNER_OS" = macOS ] && svc="--launchd"
+          # shellcheck disable=SC2086
+          scripts/worker-setup/setup-worker.sh --coordinator "$COORD_ADDR" --worker-id hg-ci-unix \
+            --install-dir "$RUNNER_TEMP/hg" --binary "$PWD/hgbin/hg-worker" $svc
+
+      - name: Unix - assert registration, firewall and service state
+        if: runner.os != 'Windows'
+        run: |
+          curl -fsS http://127.0.0.1:9090/health
+          out="$("$PWD/hgbin/hgbuild" -C "$COORD_ADDR" workers 2>&1)"; echo "$out"
+          echo "$out" | grep -q hg-ci-unix
+          if [ "$RUNNER_OS" = Linux ]; then
+            sudo ufw status | tee /dev/stderr | grep -q '50052'
+            systemctl is-active hybridgrid-worker
+          fi
+
+      - name: Unix - remote compile through the worker
+        if: runner.os != 'Windows'
+        run: |
+          work="$RUNNER_TEMP/hgwork"; mkdir -p "$work"; cd "$work"
+          printf '#include <stdio.h>\nint main(void){ puts("hi"); return 0; }\n' > hello.c
+          printf '#include <iostream>\nint main(){ std::cout << "hi" << std::endl; }\n' > hello.cpp
+          hg="$GITHUB_WORKSPACE/hgbin/hgbuild"
+          out="$("$hg" -C "$COORD_ADDR" -v --no-fallback cc -c hello.c -o hello.o 2>&1)"; echo "$out"
+          echo "$out" | grep -F '[remote]'
+          out="$("$hg" -C "$COORD_ADDR" -v --no-fallback c++ -c hello.cpp -o hello_cpp.o 2>&1)"; echo "$out"
+          echo "$out" | grep -F '[remote]'
+
+      - name: Unix - re-run is idempotent
+        if: runner.os != 'Windows'
+        run: |
+          svc=""
+          [ "$RUNNER_OS" = Linux ] && svc="--systemd system"
+          [ "$RUNNER_OS" = macOS ] && svc="--launchd"
+          # shellcheck disable=SC2086
+          scripts/worker-setup/setup-worker.sh --coordinator "$COORD_ADDR" --worker-id hg-ci-unix \
+            --install-dir "$RUNNER_TEMP/hg" --binary "$PWD/hgbin/hg-worker" $svc | tee "$RUNNER_TEMP/second.out"
+          grep -q 'worker binary already up to date' "$RUNNER_TEMP/second.out"
+          n="$(pgrep -f "$RUNNER_TEMP/hg/bin/hg-worker" | wc -l | tr -d " ")"
+          [ "$n" = 1 ] || { echo "expected exactly 1 worker process, found $n"; pgrep -fa hg-worker || true; exit 1; }
+          if [ "$RUNNER_OS" = Linux ]; then
+            c="$(sudo ufw status | grep -c '50052/tcp' || true)"
+            # one IPv4 and one IPv6 line per rule is fine; duplicates beyond that are not.
+            [ "$c" -le 2 ] || { echo "ufw rules duplicated ($c)"; exit 1; }
+          fi
+
+      - name: Unix - uninstall
+        if: runner.os != 'Windows'
+        run: |
+          scripts/worker-setup/setup-worker.sh --uninstall --install-dir "$RUNNER_TEMP/hg"
+          [ ! -e "$RUNNER_TEMP/hg" ] || { echo "install dir still exists"; exit 1; }
+          if pgrep -f "$RUNNER_TEMP/hg/bin/hg-worker" >/dev/null; then echo "worker still running"; exit 1; fi
+          if [ "$RUNNER_OS" = Linux ]; then
+            [ ! -e /etc/systemd/system/hybridgrid-worker.service ] || { echo "unit remains"; exit 1; }
+            if sudo ufw status | grep -q '50052'; then echo "ufw rule remains"; exit 1; fi
+          fi
+
+      # ----------------------------------------------------------- diagnostics
+      - name: Show logs
+        if: always()
+        shell: bash
+        run: |
+          for f in "$RUNNER_TEMP/hglogs/coord.log" "$RUNNER_TEMP/hg/logs/worker.log" "$RUNNER_TEMP/hg/logs/worker.log.1"; do
+            if [ -f "$f" ]; then echo "::group::$f"; tail -n 80 "$f"; echo "::endgroup::"; fi
+          done
+
+      - name: Upload logs
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: worker-setup-logs-${{ matrix.os }}
+          path: |
+            ${{ runner.temp }}/hglogs
+            ${{ runner.temp }}/hg/logs
+          if-no-files-found: ignore
+          retention-days: 7
+
+  # Fresh distro images start with NO compiler: proves the apt / dnf / pacman
+  # install paths of setup-worker.sh and the end-to-end remote compile.
+  build-linux-binaries:
+    name: build linux binaries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Build static binaries
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p hgbin
+          go build -o hgbin/ ./cmd/hg-coord ./cmd/hg-worker ./cmd/hgbuild
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: hgbin-linux
+          path: hgbin
+          retention-days: 1
+
+  distros:
+    name: distro ${{ matrix.image }}
+    needs: build-linux-binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: "debian:12"
+            prereq: "apt-get update -qq && apt-get install -y -qq curl ca-certificates git procps iproute2"
+          - image: "fedora:latest"
+            prereq: "dnf install -y curl git procps-ng iproute findutils"
+          - image: "archlinux:latest"
+            prereq: "pacman -Sy --noconfirm curl git procps-ng iproute2"
+    steps:
+      - name: Install prerequisites (no compiler on purpose)
+        run: |
+          ${{ matrix.prereq }}
+          if command -v gcc >/dev/null 2>&1; then echo "image unexpectedly has gcc"; exit 1; fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: hgbin-linux
+          path: hgbin
+
+      - name: Start coordinator
+        run: |
+          chmod +x hgbin/*
+          nohup ./hgbin/hg-coord serve --grpc-port 9000 --http-port 8080 --no-mdns > /tmp/coord.log 2>&1 &
+          for _ in $(seq 1 40); do curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1 && exit 0; sleep 0.5; done
+          cat /tmp/coord.log; exit 1
+
+      - name: Run setup (installs gcc/g++/make from the distro)
+        run: |
+          scripts/worker-setup/setup-worker.sh --coordinator "$COORD_ADDR" --worker-id hg-ci-distro \
+            --install-dir /opt/hg --binary "$PWD/hgbin/hg-worker"
+
+      - name: Remote compile through the worker
+        run: |
+          mkdir /tmp/w && cd /tmp/w
+          printf '#include <stdio.h>\nint main(void){ puts("hi"); return 0; }\n' > hello.c
+          out="$("$GITHUB_WORKSPACE/hgbin/hgbuild" -C "$COORD_ADDR" -v --no-fallback cc -c hello.c -o hello.o 2>&1)"; echo "$out"
+          echo "$out" | grep -F '[remote]'
+
+      - name: Uninstall
+        run: |
+          scripts/worker-setup/setup-worker.sh --uninstall --install-dir /opt/hg
+          [ ! -e /opt/hg ]
+
+      - name: Show logs
+        if: always()
+        run: |
+          tail -n 60 /tmp/coord.log || true
+          tail -n 60 /opt/hg/logs/worker.log || true

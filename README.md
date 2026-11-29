@@ -349,6 +349,11 @@ curl -sSL https://github.com/h3nr1-d14z/hybridgrid/releases/latest/download/hybr
 sudo mv hg-* hgbuild /usr/local/bin/
 ```
 
+### One-command worker setup
+
+To turn a fresh Windows, Linux or macOS machine into a worker (pinned toolchain, firewall, registration), run
+`scripts/worker-setup/setup-worker.ps1` or `setup-worker.sh`; see [scripts/worker-setup/README.md](scripts/worker-setup/README.md).
+
 ### Docker Images
 
 ```bash

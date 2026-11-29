@@ -1,0 +1,5 @@
+# Windows scripts are committed with CRLF and must never be normalized (so a raw
+# download from GitHub is already CRLF); shell scripts must stay LF.
+scripts/worker-setup/*.ps1 -text
+scripts/worker-setup/*.cmd -text
+scripts/worker-setup/*.sh text eol=lf
