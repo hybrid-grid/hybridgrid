@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -27,7 +28,18 @@ func cargoLib(outDir string) []string {
 	}
 }
 
+// skipOnWindows skips tests of the remote path: Main only distributes
+// rustc on POSIX hosts (these tests use "/proj"-style client paths, which
+// are not absolute on Windows) and fake compilers are /bin/sh scripts.
+func skipOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("remote rustc is POSIX-only; uses POSIX paths and /bin/sh shims")
+	}
+}
+
 func TestParseDistributesOnlyLibraryCrates(t *testing.T) {
+	skipOnWindows(t)
 	inv, ok := parse(cargoLib("/proj/target/release/deps"), "/proj")
 	if !ok {
 		t.Fatal("library crate not distributable")
@@ -58,6 +70,7 @@ func TestParseDistributesOnlyLibraryCrates(t *testing.T) {
 }
 
 func TestRemoteArgsPlaceholdersPathsAndDropsIncremental(t *testing.T) {
+	skipOnWindows(t)
 	inv, _ := parse(cargoLib("target/release/deps"), "/proj")
 	got := strings.Join(inv.remoteArgs("/proj", "{R}"), " ")
 	for _, want := range []string{
@@ -111,6 +124,7 @@ src/my\ file.rs:
 		t.Fatalf("env deps %v", got.envDeps)
 	}
 
+	skipOnWindows(t) // inputs() resolves the POSIX client paths above
 	inv, _ := parse(cargoLib("/proj/target/release/deps"), "/proj")
 	inputs := inv.inputs(got.files, "/proj", "/sysroot")
 	want := "/proj/src/lib.rs|/proj/src/my file.rs|/proj/target/release/deps/liballoc-2.rlib|/proj/target/release/deps/libserde-1.rmeta"
@@ -189,6 +203,7 @@ func fakeRustc(t *testing.T) (path, record string) {
 }
 
 func TestMainRunsLocallyWhenNotDistributable(t *testing.T) {
+	skipOnWindows(t)
 	rustc, record := fakeRustc(t)
 	var out, errOut bytes.Buffer
 	code := Main(context.Background(), Deps{}, []string{rustc, "-vV"}, nil, &out, &errOut)
