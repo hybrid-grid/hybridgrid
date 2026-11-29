@@ -39,6 +39,15 @@ func (s *Server) handleRustBuild(ctx context.Context, req *pb.BuildRequest, buil
 	meta := buildTaskMeta{taskID: req.TaskId, buildID: buildID, buildType: "rust"}
 	filter := rustcWorkerFilter(req.GetRustConfig().GetRustcVersion())
 
+	key, err := rustResultKey(req)
+	if err != nil {
+		log.Warn().Err(err).Str("task_id", req.TaskId).Msg("Rust task not cacheable")
+	}
+	if cached := s.resultCacheGet(key); cached != nil {
+		s.recordCacheServed(meta, start, cached.GetBuildTimeMs())
+		return cached, nil
+	}
+
 	// Queue only when matching workers are busy; with none at all the
 	// crate is better compiled locally right away.
 	if !s.anyHealthyWorker(filter) {
@@ -76,6 +85,7 @@ func (s *Server) handleRustBuild(ctx context.Context, req *pb.BuildRequest, buil
 	if buildResp.WorkerId == "" {
 		buildResp.WorkerId = worker.ID
 	}
+	s.resultCachePut(key, buildResp)
 	return buildResp, nil
 }
 

@@ -78,8 +78,12 @@ func Main(ctx context.Context, deps Deps, args []string, stdin io.Reader, stdout
 					logf("%s local (%v)", inv.crateName, err)
 					break
 				}
-				logf("%s on %s in %.1fs (dep-info %.1fs, %d inputs %.1f MiB, remote %.1fs)",
-					inv.crateName, worker, time.Since(start).Seconds(),
+				where := "on " + worker
+				if resp.GetFromCache() {
+					where = "from cache"
+				}
+				logf("%s %s in %.1fs (dep-info %.1fs, %d inputs %.1f MiB, remote %.1fs)",
+					inv.crateName, where, time.Since(start).Seconds(),
 					st.depInfo.Seconds(), st.inputs, float64(st.bytes)/(1<<20), st.remote.Seconds())
 				io.WriteString(stdout, resp.GetStdout())
 				io.WriteString(stderr, resp.GetStderr())

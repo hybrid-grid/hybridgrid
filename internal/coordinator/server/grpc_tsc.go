@@ -112,6 +112,15 @@ func (s *Server) handleTscBuild(ctx context.Context, req *pb.BuildRequest, build
 	start := time.Now()
 	meta := buildTaskMeta{taskID: req.TaskId, buildID: buildID, buildType: "tsc"}
 
+	key, err := tscResultKey(req)
+	if err != nil {
+		log.Warn().Err(err).Str("task_id", req.TaskId).Msg("tsc task not cacheable")
+	}
+	if cached := s.resultCacheGet(key); cached != nil {
+		s.recordCacheServed(meta, start, cached.GetBuildTimeMs())
+		return cached, nil
+	}
+
 	atomic.AddInt64(&s.queuedTasks, 1)
 	defer atomic.AddInt64(&s.queuedTasks, -1)
 
@@ -168,5 +177,6 @@ func (s *Server) handleTscBuild(ctx context.Context, req *pb.BuildRequest, build
 	if buildResp != nil && buildResp.WorkerId == "" {
 		buildResp.WorkerId = worker.ID
 	}
+	s.resultCachePut(key, buildResp)
 	return buildResp, nil
 }

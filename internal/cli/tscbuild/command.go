@@ -155,6 +155,8 @@ func printResult(out io.Writer, r Result) {
 		fmt.Fprintf(out, "  %-40s skipped (a referenced project failed)\n", r.Project.Config)
 	case r.Err != nil:
 		fmt.Fprintf(out, "  %-40s %-22s %6.1fs  FAILED: %v\n", r.Project.Config, r.Worker, r.Took.Seconds(), r.Err)
+	case r.FromCache:
+		fmt.Fprintf(out, "  %-40s %-22s %6.1fs  %d files\n", r.Project.Config, "(cache)", r.Took.Seconds(), r.Files)
 	default:
 		fmt.Fprintf(out, "  %-40s %-22s %6.1fs  %d files\n", r.Project.Config, r.Worker, r.Took.Seconds(), r.Files)
 	}

@@ -15,6 +15,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/artifacts"
+	"github.com/h3nr1-d14z/hybridgrid/internal/blobcache"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cache"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/resilience"
@@ -309,6 +310,7 @@ type Server struct {
 	telemetry       *telemetry.Service
 	artifacts       *artifacts.Store
 	deps            depsRouting
+	results         *blobcache.Cache // rustc/tsc result cache; nil disables
 	workerConns     *connPool
 	taskLogger      *TaskLogger
 	console         *consoleStore

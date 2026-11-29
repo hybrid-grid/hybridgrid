@@ -47,6 +47,33 @@ local result is the one cargo sees.
 4. Outputs (`.rlib`, `.rmeta`, `.d`) come back into `--out-dir`, and rustc's
    diagnostics and artifact messages are replayed to cargo.
 
+## Result cache
+
+The coordinator keeps a content-addressed cache of rustc results
+(`--result-cache-dir`, `--result-cache-max-mb`). The key covers:
+
+- the exact `rustc -vV`;
+- the arguments;
+- the working and output directories;
+- the environment the crate can read;
+- the content of every input file. Modification times are left out, so a
+  touched but unchanged file still hits.
+
+Remote outputs are byte-for-byte reproducible: two clean builds produced
+identical `.rlib`/`.rmeta` files on different workers. A cached crate
+therefore keeps its dependents' keys unchanged, and a clean rebuild hits the
+cache all the way up the dependency tree. Results are shared by every client
+that builds the same checkout path.
+
+| `aws-sdk-s3` release build | Time |
+|----------------------------|------|
+| `cargo build` (local) | 28.6 s |
+| `hgbuild cargo build`, empty cache | 46.9 s |
+| `hgbuild cargo build` after `cargo clean`, warm cache (112/112 crates hit) | 9.5 s |
+
+The paths are part of the key, because they are embedded in the output.
+A checkout at a different path therefore starts with its own entries.
+
 ## Limits
 
 - **Pipelining.** cargo normally starts a dependent crate as soon as its

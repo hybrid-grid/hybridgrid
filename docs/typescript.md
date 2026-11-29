@@ -42,6 +42,16 @@ When no coordinator is reachable, `hgbuild tsc` runs `tsc -b` locally
 
 Workers need Node.js (they advertise it automatically).
 
+## Result cache
+
+The coordinator caches each project's outputs by content: the project, the
+dependency layer, and the content of every source file. Modification times
+are left out. Rebuilding identical sources, for example after deleting
+`dist/` or on another machine with the same `node_modules`, returns the
+outputs without running `tsc` (shown as `(cache)`). Only projects with a
+dependency layer are cached, because the layer pins the TypeScript version;
+without one, workers would each use their own `tsc`.
+
 ## Measured
 
 Eight independent packages, each about 8.7 s of `tsc` on one machine with

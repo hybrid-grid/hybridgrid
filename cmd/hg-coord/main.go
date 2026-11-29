@@ -89,6 +89,8 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			gradleCacheMaxTotalMB, _ := cmd.Flags().GetInt64("gradle-cache-max-total-mb")
 			depsCacheDir, _ := cmd.Flags().GetString("deps-cache-dir")
 			depsCacheMaxMB, _ := cmd.Flags().GetInt64("deps-cache-max-mb")
+			resultCacheDir, _ := cmd.Flags().GetString("result-cache-dir")
+			resultCacheMaxMB, _ := cmd.Flags().GetInt64("result-cache-max-mb")
 			dispatchQueueTimeout, _ := cmd.Flags().GetDuration("dispatch-queue-timeout")
 			epsilonValue, _ := cmd.Flags().GetFloat64("epsilon")
 			alphaValue, _ := cmd.Flags().GetFloat64("alpha")
@@ -324,6 +326,15 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 					srv.SetDepsStore(store)
 				}
 			}
+			if resultCacheDir != "" {
+				store, err := blobcache.New(blobcache.Config{Dir: resultCacheDir, MaxTotalBytes: resultCacheMaxMB << 20})
+				if err != nil {
+					log.Warn().Err(err).Str("dir", resultCacheDir).Msg("Result cache disabled")
+				} else {
+					srv.SetResultCache(store)
+					log.Info().Str("dir", resultCacheDir).Int64("max_mb", resultCacheMaxMB).Msg("Result cache enabled for rustc and tsc tasks")
+				}
+			}
 			if buildHistoryPath != "" {
 				if err := teleStore.EnablePersistence(statsCtx, buildHistoryPath); err != nil {
 					log.Warn().Err(err).Str("path", buildHistoryPath).
@@ -470,6 +481,8 @@ func registerServeFlags(cmd *cobra.Command) {
 	cmd.Flags().Int64("gradle-cache-max-total-mb", 5120, "Total Gradle cache size in MiB; least recently used entries are evicted beyond it")
 	cmd.Flags().String("deps-cache-dir", defaultCacheSubdir("coord-deps"), "Keep dependency layers (node_modules) clients send for TypeScript builds, so each is uploaded once (empty disables)")
 	cmd.Flags().Int64("deps-cache-max-mb", 10240, "Dependency layer store size in MiB; least recently used layers are evicted beyond it")
+	cmd.Flags().String("result-cache-dir", defaultCacheSubdir("results"), "Content-addressed cache of rustc and tsc task results shared by every client (empty disables)")
+	cmd.Flags().Int64("result-cache-max-mb", 20480, "Result cache size in MiB; least recently used results are evicted beyond it")
 	cmd.Flags().String("builder-cache-dir", "", "Cache per-builder (plugin builder) build results in this directory, keyed by builder version + source hash (default: off)")
 	cmd.Flags().Float64("epsilon", 0.1, "Exploration rate for epsilon-greedy scheduler (in [0, 1]; ignored otherwise)")
 	cmd.Flags().Float64("alpha", 1.0, "LinUCB exploration coefficient α (in [0, 10]; ignored for other schedulers)")

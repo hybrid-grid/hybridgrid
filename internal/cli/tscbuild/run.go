@@ -31,8 +31,10 @@ type BuildClient interface {
 type Result struct {
 	Project *Project
 	Worker  string
-	Took    time.Duration
-	Files   int
+	// FromCache means the coordinator replayed an earlier identical build.
+	FromCache bool
+	Took      time.Duration
+	Files     int
 	// Output is the compiler's diagnostics (tsc writes them to stdout).
 	Output string
 	Err    error
@@ -134,6 +136,7 @@ func Run(ctx context.Context, client BuildClient, g *Graph, opts Options) ([]Res
 				return
 			}
 			res.Worker = resp.GetWorkerId()
+			res.FromCache = resp.GetFromCache()
 			res.Output = strings.TrimSpace(resp.GetStdout() + "\n" + resp.GetStderr())
 			if resp.GetStatus() != pb.TaskStatus_STATUS_COMPLETED {
 				res.Err = fmt.Errorf("tsc failed for %s (exit %d)", p.Config, resp.GetExitCode())
