@@ -2,6 +2,7 @@ package cache
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -116,7 +117,7 @@ func (s *Store) Get(key string) (io.ReadCloser, bool) {
 			m.RecordCacheMiss()
 			return nil, false
 		}
-		f, err := os.Open(s.keyPath(key))
+		f, err := openShared(s.keyPath(key))
 		if err == nil {
 			s.recordHit(key)
 			m.RecordCacheHit()
@@ -129,7 +130,7 @@ func (s *Store) Get(key string) (io.ReadCloser, bool) {
 	// separate process, and parallel make workers load the index before
 	// their siblings save theirs. The blob on disk is the source of truth,
 	// so fall back to it and adopt the entry for this process.
-	f, err := os.Open(s.keyPath(key))
+	f, err := openShared(s.keyPath(key))
 	if err != nil {
 		m.RecordCacheMiss()
 		return nil, false
@@ -185,22 +186,25 @@ func (s *Store) Put(key string, r io.Reader) error {
 		return fmt.Errorf("failed to create cache subdir: %w", err)
 	}
 
-	// Write to temp file first
-	tmpPath := path + ".tmp"
-	f, err := os.Create(tmpPath)
+	// Write to a uniquely named temp file first: sibling processes may Put
+	// the same key at the same time.
+	f, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
 	if err != nil {
 		return fmt.Errorf("failed to create temp file: %w", err)
 	}
+	tmpPath := f.Name()
 
 	size, err := io.Copy(f, r)
-	f.Close()
+	if closeErr := f.Close(); err == nil {
+		err = closeErr
+	}
 	if err != nil {
 		os.Remove(tmpPath)
 		return fmt.Errorf("failed to write cache: %w", err)
 	}
 
 	// Rename to final path
-	if err := os.Rename(tmpPath, path); err != nil {
+	if err := renameReplace(tmpPath, path); err != nil {
 		os.Remove(tmpPath)
 		return fmt.Errorf("failed to rename cache file: %w", err)
 	}
@@ -226,7 +230,7 @@ func (s *Store) Put(key string, r io.Reader) error {
 	// Evict if over size limit
 	s.evictIfNeeded()
 
-	return s.saveIndex()
+	return s.saveIndexAfterPut(key)
 }
 
 // PutBytes stores bytes in the cache.
@@ -242,8 +246,8 @@ func (s *Store) PutBytes(key string, data []byte) error {
 		return err
 	}
 
-	if err := os.WriteFile(path, data, 0644); err != nil {
-		return err
+	if err := writeFileAtomic(path, data); err != nil {
+		return fmt.Errorf("failed to write cache file: %w", err)
 	}
 
 	now := time.Now()
@@ -263,7 +267,7 @@ func (s *Store) PutBytes(key string, data []byte) error {
 	s.mu.Unlock()
 
 	s.evictIfNeeded()
-	return s.saveIndex()
+	return s.saveIndexAfterPut(key)
 }
 
 // GetBytes retrieves bytes from cache.
@@ -400,7 +404,7 @@ func (s *Store) evictIfNeeded() {
 
 func (s *Store) loadIndex() error {
 	path := filepath.Join(s.dir, "index.json")
-	data, err := os.ReadFile(path)
+	data, err := readFileShared(path)
 	if err != nil {
 		if os.IsNotExist(err) {
 			return nil
@@ -473,16 +477,22 @@ func (s *Store) saveIndex() error {
 	}
 
 	path := filepath.Join(s.dir, "index.json")
+	// The lock serializes writers, so one temp name is safe; readers are not
+	// serialized, which is why the replace tolerates Windows sharing errors.
 	tmp := path + ".tmp"
 	if err := os.WriteFile(tmp, data, 0644); err != nil {
-		return err
+		return fmt.Errorf("failed to write cache index: %w", err)
 	}
-	return os.Rename(tmp, path)
+	if err := renameReplace(tmp, path); err != nil {
+		_ = os.Remove(tmp)
+		return fmt.Errorf("failed to replace cache index: %w", err)
+	}
+	return nil
 }
 
 // readIndex reads the current on-disk index without touching in-memory state.
 func (s *Store) readIndex() ([]*Entry, error) {
-	data, err := os.ReadFile(filepath.Join(s.dir, "index.json"))
+	data, err := readFileShared(filepath.Join(s.dir, "index.json"))
 	if err != nil {
 		return nil, err
 	}
@@ -493,25 +503,148 @@ func (s *Store) readIndex() ([]*Entry, error) {
 	return entries, nil
 }
 
+// indexLockTimeout bounds how long a process waits for a sibling to finish
+// its index update. Parallel builds put dozens of processes behind one lock
+// and every holder walks the whole index, so it must be generous: a lost
+// update silently zeroes the hit counters and drops entries from the index.
+var indexLockTimeout = 15 * time.Second
+
+// indexLockStale is the age after which a lock is assumed to belong to a
+// crashed process and is reclaimed.
+const indexLockStale = 10 * time.Second
+
+// isTransientFileError reports errors that mean "another process is touching
+// this file right now, try again". On Windows, creating or replacing a file
+// that a sibling has just deleted (delete pending) or still has open without
+// FILE_SHARE_DELETE fails with ERROR_ACCESS_DENIED or ERROR_SHARING_VIOLATION
+// instead of the POSIX outcomes (EEXIST / success).
+func isTransientFileError(err error) bool {
+	if err == nil || runtime.GOOS != "windows" {
+		return false
+	}
+	return os.IsPermission(err) || errors.Is(err, os.ErrExist) || isSharingViolation(err)
+}
+
+// retryFileOp runs op, retrying with a short backoff while it fails with a
+// transient Windows sharing error. On other platforms it runs op exactly once.
+func retryFileOp(op func() error) error {
+	err := op()
+	if !isTransientFileError(err) {
+		return err
+	}
+	delay := time.Millisecond
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		time.Sleep(delay)
+		if delay < 25*time.Millisecond {
+			delay *= 2
+		}
+		if err = op(); !isTransientFileError(err) {
+			return err
+		}
+	}
+	return err
+}
+
+// openShared opens a cache file for reading, riding out the instant on
+// Windows in which a sibling process is replacing it.
+func openShared(path string) (*os.File, error) {
+	var f *os.File
+	err := retryFileOp(func() error {
+		var openErr error
+		f, openErr = os.Open(path)
+		return openErr
+	})
+	return f, err
+}
+
+// readFileShared is os.ReadFile with the same tolerance as openShared.
+func readFileShared(path string) ([]byte, error) {
+	var data []byte
+	err := retryFileOp(func() error {
+		var readErr error
+		data, readErr = os.ReadFile(path)
+		return readErr
+	})
+	return data, err
+}
+
+// writeFileAtomic writes data to path through a uniquely named temp file in
+// the same directory, so a concurrent reader sees either the old or the new
+// content, never a half-written object.
+func writeFileAtomic(path string, data []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".*.tmp")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := renameReplace(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
+// renameReplace renames src over dst, retrying on Windows while a reader of
+// dst (another hgbuild process loading the index or serving a cache hit) has
+// it open, which makes MoveFileEx fail with "Access is denied".
+func renameReplace(src, dst string) error {
+	return retryFileOp(func() error { return os.Rename(src, dst) })
+}
+
+// saveIndexAfterPut persists the index once a blob is on disk. The blob is
+// already retrievable at that point (Get falls back to it), so a failure
+// here loses only index bookkeeping, but it must not vanish: hit counters
+// and `hgbuild cache stats` depend on the index.
+func (s *Store) saveIndexAfterPut(key string) error {
+	if err := s.saveIndex(); err != nil {
+		log.Debug().Err(err).Str("key", key).Str("dir", s.dir).Msg("Cache entry written but index update failed")
+		return fmt.Errorf("cache entry %s written but index update failed: %w", key, err)
+	}
+	return nil
+}
+
 // acquireIndexLock serializes index writes across processes with a lock
-// file. Stale locks older than five seconds are reclaimed so a crashed
-// writer cannot wedge the cache forever.
+// file. Stale locks are reclaimed so a crashed writer cannot wedge the
+// cache forever.
 func (s *Store) acquireIndexLock() (func(), error) {
 	lockPath := filepath.Join(s.dir, "index.lock")
-	for i := 0; i < 200; i++ {
+	deadline := time.Now().Add(indexLockTimeout)
+	delay := time.Millisecond
+	for {
 		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0600)
 		if err == nil {
 			_ = f.Close()
-			return func() { _ = os.Remove(lockPath) }, nil
+			return func() {
+				if err := retryFileOp(func() error { return os.Remove(lockPath) }); err != nil && !os.IsNotExist(err) {
+					log.Warn().Err(err).Str("path", lockPath).Msg("Failed to release cache index lock")
+				}
+			}, nil
 		}
-		if !os.IsExist(err) {
+		// Windows reports a lock that a sibling just deleted (or still holds
+		// open) as "Access is denied" rather than "file exists".
+		if !os.IsExist(err) && !isTransientFileError(err) {
 			return nil, err
 		}
-		if info, statErr := os.Stat(lockPath); statErr == nil && time.Since(info.ModTime()) > 5*time.Second {
+		if info, statErr := os.Stat(lockPath); statErr == nil && time.Since(info.ModTime()) > indexLockStale {
 			_ = os.Remove(lockPath)
 			continue
 		}
-		time.Sleep(2 * time.Millisecond)
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("timed out waiting for cache index lock %s: %w", lockPath, err)
+		}
+		time.Sleep(delay)
+		if delay < 10*time.Millisecond {
+			delay *= 2
+		}
 	}
-	return nil, fmt.Errorf("timed out waiting for cache index lock")
 }
