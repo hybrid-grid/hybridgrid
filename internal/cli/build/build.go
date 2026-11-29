@@ -21,6 +21,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/client"
 	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/workerfailure"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/metrics"
+	"github.com/h3nr1-d14z/hybridgrid/internal/toolchain"
 )
 
 // Service handles distributed compilation with preprocessing and caching.
@@ -32,6 +33,12 @@ type Service struct {
 	verbose      bool
 	maxRetries   int
 	retryDelay   time.Duration
+
+	// probeIdentity reports the identity of the compiler that preprocesses
+	// for this process; identityDir is where its result is cached on disk
+	// ("" disables the disk cache). See compilerIdentity.
+	probeIdentity func(ctx context.Context, compiler, cacheDir string) (toolchain.Identity, error)
+	identityDir   string
 }
 
 // Config holds build service configuration.
@@ -106,13 +113,19 @@ func New(cfg Config) (*Service, error) {
 		MaxTimeout: cfg.Timeout,
 	})
 
+	identityDir := cfg.CacheDir
+	if cfg.DisableCache {
+		identityDir = ""
+	}
 	return &Service{
-		cache:        cacheStore,
-		preprocessor: preprocessor,
-		fallback:     fb,
-		verbose:      cfg.Verbose,
-		maxRetries:   cfg.MaxRetries,
-		retryDelay:   cfg.RetryDelay,
+		cache:         cacheStore,
+		preprocessor:  preprocessor,
+		fallback:      fb,
+		verbose:       cfg.Verbose,
+		maxRetries:    cfg.MaxRetries,
+		retryDelay:    cfg.RetryDelay,
+		probeIdentity: toolchain.ProbeCached,
+		identityDir:   identityDir,
 	}, nil
 }
 
@@ -465,7 +478,30 @@ func (s *Service) newPreprocessedRequest(req *Request, preprocessed []byte) *pb.
 		TimeoutSeconds:     int32(req.Timeout.Seconds()),
 		ClientOs:           getClientOS(),
 		ClientArch:         getClientArch(),
+		CompilerIdentity:   s.compilerIdentity(req.Args.Compiler),
 	}
+}
+
+// compilerIdentity reports which compiler the local preprocessing ran with,
+// so the coordinator only hands the preprocessed text to workers whose
+// compiler matches (its headers are baked into the text). It is probed once
+// per process and cached on disk across processes. nil when the compiler
+// cannot be identified: the coordinator then does not filter on toolchain,
+// exactly as for a client that predates the field.
+func (s *Service) compilerIdentity(compilerName string) *pb.CompilerIdentity {
+	if compilerName == "" {
+		compilerName = "gcc" // what Preprocess runs for an empty compiler
+	}
+	probe := s.probeIdentity
+	if probe == nil {
+		probe = toolchain.ProbeCached
+	}
+	id, err := probe(context.Background(), compilerName, s.identityDir)
+	if err != nil {
+		log.Debug().Err(err).Str("compiler", compilerName).Msg("Compiler identity unknown; toolchain matching disabled for this request")
+		return nil
+	}
+	return id.ToProto()
 }
 
 func (s *Service) compileRemotePreprocessed(ctx context.Context, req *Request, preprocessed []byte) (*remoteResult, error) {
