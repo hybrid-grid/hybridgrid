@@ -129,6 +129,16 @@ func (m *CircuitManager) Execute(workerID string, fn func() (interface{}, error)
 	return cb.Execute(fn)
 }
 
+// ReportResult records the outcome of a call that was made outside Execute
+// (the caller must still talk to the worker even while its circuit is open,
+// e.g. when every circuit has tripped and the scheduler relaxes). A nil err is
+// a success. While the circuit is open, or half-open beyond MaxRequests, the
+// outcome is dropped, exactly as Execute would have rejected the call.
+func (m *CircuitManager) ReportResult(workerID string, err error) {
+	cb := m.getOrCreate(workerID)
+	_, _ = cb.Execute(func() (interface{}, error) { return nil, err })
+}
+
 // IsOpen returns true if the circuit breaker is open for a worker.
 func (m *CircuitManager) IsOpen(workerID string) bool {
 	m.mu.RLock()
