@@ -412,6 +412,25 @@ func TestPrintCacheStats(t *testing.T) {
 	if strings.Contains(zeroMissOutput, "Total Miss:") || strings.Contains(zeroMissOutput, "Hit Rate:") {
 		t.Fatalf("did not expect miss or hit-rate rows in zero-hit output: %q", zeroMissOutput)
 	}
+
+	// Hits without recorded misses (what `hgbuild cache stats` has) must not
+	// be presented as a 100% hit rate.
+	hitsOnlyOutput := captureStdout(t, func() {
+		PrintCacheStats(CacheStats{
+			Directory: "/tmp/cache",
+			Entries:   2,
+			TotalSize: 10 * 1024 * 1024,
+			MaxSize:   100 * 1024 * 1024,
+			TotalHits: 301,
+		})
+	})
+
+	if !strings.Contains(hitsOnlyOutput, "Total Hits:") {
+		t.Fatalf("expected hit count in hits-only output: %q", hitsOnlyOutput)
+	}
+	if strings.Contains(hitsOnlyOutput, "Hit Rate:") {
+		t.Fatalf("did not expect a hit rate when misses are unknown: %q", hitsOnlyOutput)
+	}
 }
 
 func TestWorkerStatusCell(t *testing.T) {

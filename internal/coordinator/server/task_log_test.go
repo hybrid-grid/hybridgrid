@@ -17,6 +17,7 @@ import (
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/scheduler"
+	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/workerfailure"
 )
 
 // loggerWithBuffer returns a TaskLogger writing to an in-memory buffer
@@ -151,8 +152,11 @@ func TestCompile_EmitsTaskLogRecord(t *testing.T) {
 		TargetArch:         pb.Architecture_ARCH_X86_64,
 		BuildId:            "build-session-1",
 	})
-	require.NoError(t, err)
-	assert.Equal(t, pb.TaskStatus_STATUS_FAILED, resp.Status, "expect failure since worker is unreachable")
+	// An unreachable worker surfaces as a worker-failure error, but the
+	// task log still gets its one completion record.
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	assert.True(t, workerfailure.Is(err), "err = %v", err)
 
 	out := strings.TrimRight(buf.String(), "\n")
 	require.NotEmpty(t, out, "TaskLogger should have emitted at least one record")
@@ -182,6 +186,10 @@ func TestCompile_EmitsTaskLogRecord(t *testing.T) {
 	assert.Equal(t, len("int main() { return 0; }"), rec.PreprocessedSizeBytes)
 	assert.Equal(t, len("int main() { return 0; }"), rec.SourceSizeBytes)
 
+	// The dial failure took the worker out of scheduling until its next
+	// heartbeat; send one so the second compile reaches it again.
+	require.NoError(t, s.registry.UpdateHeartbeat("worker-X"))
+
 	invalidResp, err := s.Compile(ctx, &pb.CompileRequest{
 		TaskId:             "log-task-invalid-build-id",
 		PreprocessedSource: []byte("int main() { return 0; }"),
@@ -189,8 +197,9 @@ func TestCompile_EmitsTaskLogRecord(t *testing.T) {
 		TargetArch:         pb.Architecture_ARCH_X86_64,
 		BuildId:            "invalid/build-id",
 	})
-	require.NoError(t, err)
-	assert.Equal(t, pb.TaskStatus_STATUS_FAILED, invalidResp.Status, "expect failure since worker is unreachable")
+	require.Error(t, err)
+	assert.Nil(t, invalidResp)
+	assert.True(t, workerfailure.Is(err), "err = %v", err)
 
 	lines = strings.Split(strings.TrimRight(buf.String(), "\n"), "\n")
 	require.Len(t, lines, 2)
@@ -325,7 +334,7 @@ func TestCompile_DiscountedSchedulerParamsInTaskLog(t *testing.T) {
 		Compiler:           "gcc",
 		TargetArch:         pb.Architecture_ARCH_X86_64,
 	})
-	require.NoError(t, err)
+	require.Error(t, err) // the unreachable worker fails the compile; only the log record matters here
 
 	var rec TaskLogRecord
 	require.NoError(t, json.Unmarshal(bytes.TrimSpace(buf.Bytes()), &rec))

@@ -306,6 +306,17 @@ func (s *Server) Compile(ctx context.Context, req *pb.CompileRequest) (*pb.Compi
 		span.SetStatus(otelcodes.Error, err.Error())
 		tracing.RecordError(ctx, err)
 		log.Error().Err(err).Str("task_id", req.TaskId).Msg("Compilation execution error")
+		if execCtx.Err() == nil {
+			// The executor could not run the compile at all — compiler
+			// not found, Docker unavailable or image missing, temp-dir
+			// or sandbox setup failed. That is this worker's problem,
+			// not the source's, and must not look like a compile error
+			// (a FAILED response with exit code 1, which is what gcc
+			// itself reports): FailedPrecondition lets the coordinator
+			// retry the compile on another worker.
+			return nil, status.Errorf(codes.FailedPrecondition, "worker cannot execute compile: %v", err)
+		}
+		// Compile timeout or client cancellation: not a worker fault.
 		return &pb.CompileResponse{
 			Status:   pb.TaskStatus_STATUS_FAILED,
 			ExitCode: 1,

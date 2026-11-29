@@ -21,6 +21,7 @@ import (
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cache"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
+	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/workerfailure"
 )
 
 const bufSize = 1024 * 1024
@@ -1333,9 +1334,13 @@ func TestCompile_WorkerUnreachable(t *testing.T) {
 		SourceFilename:     "main.c",
 		TargetArch:         pb.Architecture_ARCH_X86_64,
 	})
-	require.NoError(t, err)
-	assert.Equal(t, pb.TaskStatus_STATUS_FAILED, resp.Status)
-	assert.Contains(t, resp.Stderr, "worker error")
+	// An unreachable worker is an infrastructure failure, surfaced as an
+	// Unavailable error (the client falls back to local compilation), not
+	// as a compile error in a FAILED response.
+	require.Error(t, err)
+	assert.Nil(t, resp)
+	assert.True(t, workerfailure.Is(err), "err = %v", err)
+	assert.Contains(t, err.Error(), "failed to connect to worker")
 
 	// Task events should fire
 	assert.Len(t, notifier.started, 1)
