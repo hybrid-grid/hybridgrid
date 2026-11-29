@@ -440,9 +440,22 @@ function Get-ReleaseBinary {
     try {
         $ver = $WorkerVersion
         if ($ver -eq 'latest') {
-            $hdr = @{ 'User-Agent' = 'hybridgrid-worker-setup' }
-            $rel = Invoke-RestMethod -UseBasicParsing -Headers $hdr -Uri "https://api.github.com/repos/$ReleaseRepo/releases/latest"
-            $ver = $rel.tag_name
+            # The /releases/latest redirect is not subject to the anonymous API rate
+            # limit (shared NATs and CI runners hit it easily); the API is the fallback.
+            $ver = ''
+            try {
+                [void](Invoke-WebRequest -UseBasicParsing -Uri "https://github.com/$ReleaseRepo/releases/latest" -MaximumRedirection 0 -ErrorAction Stop)
+            } catch {
+                try {
+                    $loc = "$($_.Exception.Response.Headers['Location'])"
+                    if ($loc -match '/releases/tag/(?<t>[^/?#]+)$') { $ver = $Matches['t'] }
+                } catch { }
+            }
+            if (-not $ver) {
+                $hdr = @{ 'User-Agent' = 'hybridgrid-worker-setup' }
+                $rel = Invoke-RestMethod -UseBasicParsing -Headers $hdr -Uri "https://api.github.com/repos/$ReleaseRepo/releases/latest"
+                $ver = $rel.tag_name
+            }
         }
         $ver = $ver.TrimStart('v')
         $asset = "hybridgrid_${ver}_windows_amd64.zip"
@@ -674,7 +687,7 @@ function Main {
         'exit /b %ERRORLEVEL%'
     ) -join "`r`n"
     if ($DryRun) {
-        Write-Host "    [dry-run] write $cmdFile:"
+        Write-Host "    [dry-run] write ${cmdFile}:"
         Write-Host ("        " + (($cmdText -split "`r`n") -join "`n        "))
         if ($Token) { Write-Host "    [dry-run] write token (hidden) to $tokenFile restricted to the current user" }
     } else {
