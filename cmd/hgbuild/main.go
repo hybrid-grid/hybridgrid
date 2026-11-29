@@ -391,6 +391,7 @@ Examples:
 			successCount := 0
 			failCount := 0
 			var cacheHits int32
+			var cachedTasks []*pb.CachedTask
 
 			for _, file := range args {
 				// Read source file
@@ -465,6 +466,12 @@ Examples:
 						}
 						fmt.Printf(" OK (cached)\n")
 						cacheHits++
+						cachedTasks = append(cachedTasks, &pb.CachedTask{
+							TaskId:         taskID,
+							BuildId:        buildID,
+							SourceFilename: filepath.Base(file),
+							StartedAtMs:    time.Now().UnixMilli(),
+						})
 						successCount++
 						continue
 					}
@@ -540,7 +547,7 @@ Examples:
 			// One report per invocation: a per-file RPC costs a full RTT each
 			// and would defeat the point of a local cache hit.
 			if cacheHits > 0 {
-				_ = c.ReportCacheHit(context.Background(), cacheHits)
+				_ = c.ReportCacheHit(context.Background(), cacheHits, cachedTasks...)
 			}
 
 			// Summary

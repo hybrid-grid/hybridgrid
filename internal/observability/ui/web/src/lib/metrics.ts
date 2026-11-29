@@ -52,6 +52,19 @@ export function buildProgress(build: BuildInfo): number {
   return Math.min(1, (build.completed_tasks + build.failed_tasks) / build.total_tasks)
 }
 
+/**
+ * The finished share of a build split by where results came from: served
+ * from a cache (the client's or the coordinator's) or compiled. Both are
+ * fractions of total_tasks; cached files count toward the total like any
+ * other file.
+ */
+export function buildProgressParts(build: BuildInfo): { cached: number; compiled: number } {
+  if (!build.total_tasks) return { cached: 0, compiled: 0 }
+  const finished = Math.min(build.total_tasks, build.completed_tasks + build.failed_tasks)
+  const cached = Math.min(finished, build.from_cache_count)
+  return { cached: cached / build.total_tasks, compiled: (finished - cached) / build.total_tasks }
+}
+
 export interface ThroughputSeries {
   workerId: string
   counts: number[]

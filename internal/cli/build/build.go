@@ -234,8 +234,15 @@ func (s *Service) Build(ctx context.Context, req *Request) (*Result, error) {
 
 			// Report cache hit to coordinator (for dashboard stats)
 			// Must be synchronous because process exits immediately after return
+			// Named, so the hit counts as a cached file of its build.
 			if s.client != nil {
-				_ = s.client.ReportCacheHit(ctx, 1)
+				_ = s.client.ReportCacheHit(ctx, 1, &pb.CachedTask{
+					TaskId:         req.TaskID,
+					BuildId:        s.buildSessionID(req),
+					SourceFilename: filepath.Base(req.SourceFile),
+					StartedAtMs:    startTime.UnixMilli(),
+					DurationMs:     result.Duration.Milliseconds(),
+				})
 			}
 
 			if s.verbose {

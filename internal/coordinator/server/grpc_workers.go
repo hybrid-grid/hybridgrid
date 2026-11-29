@@ -176,11 +176,64 @@ func (s *Server) GetWorkersForBuild(ctx context.Context, req *pb.WorkersForBuild
 }
 
 // ReportCacheHit handles cache hit reports from clients.
+// Tasks that belong to a build are also recorded as completed, cached
+// tasks of it, so the build's file count includes them.
 func (s *Server) ReportCacheHit(ctx context.Context, req *pb.ReportCacheHitRequest) (*pb.ReportCacheHitResponse, error) {
 	if req.Hits > 0 {
 		atomic.AddInt64(&s.cacheHits, int64(req.Hits))
 	}
+	tasks := req.GetTasks()
+	if len(tasks) > maxReportedCachedTasks {
+		tasks = tasks[:maxReportedCachedTasks]
+	}
+	for _, task := range tasks {
+		s.recordClientCachedTask(task)
+	}
 	return &pb.ReportCacheHitResponse{Acknowledged: true}, nil
+}
+
+// maxReportedCachedTasks bounds one report, so a client cannot flood
+// the task history in a single call.
+const maxReportedCachedTasks = 10000
+
+// recordClientCachedTask records a compile served from a client's local
+// cache as a completed task of its build. Hits outside a build (lone cc
+// calls) stay counted only in the hit total: recording them would make
+// each one a build in the history.
+func (s *Server) recordClientCachedTask(task *pb.CachedTask) {
+	if task.GetBuildId() == "" || task.GetTaskId() == "" {
+		return
+	}
+	atomic.AddInt64(&s.totalTasks, 1)
+	atomic.AddInt64(&s.successTasks, 1)
+	if s.eventNotifier == nil {
+		return
+	}
+	now := time.Now().UnixMilli()
+	started := task.GetStartedAtMs()
+	if started <= 0 || started > now {
+		started = now
+	}
+	duration := max(task.GetDurationMs(), 0)
+	s.eventNotifier.NotifyTaskStarted(&TaskEvent{
+		ID:          task.GetTaskId(),
+		BuildType:   "cpp",
+		BuildID:     task.GetBuildId(),
+		Status:      "running",
+		StartedAtMs: started,
+		SourceFile:  task.GetSourceFilename(),
+	})
+	s.eventNotifier.NotifyTaskCompleted(&TaskEvent{
+		ID:            task.GetTaskId(),
+		BuildType:     "cpp",
+		BuildID:       task.GetBuildId(),
+		Status:        "completed",
+		StartedAtMs:   started,
+		CompletedAtMs: started + duration,
+		DurationMs:    duration,
+		FromCache:     true,
+		SourceFile:    task.GetSourceFilename(),
+	})
 }
 
 func clampInt64ToInt32(v int64) int32 {

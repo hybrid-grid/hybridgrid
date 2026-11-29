@@ -2,10 +2,10 @@ import { Link } from '@tanstack/react-router'
 import { CodeBlock } from '@/components/CodeBlock'
 import { StatusDot } from '@/components/StatusBadge'
 import { useT, useRelativeTime } from '@/lib/i18n'
-import { buildDurationMs, buildProgress, buildTone } from '@/lib/metrics'
+import { buildDurationMs, buildProgressParts, buildTone } from '@/lib/metrics'
 import { STATUS_COLOR } from '@/lib/status'
 import type { BuildInfo } from '@/lib/types'
-import { cn, formatClock, formatDuration } from '@/lib/utils'
+import { cn, formatClock, formatDuration, formatPercent } from '@/lib/utils'
 
 const GROUP_BUILD_COMMAND = 'HG_BUILD_ID=$(uuidgen) hgbuild make -j8'
 
@@ -66,7 +66,7 @@ function BuildRow({ build, compact }: { build: BuildInfo; compact: boolean }) {
   const relativeTime = useRelativeTime()
   const tone = buildTone(build)
   const duration = buildDurationMs(build)
-  const progress = buildProgress(build)
+  const parts = buildProgressParts(build)
 
   return (
     <tr className="transition-colors hover:bg-(--color-canvas-raised)">
@@ -94,8 +94,13 @@ function BuildRow({ build, compact }: { build: BuildInfo; compact: boolean }) {
           <span className="w-16 font-tabular text-(--color-ink-secondary)">
             {build.completed_tasks + build.failed_tasks}/{build.total_tasks}
           </span>
-          <span className="h-1 w-24 overflow-hidden rounded-full bg-(--color-surface-inset)">
-            <span className="block h-full rounded-full" style={{ width: `${progress * 100}%`, backgroundColor: STATUS_COLOR[tone] }} />
+          <span
+            className="flex h-1 w-24 overflow-hidden rounded-full bg-(--color-surface-inset)"
+            title={t('builds.progressTip', { cached: build.from_cache_count, compiled: build.completed_tasks + build.failed_tasks - build.from_cache_count })}
+          >
+            {/* Cached files first, in orange; compiled ones after, in the build's status colour. */}
+            <span className="block h-full transition-[width] duration-500 ease-out" style={{ width: `${parts.cached * 100}%`, backgroundColor: 'var(--color-series-3)' }} />
+            <span className="block h-full transition-[width] duration-500 ease-out" style={{ width: `${parts.compiled * 100}%`, backgroundColor: STATUS_COLOR[tone] }} />
           </span>
           {build.failed_tasks > 0 && (
             <span className="font-tabular text-(--color-status-failed)">
@@ -104,7 +109,12 @@ function BuildRow({ build, compact }: { build: BuildInfo; compact: boolean }) {
           )}
         </div>
       </td>
-      <td className="px-3 py-2.5 text-right font-tabular text-(--color-ink-secondary)">{build.from_cache_count}</td>
+      <td className="px-3 py-2.5 text-right font-tabular text-(--color-ink-secondary)">
+        {build.from_cache_count}
+        {build.from_cache_count > 0 && build.total_tasks > 0 && (
+          <span className="ml-1 text-(--color-ink-faint)">({formatPercent(build.from_cache_count / build.total_tasks)})</span>
+        )}
+      </td>
       <td className="px-3 py-2.5 text-right font-tabular text-(--color-ink-secondary)">
         {duration !== null ? formatDuration(duration) : '—'}
       </td>

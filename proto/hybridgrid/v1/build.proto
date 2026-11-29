@@ -528,6 +528,19 @@ message UploadArtifactResponse {
 // Request to report client-side cache hit
 message ReportCacheHitRequest {
   int32 hits = 1;  // Number of cache hits to report
+  // The compiles behind the hits, when the client knows them. Each one with
+  // a build_id is recorded as a completed, cached task of that build, so the
+  // build's file count includes files served from the client's own cache.
+  repeated CachedTask tasks = 2;
+}
+
+// One compile served from the client's local cache.
+message CachedTask {
+  string task_id = 1;
+  string build_id = 2;
+  string source_filename = 3;
+  int64 started_at_ms = 4;
+  int64 duration_ms = 5;
 }
 
 // Response for cache hit report

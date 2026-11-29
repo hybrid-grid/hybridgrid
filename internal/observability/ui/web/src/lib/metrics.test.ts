@@ -6,6 +6,7 @@ import {
   taskWindowStats,
   buildDurationMs,
   buildProgress,
+  buildProgressParts,
   buildTone,
   fleetCapacity,
   niceCeil,
@@ -194,5 +195,23 @@ describe('buildCacheShares', () => {
       ['old', 0.25],
       ['new', 0.5],
     ])
+  })
+})
+
+describe('buildProgressParts', () => {
+  const base = { id: 'b', build_type: '', status: 'running', running_tasks: 0, first_task_at_ms: 0, last_task_at_ms: 0, truncated: false } as const
+
+  it('splits finished files into cached and compiled shares of the total', () => {
+    const parts = buildProgressParts({ ...base, total_tasks: 10, completed_tasks: 6, failed_tasks: 0, from_cache_count: 4 })
+    expect(parts.cached).toBeCloseTo(0.4)
+    expect(parts.compiled).toBeCloseTo(0.2)
+  })
+
+  it('is all cached when every file came from a cache', () => {
+    expect(buildProgressParts({ ...base, total_tasks: 5, completed_tasks: 5, failed_tasks: 0, from_cache_count: 5 })).toEqual({ cached: 1, compiled: 0 })
+  })
+
+  it('is empty for a build with no tasks', () => {
+    expect(buildProgressParts({ ...base, total_tasks: 0, completed_tasks: 0, failed_tasks: 0, from_cache_count: 0 })).toEqual({ cached: 0, compiled: 0 })
   })
 })

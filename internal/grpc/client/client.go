@@ -189,11 +189,13 @@ func (c *Client) GetWorkersForBuild(ctx context.Context, buildType pb.BuildType,
 }
 
 // ReportCacheHit reports client-side cache hits to the coordinator for stats tracking.
-func (c *Client) ReportCacheHit(ctx context.Context, hits int32) error {
+// tasks, when given, name the compiles behind the hits so the coordinator
+// counts them as cached files of their builds.
+func (c *Client) ReportCacheHit(ctx context.Context, hits int32, tasks ...*pb.CachedTask) error {
 	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond) // Quick timeout - best effort
 	defer cancel()
 
-	_, err := c.client.ReportCacheHit(ctx, &pb.ReportCacheHitRequest{Hits: hits})
+	_, err := c.client.ReportCacheHit(ctx, &pb.ReportCacheHitRequest{Hits: hits, Tasks: tasks})
 	return err
 }
 
