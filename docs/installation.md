@@ -39,6 +39,12 @@ sudo mv hg-coord hg-worker hgbuild /usr/local/bin/
 **Windows**
 Download `hybridgrid_windows_amd64.zip` from releases and extract to your PATH.
 
+### 1b. One-Command Worker Setup
+
+On a fresh Windows, Linux or macOS worker machine, `scripts/worker-setup/setup-worker.ps1` (Windows) or
+`setup-worker.sh` installs a pinned compiler toolchain, opens the worker ports and starts a registered worker.
+See [scripts/worker-setup/README.md](../scripts/worker-setup/README.md).
+
 ### 2. Docker Images
 
 ```bash
