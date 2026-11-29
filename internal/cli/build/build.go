@@ -19,6 +19,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
 	"github.com/h3nr1-d14z/hybridgrid/internal/compiler"
 	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/client"
+	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/workerfailure"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/metrics"
 )
 
@@ -272,7 +273,7 @@ func (s *Service) Build(ctx context.Context, req *Request) (*Result, error) {
 		return nil, fmt.Errorf("cross-arch compile failed and local fallback would target the wrong architecture: %s", result.FallbackReason)
 	}
 	if !s.fallback.IsEnabled() {
-		return nil, fmt.Errorf("remote compilation failed and local fallback is disabled")
+		return nil, fmt.Errorf("remote compilation failed and local fallback is disabled: %s", result.FallbackReason)
 	}
 
 	m := metrics.Default()
@@ -477,6 +478,12 @@ func (s *Service) compileRemotePreprocessed(ctx context.Context, req *Request, p
 		resp, err := s.client.Compile(ctx, compileReq)
 		if err != nil {
 			lastErr = err
+			if workerfailure.Is(err) {
+				// The coordinator already failed this compile over to
+				// other workers; asking it again only repeats that.
+				// Return now so Build falls back to local compilation.
+				return nil, err
+			}
 			if isRetryableError(err) {
 				continue
 			}
@@ -548,6 +555,12 @@ func (s *Service) compileRemoteRaw(ctx context.Context, req *Request, rawSource 
 		resp, err := s.client.Compile(ctx, compileReq)
 		if err != nil {
 			lastErr = err
+			if workerfailure.Is(err) {
+				// The coordinator already failed this compile over to
+				// other workers; asking it again only repeats that.
+				// Return now so Build falls back to local compilation.
+				return nil, err
+			}
 			if isRetryableError(err) {
 				continue
 			}
