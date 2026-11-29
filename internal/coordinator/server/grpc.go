@@ -304,7 +304,8 @@ type Server struct {
 	server          *grpc.Server
 	registry        registry.Registry
 	scheduler       scheduler.Scheduler
-	schedulerView   *excludingRegistry // registry view the scheduler reads; hides workers that failed a request (nil without New)
+	schedulerView   *excludingRegistry // registry view the scheduler reads; hides failed, toolchain-mismatched and quarantined workers (nil without New)
+	quarantine      *workerQuarantine  // workers repeatedly failing compiles that others complete
 	schedulerParams string
 	circuitManager  *resilience.CircuitManager
 	eventNotifier   EventNotifier
@@ -365,6 +366,8 @@ func New(cfg Config) *Server {
 	reg := registry.NewInMemoryRegistry(cfg.HeartbeatTTL)
 	circuitMgr := resilience.NewCircuitManager(resilience.DefaultCircuitConfig())
 	schedulerView := newExcludingRegistry(reg)
+	quarantine := newWorkerQuarantine()
+	schedulerView.quarantine = quarantine
 	sched := newScheduler(cfg, schedulerView, circuitMgr)
 	schedulerParams := ""
 	if withParams, ok := sched.(interface{ Params() string }); ok {
@@ -433,6 +436,7 @@ func New(cfg Config) *Server {
 		registry:        reg,
 		scheduler:       sched,
 		schedulerView:   schedulerView,
+		quarantine:      quarantine,
 		schedulerParams: schedulerParams,
 		circuitManager:  circuitMgr,
 		workerConns:     newConnPool(dialOpts),

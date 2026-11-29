@@ -104,7 +104,7 @@ func (p *statsProvider) GetWorkers() []*telemetry.WorkerInfo {
 		cppCaps := caps.GetCpp()
 		compilers := make([]string, 0)
 		if cppCaps != nil {
-			compilers = append(compilers, cppCaps.GetCompilers()...)
+			compilers = append(compilers, compilerLabels(cppCaps)...)
 		}
 
 		info := &telemetry.WorkerInfo{

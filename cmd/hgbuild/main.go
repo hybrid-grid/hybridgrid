@@ -36,6 +36,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/logging"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/tracing"
 	"github.com/h3nr1-d14z/hybridgrid/internal/security/validation"
+	"github.com/h3nr1-d14z/hybridgrid/internal/toolchain"
 )
 
 var (
@@ -314,6 +315,7 @@ func newWorkersCmd() *cobra.Command {
 					ActiveTasks:  int(w.ActiveTasks),
 					CircuitState: w.CircuitState,
 					Unhealthy:    w.Healthy != nil && !*w.Healthy,
+					Toolchains:   w.Toolchains,
 				}
 			}
 
@@ -424,6 +426,7 @@ Examples:
 				rawCrossArch := arch != pb.Architecture_ARCH_UNSPECIFIED && arch != clientArch()
 
 				var includeFiles map[string][]byte
+				var identity *pb.CompilerIdentity
 				if rawCrossArch {
 					includeFiles = collectCrossArchIncludes(compArgs)
 				} else if prep := preprocessLocal(file, comp, compArgs); prep != nil {
@@ -431,6 +434,9 @@ Examples:
 					// self-contained translation unit (mirrors the Service
 					// path in internal/cli/build). Falls back to raw source.
 					source = prep
+					// The headers are now baked into the text: tell the
+					// coordinator which compiler produced them.
+					identity = compilerIdentityFor(comp, buildCfg.CacheDir)
 				}
 
 				// Generate task ID
@@ -483,6 +489,7 @@ Examples:
 					req.ClientArch = clientArch()
 				} else {
 					req.PreprocessedSource = source
+					req.CompilerIdentity = identity
 				}
 
 				// Send to coordinator
@@ -1968,6 +1975,17 @@ func preprocessLocal(file, comp string, compArgs []string) []byte {
 		return nil
 	}
 	return res.PreprocessedSource
+}
+
+// compilerIdentityFor identifies the compiler used for local preprocessing
+// (probed once per process, cached on disk under cacheDir). nil when it
+// cannot be identified, which disables toolchain matching for the request.
+func compilerIdentityFor(comp, cacheDir string) *pb.CompilerIdentity {
+	id, err := toolchain.ProbeCached(context.Background(), comp, cacheDir)
+	if err != nil {
+		return nil
+	}
+	return id.ToProto()
 }
 
 // cacheKeyFor builds the client-side cache key for one translation unit.

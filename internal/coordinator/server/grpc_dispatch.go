@@ -78,7 +78,12 @@ type dispatchRequest struct {
 	// exclude lists workers that already failed this request; the
 	// scheduler must not pick them (Compile failover).
 	exclude []string
-	result  chan dispatchResult
+	// keep, when non-nil, is the toolchain predicate a worker must satisfy;
+	// quarantine additionally hides workers in compile quarantine. Both
+	// are applied through the scheduler's registry view (excludingRegistry).
+	keep       func(*registry.WorkerInfo) bool
+	quarantine bool
+	result     chan dispatchResult
 }
 
 // dispatchResult is dispatchLoop's answer to a dispatchRequest.
@@ -142,9 +147,9 @@ func (s *Server) dispatchLoop() {
 // returns an excluded worker — one not built on that view — is treated as
 // finding no worker, so exclusion holds for every scheduler.
 func (s *Server) selectExcluding(req *dispatchRequest) (*registry.WorkerInfo, scheduler.DispatchInfo, error) {
-	if len(req.exclude) > 0 && s.schedulerView != nil {
-		s.schedulerView.setExcluded(req.exclude)
-		defer s.schedulerView.setExcluded(nil)
+	if (len(req.exclude) > 0 || req.keep != nil || req.quarantine) && s.schedulerView != nil {
+		s.schedulerView.setView(req.exclude, req.keep, req.quarantine)
+		defer s.schedulerView.setView(nil, nil, false)
 	}
 	worker, info, err := scheduler.SelectWith(s.scheduler, req.buildType, req.arch, req.clientOS, req.ctx)
 	if err == nil {
@@ -152,6 +157,9 @@ func (s *Server) selectExcluding(req *dispatchRequest) (*registry.WorkerInfo, sc
 			if worker.ID == id {
 				return nil, info, fmt.Errorf("scheduler picked excluded worker %s: %w", id, scheduler.ErrNoMatchingWorkers)
 			}
+		}
+		if req.keep != nil && !req.keep(worker) {
+			return nil, info, fmt.Errorf("scheduler picked worker %s with an incompatible toolchain: %w", worker.ID, scheduler.ErrNoMatchingWorkers)
 		}
 	}
 	return worker, info, err
@@ -251,16 +259,39 @@ func (s *Server) dispatchWithMetadata(buildType pb.BuildType, arch pb.Architectu
 // dispatchExcluding is dispatchWithMetadata that never selects the workers in
 // exclude (those that already failed this request).
 func (s *Server) dispatchExcluding(buildType pb.BuildType, arch pb.Architecture, clientOS string, ctx scheduler.TaskContext, exclude []string) dispatchResult {
+	return s.dispatchCompile(buildType, arch, clientOS, ctx, selectionFilter{exclude: exclude})
+}
+
+// selectionFilter narrows which workers one Compile dispatch may pick.
+type selectionFilter struct {
+	exclude    []string
+	keep       func(*registry.WorkerInfo) bool
+	quarantine bool
+}
+
+// selectionFilter is the narrowing for this request's next dispatch.
+func (st *compileRun) selectionFilter() selectionFilter {
+	return selectionFilter{
+		exclude:    st.excludedWorkers(),
+		keep:       st.toolchainKeep(),
+		quarantine: st.preprocessed,
+	}
+}
+
+// dispatchCompile is dispatchExcluding with the full per-request narrowing.
+func (s *Server) dispatchCompile(buildType pb.BuildType, arch pb.Architecture, clientOS string, ctx scheduler.TaskContext, f selectionFilter) dispatchResult {
 	s.dispatchWG.Add(1)
 	defer s.dispatchWG.Done()
 
 	req := dispatchRequest{
-		buildType: buildType,
-		arch:      arch,
-		clientOS:  clientOS,
-		ctx:       ctx,
-		exclude:   exclude,
-		result:    make(chan dispatchResult, 1),
+		buildType:  buildType,
+		arch:       arch,
+		clientOS:   clientOS,
+		ctx:        ctx,
+		exclude:    f.exclude,
+		keep:       f.keep,
+		quarantine: f.quarantine,
+		result:     make(chan dispatchResult, 1),
 	}
 	s.dispatchCh <- &req
 	return <-req.result
