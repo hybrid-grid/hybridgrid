@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/olekukonko/tablewriter"
@@ -147,6 +148,9 @@ type WorkerInfo struct {
 	CircuitState string
 	// Unhealthy marks a worker the coordinator no longer hears from.
 	Unhealthy bool
+	// Toolchains are the compiler toolchains the worker reported, e.g.
+	// "gcc 13.2.0 x86_64-w64-mingw32" (empty for workers that do not).
+	Toolchains []string
 }
 
 // workerStatusCell is the STATUS column: a missed heartbeat outranks the
@@ -169,11 +173,15 @@ func PrintWorkersTable(workers []WorkerInfo, totalWorkers, healthyWorkers int) {
 		Bold(fmt.Sprintf("%d", totalWorkers)),
 		Success(fmt.Sprintf("%d", healthyWorkers)))
 
-	table := NewTable([]string{"ID", "ARCH", "CORES", "MEMORY", "TASKS", "STATUS"})
+	table := NewTable([]string{"ID", "ARCH", "CORES", "MEMORY", "TASKS", "STATUS", "TOOLCHAINS"})
 
 	for _, w := range workers {
 		status := workerStatusCell(w)
 
+		toolchains := "-"
+		if len(w.Toolchains) > 0 {
+			toolchains = strings.Join(w.Toolchains, ", ")
+		}
 		table.Append([]string{
 			truncateString(w.ID, 20),
 			w.Arch,
@@ -181,6 +189,7 @@ func PrintWorkersTable(workers []WorkerInfo, totalWorkers, healthyWorkers int) {
 			fmt.Sprintf("%.1f GB", w.MemoryGB),
 			fmt.Sprintf("%d", w.ActiveTasks),
 			status,
+			toolchains,
 		})
 	}
 

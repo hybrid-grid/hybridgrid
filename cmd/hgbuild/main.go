@@ -315,6 +315,7 @@ func newWorkersCmd() *cobra.Command {
 					ActiveTasks:  int(w.ActiveTasks),
 					CircuitState: w.CircuitState,
 					Unhealthy:    w.Healthy != nil && !*w.Healthy,
+					Toolchains:   w.Toolchains,
 				}
 			}
 

@@ -2,6 +2,7 @@ package server
 
 import (
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/rs/zerolog/log"
@@ -128,4 +129,40 @@ func warnIfNoCompilerVersions(workerID string, caps *pb.WorkerCapabilities) {
 			return
 		}
 	}
+}
+
+// compilerLabels lists a worker's C/C++ compilers for display; GCC and Clang
+// entries carry the version the worker reported ("gcc 13.2.0").
+func compilerLabels(cpp *pb.CppCapability) []string {
+	labels := make([]string, 0, len(cpp.GetCompilers()))
+	for _, name := range cpp.GetCompilers() {
+		label := name
+		for _, id := range cpp.GetCompilerIdentities() {
+			if id.GetName() == name && id.GetVersion() != "" {
+				label = name + " " + id.GetVersion()
+				break
+			}
+		}
+		labels = append(labels, label)
+	}
+	return labels
+}
+
+// toolchainSummaries lists the distinct toolchains a worker reported, e.g.
+// "gcc 13.2.0 x86_64-w64-mingw32", in a stable order.
+func toolchainSummaries(caps *pb.WorkerCapabilities) []string {
+	var out []string
+	seen := map[string]struct{}{}
+	for _, id := range caps.GetCpp().GetCompilerIdentities() {
+		summary := toolchain.FromProto(id)
+		summary.Name = ""
+		text := summary.String()
+		if _, dup := seen[text]; dup {
+			continue
+		}
+		seen[text] = struct{}{}
+		out = append(out, text)
+	}
+	sort.Strings(out)
+	return out
 }

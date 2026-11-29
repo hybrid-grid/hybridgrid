@@ -145,6 +145,7 @@ func (s *Server) GetWorkerStatus(ctx context.Context, req *pb.WorkerStatusReques
 			LastHeartbeatUnix:   w.LastHeartbeat.Unix(),
 			Healthy:             &healthy,
 			CircuitState:        "CLOSED",
+			Toolchains:          toolchainSummaries(caps),
 		}
 		if s.circuitManager != nil {
 			info.CircuitState = string(s.circuitManager.GetState(w.ID))

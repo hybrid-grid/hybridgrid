@@ -228,8 +228,8 @@ func newExcludingRegistry(reg registry.Registry) *excludingRegistry {
 	return &excludingRegistry{Registry: reg}
 }
 
-// setView replaces the narrowing applied to List and ListByCapability; the
-// zero selectionView (what setExcluded(nil) used to do) clears it.
+// setView replaces the narrowing applied to List and ListByCapability;
+// setView(nil, nil, false) clears it.
 func (r *excludingRegistry) setView(ids []string, keep func(*registry.WorkerInfo) bool, quarantine bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -240,11 +240,6 @@ func (r *excludingRegistry) setView(ids []string, keep func(*registry.WorkerInfo
 			r.view.excluded[id] = struct{}{}
 		}
 	}
-}
-
-// setExcluded replaces the hidden worker set; nil or empty clears it.
-func (r *excludingRegistry) setExcluded(ids []string) {
-	r.setView(ids, nil, false)
 }
 
 func (r *excludingRegistry) filter(workers []*registry.WorkerInfo) []*registry.WorkerInfo {

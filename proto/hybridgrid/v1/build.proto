@@ -433,6 +433,10 @@ message WorkerStatusResponse {
     // Heartbeat within the coordinator's TTL and not marked unreachable.
     // Unset when talking to an older coordinator.
     optional bool healthy = 13;
+    // Distinct GCC/Clang toolchains the worker reported at registration,
+    // e.g. "gcc 13.2.0 x86_64-w64-mingw32". Empty for workers that do not
+    // report versions.
+    repeated string toolchains = 14;
   }
 
   repeated WorkerInfo workers = 1;

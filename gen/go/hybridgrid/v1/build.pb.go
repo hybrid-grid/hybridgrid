@@ -3383,7 +3383,11 @@ type WorkerStatusResponse_WorkerInfo struct {
 	LastHeartbeatUnix   int64                  `protobuf:"varint,12,opt,name=last_heartbeat_unix,json=lastHeartbeatUnix,proto3" json:"last_heartbeat_unix,omitempty"`
 	// Heartbeat within the coordinator's TTL and not marked unreachable.
 	// Unset when talking to an older coordinator.
-	Healthy       *bool `protobuf:"varint,13,opt,name=healthy,proto3,oneof" json:"healthy,omitempty"`
+	Healthy *bool `protobuf:"varint,13,opt,name=healthy,proto3,oneof" json:"healthy,omitempty"`
+	// Distinct GCC/Clang toolchains the worker reported at registration,
+	// e.g. "gcc 13.2.0 x86_64-w64-mingw32". Empty for workers that do not
+	// report versions.
+	Toolchains    []string `protobuf:"bytes,14,rep,name=toolchains,proto3" json:"toolchains,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3507,6 +3511,13 @@ func (x *WorkerStatusResponse_WorkerInfo) GetHealthy() bool {
 		return *x.Healthy
 	}
 	return false
+}
+
+func (x *WorkerStatusResponse_WorkerInfo) GetToolchains() []string {
+	if x != nil {
+		return x.Toolchains
+	}
+	return nil
 }
 
 var File_hybridgrid_v1_build_proto protoreflect.FileDescriptor
@@ -3779,11 +3790,11 @@ const file_hybridgrid_v1_build_proto_rawDesc = "" +
 	"\x11cpu_usage_percent\x18\x04 \x01(\x02R\x0fcpuUsagePercent\x120\n" +
 	"\x14memory_usage_percent\x18\x05 \x01(\x02R\x12memoryUsagePercent\x12%\n" +
 	"\x0euptime_seconds\x18\x06 \x01(\x03R\ruptimeSeconds\"\x15\n" +
-	"\x13WorkerStatusRequest\"\xa8\x05\n" +
+	"\x13WorkerStatusRequest\"\xc8\x05\n" +
 	"\x14WorkerStatusResponse\x12H\n" +
 	"\aworkers\x18\x01 \x03(\v2..hybridgrid.v1.WorkerStatusResponse.WorkerInfoR\aworkers\x12#\n" +
 	"\rtotal_workers\x18\x02 \x01(\x05R\ftotalWorkers\x12'\n" +
-	"\x0fhealthy_workers\x18\x03 \x01(\x05R\x0ehealthyWorkers\x1a\xf7\x03\n" +
+	"\x0fhealthy_workers\x18\x03 \x01(\x05R\x0ehealthyWorkers\x1a\x97\x04\n" +
 	"\n" +
 	"WorkerInfo\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x12\n" +
@@ -3800,7 +3811,10 @@ const file_hybridgrid_v1_build_proto_rawDesc = "" +
 	" \x01(\tR\fcircuitState\x12)\n" +
 	"\x10discovery_source\x18\v \x01(\tR\x0fdiscoverySource\x12.\n" +
 	"\x13last_heartbeat_unix\x18\f \x01(\x03R\x11lastHeartbeatUnix\x12\x1d\n" +
-	"\ahealthy\x18\r \x01(\bH\x00R\ahealthy\x88\x01\x01B\n" +
+	"\ahealthy\x18\r \x01(\bH\x00R\ahealthy\x88\x01\x01\x12\x1e\n" +
+	"\n" +
+	"toolchains\x18\x0e \x03(\tR\n" +
+	"toolchainsB\n" +
 	"\n" +
 	"\b_healthy\"\x99\x01\n" +
 	"\x16WorkersForBuildRequest\x127\n" +
