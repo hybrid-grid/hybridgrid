@@ -331,6 +331,7 @@ func (s *Server) bookAndAnnounce(ctx context.Context, span trace.Span, st *compi
 func (s *Server) forwardAttempt(ctx context.Context, st *compileRun) {
 	tracing.AddEvent(ctx, "forward.start")
 	workerCallStart := time.Now()
+	st.req.Lease = s.signLease(st.req, st.worker)
 	st.resp, st.err = s.forwardCompile(ctx, st.worker, st.req)
 	st.workerLatency = time.Since(workerCallStart)
 	st.m.RecordWorkerLatency(st.worker.ID, float64(st.workerLatency.Milliseconds()))

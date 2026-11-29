@@ -2529,8 +2529,12 @@ type CompileRequest struct {
 	SourceFilename string            `protobuf:"bytes,21,opt,name=source_filename,json=sourceFilename,proto3" json:"source_filename,omitempty"`                                                                     // Original filename with extension (e.g., "main.cpp")
 	IncludeFiles   map[string][]byte `protobuf:"bytes,22,rep,name=include_files,json=includeFiles,proto3" json:"include_files,omitempty" protobuf_key:"bytes,1,opt,name=key" protobuf_val:"bytes,2,opt,name=value"` // Bundled project headers (path -> content)
 	IncludePaths   []string          `protobuf:"bytes,23,rep,name=include_paths,json=includePaths,proto3" json:"include_paths,omitempty"`                                                                           // -I paths for headers
-	unknownFields  protoimpl.UnknownFields
-	sizeCache      protoimpl.SizeCache
+	// Coordinator-signed permission for one worker to run this task (see
+	// internal/security/lease). Workers started with --require-lease refuse
+	// compiles without a valid one, so only scheduled work reaches them.
+	Lease         string `protobuf:"bytes,24,opt,name=lease,proto3" json:"lease,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *CompileRequest) Reset() {
@@ -2680,6 +2684,13 @@ func (x *CompileRequest) GetIncludePaths() []string {
 		return x.IncludePaths
 	}
 	return nil
+}
+
+func (x *CompileRequest) GetLease() string {
+	if x != nil {
+		return x.Lease
+	}
+	return ""
 }
 
 type CompileResponse struct {
@@ -3950,7 +3961,7 @@ const file_hybridgrid_v1_build_proto_rawDesc = "" +
 	"\x10total_size_bytes\x18\x05 \x01(\x03R\x0etotalSizeBytes\x12\x1f\n" +
 	"\vconfig_json\x18\x06 \x01(\tR\n" +
 	"configJson\x12!\n" +
-	"\fdocker_image\x18\a \x01(\tR\vdockerImage\"\xb9\x06\n" +
+	"\fdocker_image\x18\a \x01(\tR\vdockerImage\"\xcf\x06\n" +
 	"\x0eCompileRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x1f\n" +
 	"\vsource_hash\x18\x02 \x01(\tR\n" +
@@ -3973,7 +3984,8 @@ const file_hybridgrid_v1_build_proto_rawDesc = "" +
 	"raw_source\x18\x14 \x01(\fR\trawSource\x12'\n" +
 	"\x0fsource_filename\x18\x15 \x01(\tR\x0esourceFilename\x12T\n" +
 	"\rinclude_files\x18\x16 \x03(\v2/.hybridgrid.v1.CompileRequest.IncludeFilesEntryR\fincludeFiles\x12#\n" +
-	"\rinclude_paths\x18\x17 \x03(\tR\fincludePaths\x1a?\n" +
+	"\rinclude_paths\x18\x17 \x03(\tR\fincludePaths\x12\x14\n" +
+	"\x05lease\x18\x18 \x01(\tR\x05lease\x1a?\n" +
 	"\x11IncludeFilesEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
 	"\x05value\x18\x02 \x01(\fR\x05value:\x028\x01\"\xc2\x02\n" +

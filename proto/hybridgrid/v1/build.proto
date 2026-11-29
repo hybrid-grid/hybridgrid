@@ -400,6 +400,11 @@ message CompileRequest {
   string source_filename = 21;      // Original filename with extension (e.g., "main.cpp")
   map<string, bytes> include_files = 22;  // Bundled project headers (path -> content)
   repeated string include_paths = 23;     // -I paths for headers
+
+  // Coordinator-signed permission for one worker to run this task (see
+  // internal/security/lease). Workers started with --require-lease refuse
+  // compiles without a valid one, so only scheduled work reaches them.
+  string lease = 24;
 }
 
 message CompileResponse {

@@ -115,15 +115,19 @@ func (s *Server) forwardCompile(ctx context.Context, worker *registry.WorkerInfo
 
 	client := pb.NewBuildServiceClient(conn)
 
-	// Forward request with timeout. The client may ask for longer than
-	// the configured default (large TU, cross-compile under qemu):
-	// the larger of the two wins, otherwise the flag default applies.
+	timeoutCtx, cancel := context.WithTimeout(ctx, s.compileTimeout(req))
+	defer cancel()
+
+	return client.Compile(timeoutCtx, req)
+}
+
+// compileTimeout bounds one attempt on a worker. The client may ask for
+// longer than the configured default (large TU, cross-compile under qemu):
+// the larger of the two wins, otherwise the flag default applies.
+func (s *Server) compileTimeout(req *pb.CompileRequest) time.Duration {
 	timeout := s.config.RequestTimeout
 	if t := time.Duration(req.GetTimeoutSeconds()) * time.Second; t > timeout {
 		timeout = t
 	}
-	timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
-
-	return client.Compile(timeoutCtx, req)
+	return timeout
 }
