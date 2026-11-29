@@ -104,6 +104,15 @@ func New(cfg Config) (*Service, error) {
 		}
 	}
 
+	if cfg.Verbose {
+		// Two runs' -v logs can then be diffed in the field: a different
+		// directory here is the first thing to rule out for "never hits".
+		log.Info().
+			Str("cache_dir", cfg.CacheDir).
+			Bool("cache_enabled", cacheStore != nil).
+			Msg("[cache] Cache directory")
+	}
+
 	// Initialize preprocessor
 	preprocessor := compiler.NewPreprocessor(compiler.DefaultPreprocessorConfig())
 
@@ -236,6 +245,14 @@ func (s *Service) Build(ctx context.Context, req *Request) (*Result, error) {
 					Msg("[cache] Cache hit")
 			}
 			return result, nil
+		}
+		if s.verbose {
+			// The key is the whole story of a miss: log it so two runs of
+			// the same file can be compared.
+			log.Info().
+				Str("file", req.SourceFile).
+				Str("cache_key", cacheKey).
+				Msg("[cache] Cache miss")
 		}
 	}
 
