@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
@@ -49,6 +50,13 @@ func (s *Server) Handshake(ctx context.Context, req *pb.HandshakeRequest) (*pb.H
 		maxParallel = 4
 	}
 
+	// Workers re-send this handshake as their heartbeat. Only a new worker,
+	// or one whose capabilities or address changed, counts as a
+	// (re-)registration.
+	existing, known := s.registry.Get(workerID)
+	changed := !known || existing.Address != workerAddr || existing.MaxParallel != maxParallel ||
+		!proto.Equal(existing.Capabilities, req.Capabilities)
+
 	// Register worker
 	worker := &registry.WorkerInfo{
 		ID:           workerID,
@@ -67,10 +75,23 @@ func (s *Server) Handshake(ctx context.Context, req *pb.HandshakeRequest) (*pb.H
 		s.signalDispatchCapacity()
 	}
 
-	// A worker that re-registers may have been fixed or upgraded: lift any
-	// compile quarantine and judge it afresh.
-	if s.quarantine != nil {
-		s.quarantine.release(workerID, "worker re-registered")
+	response := &pb.HandshakeResponse{
+		Accepted:                 true,
+		Message:                  "worker registered successfully",
+		AssignedWorkerId:         workerID,
+		HeartbeatIntervalSeconds: int32(s.config.HeartbeatTTL.Seconds() / 2),
+	}
+	if !changed {
+		log.Debug().Str("worker_id", workerID).Msg("Worker heartbeat (handshake)")
+		return response, nil
+	}
+
+	// A worker that re-registers with different capabilities may have been
+	// fixed or upgraded: lift any compile quarantine and judge it afresh.
+	// A heartbeat must not: it would cut every quarantine short to one
+	// heartbeat interval.
+	if s.quarantine != nil && known {
+		s.quarantine.release(workerID, "worker re-registered with changed capabilities")
 	}
 	warnIfNoCompilerVersions(workerID, req.Capabilities)
 
@@ -92,14 +113,10 @@ func (s *Server) Handshake(ctx context.Context, req *pb.HandshakeRequest) (*pb.H
 		Strs("cpp_compilers", compilers).
 		Strs("compiler_versions", toolchains).
 		Bool("docker", req.Capabilities.DockerAvailable).
+		Bool("updated", known).
 		Msg("Worker registered")
 
-	return &pb.HandshakeResponse{
-		Accepted:                 true,
-		Message:                  "worker registered successfully",
-		AssignedWorkerId:         workerID,
-		HeartbeatIntervalSeconds: int32(s.config.HeartbeatTTL.Seconds() / 2),
-	}, nil
+	return response, nil
 }
 
 // HealthCheck returns coordinator health status.
