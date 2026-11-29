@@ -44,6 +44,9 @@ type Server struct {
 	// GradleCache, when set, serves Gradle's HTTP build cache protocol
 	// under /cache/gradle/ (see internal/blobcache).
 	GradleCache http.Handler
+	// BeforeScrape, when set, runs before every /metrics response so
+	// counters derived from other state can be brought up to date.
+	BeforeScrape func()
 
 	server *http.Server
 }
@@ -71,7 +74,13 @@ func (s *Server) Handler() http.Handler {
 	})
 
 	// Prometheus metrics endpoint.
-	mux.Handle("/metrics", promhttp.Handler())
+	metricsHandler := promhttp.Handler()
+	mux.HandleFunc("/metrics", func(w http.ResponseWriter, r *http.Request) {
+		if s.BeforeScrape != nil {
+			s.BeforeScrape()
+		}
+		metricsHandler.ServeHTTP(w, r)
+	})
 
 	// Log level endpoint (gated by the coordinator auth token).
 	mux.Handle("/log-level", logging.NewLogLevelHandler(s.AuthToken))

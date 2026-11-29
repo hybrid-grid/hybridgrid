@@ -294,7 +294,9 @@ func PrintCacheStats(stats CacheStats) {
 		table.Append([]string{"Total Miss:", fmt.Sprintf("%d", stats.TotalMiss)})
 	}
 
-	if stats.TotalHits+stats.TotalMiss > 0 {
+	// A rate needs both sides. The local store persists hits only, so with
+	// no misses recorded hits/(hits+0) would always print a bogus 100%.
+	if stats.TotalMiss > 0 {
 		hitRate := float64(stats.TotalHits) / float64(stats.TotalHits+stats.TotalMiss) * 100
 		hitRateStr := fmt.Sprintf("%.1f%%", hitRate)
 		if hitRate >= 80 {

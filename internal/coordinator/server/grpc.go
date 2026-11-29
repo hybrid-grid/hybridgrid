@@ -351,6 +351,12 @@ type Server struct {
 	// is configured; nil means the cache is off.
 	builderCache     *cache.Store
 	builderCacheHits int64
+
+	// Totals already mirrored into the Prometheus cache counters
+	// (see SyncCacheMetrics).
+	cacheMetricsMu    sync.Mutex
+	syncedCacheHits   int64
+	syncedCacheMisses int64
 }
 
 // New creates a new coordinator gRPC server.
