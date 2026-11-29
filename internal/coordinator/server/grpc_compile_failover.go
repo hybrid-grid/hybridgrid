@@ -200,13 +200,6 @@ func (r *excludingRegistry) setExcluded(ids []string) {
 	}
 }
 
-func (r *excludingRegistry) isExcluded(id string) bool {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-	_, ok := r.excluded[id]
-	return ok
-}
-
 func (r *excludingRegistry) filter(workers []*registry.WorkerInfo) []*registry.WorkerInfo {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
