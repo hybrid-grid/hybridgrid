@@ -64,15 +64,11 @@ func (s *Server) handleCustomBuild(ctx context.Context, req *pb.BuildRequest, bu
 		return failed, nil
 	}
 
-	release := s.beginWorkerTask(worker.ID)
-	defer release()
-
-	taskStartTime := time.Now()
-	s.notifyBuildStarted(meta, worker.ID, taskStartTime)
-
-	buildResp, err := pb.NewBuildServiceClient(conn).Build(ctx, req)
-
-	s.finishWorkerBuild(meta, worker.ID, taskStartTime, queueWait, buildResp, err)
+	s.countBuild()
+	worker, buildResp, err := s.runBuildWithFailover(ctx, buildRun{
+		meta: meta, queueWait: queueWait, filter: filter, label: builderID,
+		run: forwardArchiveBuild(req),
+	}, worker, conn)
 
 	if err != nil {
 		log.Error().Err(err).Str("task_id", req.TaskId).Str("worker", worker.ID).
