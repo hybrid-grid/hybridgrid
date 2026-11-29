@@ -82,6 +82,10 @@ type compileRun struct {
 	// handleWorkerRejected, so the completion bookkeeping must not
 	// release it a second time.
 	unbooked bool
+
+	// failedWorkers are the workers whose attempt failed for worker-side
+	// reasons (failover): later dispatches of this request exclude them.
+	failedWorkers []string
 }
 
 // newCompileRun builds the request-scoped state, records the upload size
@@ -168,7 +172,7 @@ const (
 // terminal failure response for Compile to return as-is.
 func (s *Server) dispatchAndForward(ctx context.Context, span trace.Span, st *compileRun) *pb.CompileResponse {
 	for attempt := 1; ; attempt++ {
-		selection := s.dispatchWithMetadata(pb.BuildType_BUILD_TYPE_CPP, st.req.TargetArch, st.clientOSFilter, st.taskCtx)
+		selection := s.dispatchExcluding(pb.BuildType_BUILD_TYPE_CPP, st.req.TargetArch, st.clientOSFilter, st.taskCtx, st.failedWorkers)
 		if selection.err != nil {
 			action, failure := s.handleNoWorker(ctx, span, st, attempt, selection.err)
 			if action == loopReturn {
@@ -181,6 +185,7 @@ func (s *Server) dispatchAndForward(ctx context.Context, span trace.Span, st *co
 		}
 		s.bookAndAnnounce(ctx, span, st, selection)
 		s.forwardAttempt(ctx, st)
+		s.reportCircuit(ctx, st)
 
 		if st.err != nil && status.Code(st.err) == codes.ResourceExhausted {
 			action, failure := s.handleWorkerRejected(ctx, span, st, attempt)
@@ -193,6 +198,12 @@ func (s *Server) dispatchAndForward(ctx context.Context, span trace.Span, st *co
 			if action == loopRetryFresh {
 				attempt = 0
 			}
+			continue
+		}
+		if s.failoverIfWorkerFailed(ctx, st) {
+			// The failed worker is excluded from the next selection;
+			// it does not consume the capacity-retry budget.
+			attempt = 0
 			continue
 		}
 		return nil
