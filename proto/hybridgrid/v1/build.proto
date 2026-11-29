@@ -139,6 +139,20 @@ message CppCapability {
   string msvc_version = 4;          // e.g., "2022", "2019"
   repeated string msvc_architectures = 5;  // e.g., ["x64", "x86", "arm64"]
   bool has_windows_sdk = 6;         // Whether Windows SDK is available
+  // Identity (family, version, target) of each GCC/Clang compiler in
+  // `compilers`, probed at worker start. Lets the coordinator send a
+  // preprocessed compile only to workers whose toolchain matches the
+  // client's. Empty on workers that predate it (treated as "unknown").
+  repeated CompilerIdentity compiler_identities = 7;
+}
+
+// CompilerIdentity identifies a GCC-compatible compiler well enough to tell
+// whether source preprocessed with one can be compiled by another.
+message CompilerIdentity {
+  string name = 1;     // Command name, e.g. "gcc", "g++" (worker side; empty in requests)
+  string family = 2;   // "gcc", "clang" or "apple-clang"
+  string version = 3;  // Full version, e.g. "16.2.0" (-dumpfullversion / --version)
+  string target = 4;   // Target triple, e.g. "x86_64-w64-mingw32" (-dumpmachine)
 }
 
 message FlutterCapability {
@@ -360,6 +374,11 @@ message CompileRequest {
   // build (clients read HG_BUILD_ID from the wrapping make environment;
   // empty for ungrouped tasks)
   string build_id = 12;
+
+  // Identity of the client's compiler that produced preprocessed_source.
+  // Unset by clients that predate it, in which case the coordinator does
+  // not filter workers by toolchain.
+  CompilerIdentity compiler_identity = 13;
 
   // Cross-compilation mode (Mode 2): Send raw source + project headers
   bytes raw_source = 20;            // Raw source file (not preprocessed)

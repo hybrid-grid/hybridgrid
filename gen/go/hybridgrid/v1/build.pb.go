@@ -881,8 +881,13 @@ type CppCapability struct {
 	MsvcVersion       string   `protobuf:"bytes,4,opt,name=msvc_version,json=msvcVersion,proto3" json:"msvc_version,omitempty"`                   // e.g., "2022", "2019"
 	MsvcArchitectures []string `protobuf:"bytes,5,rep,name=msvc_architectures,json=msvcArchitectures,proto3" json:"msvc_architectures,omitempty"` // e.g., ["x64", "x86", "arm64"]
 	HasWindowsSdk     bool     `protobuf:"varint,6,opt,name=has_windows_sdk,json=hasWindowsSdk,proto3" json:"has_windows_sdk,omitempty"`          // Whether Windows SDK is available
-	unknownFields     protoimpl.UnknownFields
-	sizeCache         protoimpl.SizeCache
+	// Identity (family, version, target) of each GCC/Clang compiler in
+	// `compilers`, probed at worker start. Lets the coordinator send a
+	// preprocessed compile only to workers whose toolchain matches the
+	// client's. Empty on workers that predate it (treated as "unknown").
+	CompilerIdentities []*CompilerIdentity `protobuf:"bytes,7,rep,name=compiler_identities,json=compilerIdentities,proto3" json:"compiler_identities,omitempty"`
+	unknownFields      protoimpl.UnknownFields
+	sizeCache          protoimpl.SizeCache
 }
 
 func (x *CppCapability) Reset() {
@@ -957,6 +962,83 @@ func (x *CppCapability) GetHasWindowsSdk() bool {
 	return false
 }
 
+func (x *CppCapability) GetCompilerIdentities() []*CompilerIdentity {
+	if x != nil {
+		return x.CompilerIdentities
+	}
+	return nil
+}
+
+// CompilerIdentity identifies a GCC-compatible compiler well enough to tell
+// whether source preprocessed with one can be compiled by another.
+type CompilerIdentity struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Name          string                 `protobuf:"bytes,1,opt,name=name,proto3" json:"name,omitempty"`       // Command name, e.g. "gcc", "g++" (worker side; empty in requests)
+	Family        string                 `protobuf:"bytes,2,opt,name=family,proto3" json:"family,omitempty"`   // "gcc", "clang" or "apple-clang"
+	Version       string                 `protobuf:"bytes,3,opt,name=version,proto3" json:"version,omitempty"` // Full version, e.g. "16.2.0" (-dumpfullversion / --version)
+	Target        string                 `protobuf:"bytes,4,opt,name=target,proto3" json:"target,omitempty"`   // Target triple, e.g. "x86_64-w64-mingw32" (-dumpmachine)
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *CompilerIdentity) Reset() {
+	*x = CompilerIdentity{}
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[9]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *CompilerIdentity) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*CompilerIdentity) ProtoMessage() {}
+
+func (x *CompilerIdentity) ProtoReflect() protoreflect.Message {
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[9]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use CompilerIdentity.ProtoReflect.Descriptor instead.
+func (*CompilerIdentity) Descriptor() ([]byte, []int) {
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{9}
+}
+
+func (x *CompilerIdentity) GetName() string {
+	if x != nil {
+		return x.Name
+	}
+	return ""
+}
+
+func (x *CompilerIdentity) GetFamily() string {
+	if x != nil {
+		return x.Family
+	}
+	return ""
+}
+
+func (x *CompilerIdentity) GetVersion() string {
+	if x != nil {
+		return x.Version
+	}
+	return ""
+}
+
+func (x *CompilerIdentity) GetTarget() string {
+	if x != nil {
+		return x.Target
+	}
+	return ""
+}
+
 type FlutterCapability struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
 	SdkVersion     string                 `protobuf:"bytes,1,opt,name=sdk_version,json=sdkVersion,proto3" json:"sdk_version,omitempty"`
@@ -969,7 +1051,7 @@ type FlutterCapability struct {
 
 func (x *FlutterCapability) Reset() {
 	*x = FlutterCapability{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[9]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[10]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -981,7 +1063,7 @@ func (x *FlutterCapability) String() string {
 func (*FlutterCapability) ProtoMessage() {}
 
 func (x *FlutterCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[9]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[10]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -994,7 +1076,7 @@ func (x *FlutterCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use FlutterCapability.ProtoReflect.Descriptor instead.
 func (*FlutterCapability) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{9}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{10}
 }
 
 func (x *FlutterCapability) GetSdkVersion() string {
@@ -1037,7 +1119,7 @@ type UnityCapability struct {
 
 func (x *UnityCapability) Reset() {
 	*x = UnityCapability{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[10]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[11]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1049,7 +1131,7 @@ func (x *UnityCapability) String() string {
 func (*UnityCapability) ProtoMessage() {}
 
 func (x *UnityCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[10]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[11]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1062,7 +1144,7 @@ func (x *UnityCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UnityCapability.ProtoReflect.Descriptor instead.
 func (*UnityCapability) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{10}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{11}
 }
 
 func (x *UnityCapability) GetDistributedIl2Cpp() bool {
@@ -1103,7 +1185,7 @@ type CocosCapability struct {
 
 func (x *CocosCapability) Reset() {
 	*x = CocosCapability{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[11]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[12]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1115,7 +1197,7 @@ func (x *CocosCapability) String() string {
 func (*CocosCapability) ProtoMessage() {}
 
 func (x *CocosCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[11]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[12]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1128,7 +1210,7 @@ func (x *CocosCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CocosCapability.ProtoReflect.Descriptor instead.
 func (*CocosCapability) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{11}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{12}
 }
 
 func (x *CocosCapability) GetVersions() []string {
@@ -1156,7 +1238,7 @@ type RustCapability struct {
 
 func (x *RustCapability) Reset() {
 	*x = RustCapability{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[12]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[13]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1168,7 +1250,7 @@ func (x *RustCapability) String() string {
 func (*RustCapability) ProtoMessage() {}
 
 func (x *RustCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[12]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[13]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1181,7 +1263,7 @@ func (x *RustCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RustCapability.ProtoReflect.Descriptor instead.
 func (*RustCapability) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{12}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{13}
 }
 
 func (x *RustCapability) GetToolchains() []string {
@@ -1215,7 +1297,7 @@ type GoCapability struct {
 
 func (x *GoCapability) Reset() {
 	*x = GoCapability{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[13]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[14]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1227,7 +1309,7 @@ func (x *GoCapability) String() string {
 func (*GoCapability) ProtoMessage() {}
 
 func (x *GoCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[13]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[14]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1240,7 +1322,7 @@ func (x *GoCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GoCapability.ProtoReflect.Descriptor instead.
 func (*GoCapability) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{13}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{14}
 }
 
 func (x *GoCapability) GetVersion() string {
@@ -1267,7 +1349,7 @@ type NodeCapability struct {
 
 func (x *NodeCapability) Reset() {
 	*x = NodeCapability{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[14]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[15]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1279,7 +1361,7 @@ func (x *NodeCapability) String() string {
 func (*NodeCapability) ProtoMessage() {}
 
 func (x *NodeCapability) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[14]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[15]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1292,7 +1374,7 @@ func (x *NodeCapability) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeCapability.ProtoReflect.Descriptor instead.
 func (*NodeCapability) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{14}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{15}
 }
 
 func (x *NodeCapability) GetVersions() []string {
@@ -1354,7 +1436,7 @@ type WorkerCapabilities struct {
 
 func (x *WorkerCapabilities) Reset() {
 	*x = WorkerCapabilities{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[15]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[16]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1366,7 +1448,7 @@ func (x *WorkerCapabilities) String() string {
 func (*WorkerCapabilities) ProtoMessage() {}
 
 func (x *WorkerCapabilities) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[15]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[16]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1379,7 +1461,7 @@ func (x *WorkerCapabilities) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerCapabilities.ProtoReflect.Descriptor instead.
 func (*WorkerCapabilities) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{15}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{16}
 }
 
 func (x *WorkerCapabilities) GetWorkerId() string {
@@ -1540,7 +1622,7 @@ type HandshakeRequest struct {
 
 func (x *HandshakeRequest) Reset() {
 	*x = HandshakeRequest{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[16]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[17]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1552,7 +1634,7 @@ func (x *HandshakeRequest) String() string {
 func (*HandshakeRequest) ProtoMessage() {}
 
 func (x *HandshakeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[16]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[17]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1565,7 +1647,7 @@ func (x *HandshakeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HandshakeRequest.ProtoReflect.Descriptor instead.
 func (*HandshakeRequest) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{16}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{17}
 }
 
 func (x *HandshakeRequest) GetCapabilities() *WorkerCapabilities {
@@ -1601,7 +1683,7 @@ type HandshakeResponse struct {
 
 func (x *HandshakeResponse) Reset() {
 	*x = HandshakeResponse{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[17]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[18]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1613,7 +1695,7 @@ func (x *HandshakeResponse) String() string {
 func (*HandshakeResponse) ProtoMessage() {}
 
 func (x *HandshakeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[17]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[18]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1626,7 +1708,7 @@ func (x *HandshakeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HandshakeResponse.ProtoReflect.Descriptor instead.
 func (*HandshakeResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{17}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{18}
 }
 
 func (x *HandshakeResponse) GetAccepted() bool {
@@ -1704,7 +1786,7 @@ type BuildRequest struct {
 
 func (x *BuildRequest) Reset() {
 	*x = BuildRequest{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[18]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[19]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1716,7 +1798,7 @@ func (x *BuildRequest) String() string {
 func (*BuildRequest) ProtoMessage() {}
 
 func (x *BuildRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[18]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[19]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1729,7 +1811,7 @@ func (x *BuildRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildRequest.ProtoReflect.Descriptor instead.
 func (*BuildRequest) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{18}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{19}
 }
 
 func (x *BuildRequest) GetTaskId() string {
@@ -1960,7 +2042,7 @@ type ArtifactInfo struct {
 
 func (x *ArtifactInfo) Reset() {
 	*x = ArtifactInfo{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[19]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[20]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1972,7 +2054,7 @@ func (x *ArtifactInfo) String() string {
 func (*ArtifactInfo) ProtoMessage() {}
 
 func (x *ArtifactInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[19]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[20]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1985,7 +2067,7 @@ func (x *ArtifactInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactInfo.ProtoReflect.Descriptor instead.
 func (*ArtifactInfo) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{19}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{20}
 }
 
 func (x *ArtifactInfo) GetName() string {
@@ -2040,7 +2122,7 @@ type BuildResponse struct {
 
 func (x *BuildResponse) Reset() {
 	*x = BuildResponse{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[20]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[21]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2052,7 +2134,7 @@ func (x *BuildResponse) String() string {
 func (*BuildResponse) ProtoMessage() {}
 
 func (x *BuildResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[20]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[21]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2065,7 +2147,7 @@ func (x *BuildResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildResponse.ProtoReflect.Descriptor instead.
 func (*BuildResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{20}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{21}
 }
 
 func (x *BuildResponse) GetStatus() TaskStatus {
@@ -2151,7 +2233,7 @@ type BuildChunk struct {
 
 func (x *BuildChunk) Reset() {
 	*x = BuildChunk{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[21]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2163,7 +2245,7 @@ func (x *BuildChunk) String() string {
 func (*BuildChunk) ProtoMessage() {}
 
 func (x *BuildChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[21]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2176,7 +2258,7 @@ func (x *BuildChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildChunk.ProtoReflect.Descriptor instead.
 func (*BuildChunk) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{21}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *BuildChunk) GetPayload() isBuildChunk_Payload {
@@ -2235,7 +2317,7 @@ type BuildMetadata struct {
 
 func (x *BuildMetadata) Reset() {
 	*x = BuildMetadata{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[22]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2247,7 +2329,7 @@ func (x *BuildMetadata) String() string {
 func (*BuildMetadata) ProtoMessage() {}
 
 func (x *BuildMetadata) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[22]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2260,7 +2342,7 @@ func (x *BuildMetadata) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use BuildMetadata.ProtoReflect.Descriptor instead.
 func (*BuildMetadata) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{22}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *BuildMetadata) GetTaskId() string {
@@ -2329,6 +2411,10 @@ type CompileRequest struct {
 	// build (clients read HG_BUILD_ID from the wrapping make environment;
 	// empty for ungrouped tasks)
 	BuildId string `protobuf:"bytes,12,opt,name=build_id,json=buildId,proto3" json:"build_id,omitempty"`
+	// Identity of the client's compiler that produced preprocessed_source.
+	// Unset by clients that predate it, in which case the coordinator does
+	// not filter workers by toolchain.
+	CompilerIdentity *CompilerIdentity `protobuf:"bytes,13,opt,name=compiler_identity,json=compilerIdentity,proto3" json:"compiler_identity,omitempty"`
 	// Cross-compilation mode (Mode 2): Send raw source + project headers
 	RawSource      []byte            `protobuf:"bytes,20,opt,name=raw_source,json=rawSource,proto3" json:"raw_source,omitempty"`                                                                                    // Raw source file (not preprocessed)
 	SourceFilename string            `protobuf:"bytes,21,opt,name=source_filename,json=sourceFilename,proto3" json:"source_filename,omitempty"`                                                                     // Original filename with extension (e.g., "main.cpp")
@@ -2340,7 +2426,7 @@ type CompileRequest struct {
 
 func (x *CompileRequest) Reset() {
 	*x = CompileRequest{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[23]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2352,7 +2438,7 @@ func (x *CompileRequest) String() string {
 func (*CompileRequest) ProtoMessage() {}
 
 func (x *CompileRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[23]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2365,7 +2451,7 @@ func (x *CompileRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompileRequest.ProtoReflect.Descriptor instead.
 func (*CompileRequest) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{23}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *CompileRequest) GetTaskId() string {
@@ -2452,6 +2538,13 @@ func (x *CompileRequest) GetBuildId() string {
 	return ""
 }
 
+func (x *CompileRequest) GetCompilerIdentity() *CompilerIdentity {
+	if x != nil {
+		return x.CompilerIdentity
+	}
+	return nil
+}
+
 func (x *CompileRequest) GetRawSource() []byte {
 	if x != nil {
 		return x.RawSource
@@ -2497,7 +2590,7 @@ type CompileResponse struct {
 
 func (x *CompileResponse) Reset() {
 	*x = CompileResponse{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[24]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2509,7 +2602,7 @@ func (x *CompileResponse) String() string {
 func (*CompileResponse) ProtoMessage() {}
 
 func (x *CompileResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[24]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2522,7 +2615,7 @@ func (x *CompileResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CompileResponse.ProtoReflect.Descriptor instead.
 func (*CompileResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{24}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *CompileResponse) GetStatus() TaskStatus {
@@ -2596,7 +2689,7 @@ type HealthRequest struct {
 
 func (x *HealthRequest) Reset() {
 	*x = HealthRequest{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[25]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2608,7 +2701,7 @@ func (x *HealthRequest) String() string {
 func (*HealthRequest) ProtoMessage() {}
 
 func (x *HealthRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[25]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2621,7 +2714,7 @@ func (x *HealthRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthRequest.ProtoReflect.Descriptor instead.
 func (*HealthRequest) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{25}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{26}
 }
 
 type HealthResponse struct {
@@ -2638,7 +2731,7 @@ type HealthResponse struct {
 
 func (x *HealthResponse) Reset() {
 	*x = HealthResponse{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[26]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2650,7 +2743,7 @@ func (x *HealthResponse) String() string {
 func (*HealthResponse) ProtoMessage() {}
 
 func (x *HealthResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[26]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2663,7 +2756,7 @@ func (x *HealthResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use HealthResponse.ProtoReflect.Descriptor instead.
 func (*HealthResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{26}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *HealthResponse) GetHealthy() bool {
@@ -2716,7 +2809,7 @@ type WorkerStatusRequest struct {
 
 func (x *WorkerStatusRequest) Reset() {
 	*x = WorkerStatusRequest{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[27]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2728,7 +2821,7 @@ func (x *WorkerStatusRequest) String() string {
 func (*WorkerStatusRequest) ProtoMessage() {}
 
 func (x *WorkerStatusRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[27]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2741,7 +2834,7 @@ func (x *WorkerStatusRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerStatusRequest.ProtoReflect.Descriptor instead.
 func (*WorkerStatusRequest) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{27}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{28}
 }
 
 type WorkerStatusResponse struct {
@@ -2755,7 +2848,7 @@ type WorkerStatusResponse struct {
 
 func (x *WorkerStatusResponse) Reset() {
 	*x = WorkerStatusResponse{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[28]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2767,7 +2860,7 @@ func (x *WorkerStatusResponse) String() string {
 func (*WorkerStatusResponse) ProtoMessage() {}
 
 func (x *WorkerStatusResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[28]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2780,7 +2873,7 @@ func (x *WorkerStatusResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerStatusResponse.ProtoReflect.Descriptor instead.
 func (*WorkerStatusResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{28}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *WorkerStatusResponse) GetWorkers() []*WorkerStatusResponse_WorkerInfo {
@@ -2814,7 +2907,7 @@ type WorkersForBuildRequest struct {
 
 func (x *WorkersForBuildRequest) Reset() {
 	*x = WorkersForBuildRequest{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[29]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2826,7 +2919,7 @@ func (x *WorkersForBuildRequest) String() string {
 func (*WorkersForBuildRequest) ProtoMessage() {}
 
 func (x *WorkersForBuildRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[29]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2839,7 +2932,7 @@ func (x *WorkersForBuildRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkersForBuildRequest.ProtoReflect.Descriptor instead.
 func (*WorkersForBuildRequest) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{29}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *WorkersForBuildRequest) GetBuildType() BuildType {
@@ -2866,7 +2959,7 @@ type WorkersForBuildResponse struct {
 
 func (x *WorkersForBuildResponse) Reset() {
 	*x = WorkersForBuildResponse{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[30]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2878,7 +2971,7 @@ func (x *WorkersForBuildResponse) String() string {
 func (*WorkersForBuildResponse) ProtoMessage() {}
 
 func (x *WorkersForBuildResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[30]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2891,7 +2984,7 @@ func (x *WorkersForBuildResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkersForBuildResponse.ProtoReflect.Descriptor instead.
 func (*WorkersForBuildResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{30}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *WorkersForBuildResponse) GetWorkerIds() []string {
@@ -2923,7 +3016,7 @@ type WorkerUsageReport struct {
 
 func (x *WorkerUsageReport) Reset() {
 	*x = WorkerUsageReport{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[31]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2935,7 +3028,7 @@ func (x *WorkerUsageReport) String() string {
 func (*WorkerUsageReport) ProtoMessage() {}
 
 func (x *WorkerUsageReport) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[31]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2948,7 +3041,7 @@ func (x *WorkerUsageReport) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerUsageReport.ProtoReflect.Descriptor instead.
 func (*WorkerUsageReport) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{31}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *WorkerUsageReport) GetWorkerId() string {
@@ -3011,7 +3104,7 @@ type ReportUsageResponse struct {
 
 func (x *ReportUsageResponse) Reset() {
 	*x = ReportUsageResponse{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[32]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3023,7 +3116,7 @@ func (x *ReportUsageResponse) String() string {
 func (*ReportUsageResponse) ProtoMessage() {}
 
 func (x *ReportUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[32]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3036,7 +3129,7 @@ func (x *ReportUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportUsageResponse.ProtoReflect.Descriptor instead.
 func (*ReportUsageResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{32}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *ReportUsageResponse) GetAccepted() bool {
@@ -3061,7 +3154,7 @@ type ArtifactChunk struct {
 
 func (x *ArtifactChunk) Reset() {
 	*x = ArtifactChunk{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[33]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3073,7 +3166,7 @@ func (x *ArtifactChunk) String() string {
 func (*ArtifactChunk) ProtoMessage() {}
 
 func (x *ArtifactChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[33]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3086,7 +3179,7 @@ func (x *ArtifactChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ArtifactChunk.ProtoReflect.Descriptor instead.
 func (*ArtifactChunk) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{33}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *ArtifactChunk) GetBuildId() string {
@@ -3135,7 +3228,7 @@ type UploadArtifactResponse struct {
 
 func (x *UploadArtifactResponse) Reset() {
 	*x = UploadArtifactResponse{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[34]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3147,7 +3240,7 @@ func (x *UploadArtifactResponse) String() string {
 func (*UploadArtifactResponse) ProtoMessage() {}
 
 func (x *UploadArtifactResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[34]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3160,7 +3253,7 @@ func (x *UploadArtifactResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use UploadArtifactResponse.ProtoReflect.Descriptor instead.
 func (*UploadArtifactResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{34}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *UploadArtifactResponse) GetName() string {
@@ -3194,7 +3287,7 @@ type ReportCacheHitRequest struct {
 
 func (x *ReportCacheHitRequest) Reset() {
 	*x = ReportCacheHitRequest{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[35]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3206,7 +3299,7 @@ func (x *ReportCacheHitRequest) String() string {
 func (*ReportCacheHitRequest) ProtoMessage() {}
 
 func (x *ReportCacheHitRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[35]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3219,7 +3312,7 @@ func (x *ReportCacheHitRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportCacheHitRequest.ProtoReflect.Descriptor instead.
 func (*ReportCacheHitRequest) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{35}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ReportCacheHitRequest) GetHits() int32 {
@@ -3239,7 +3332,7 @@ type ReportCacheHitResponse struct {
 
 func (x *ReportCacheHitResponse) Reset() {
 	*x = ReportCacheHitResponse{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[36]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3251,7 +3344,7 @@ func (x *ReportCacheHitResponse) String() string {
 func (*ReportCacheHitResponse) ProtoMessage() {}
 
 func (x *ReportCacheHitResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[36]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3264,7 +3357,7 @@ func (x *ReportCacheHitResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ReportCacheHitResponse.ProtoReflect.Descriptor instead.
 func (*ReportCacheHitResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{36}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{37}
 }
 
 func (x *ReportCacheHitResponse) GetAcknowledged() bool {
@@ -3297,7 +3390,7 @@ type WorkerStatusResponse_WorkerInfo struct {
 
 func (x *WorkerStatusResponse_WorkerInfo) Reset() {
 	*x = WorkerStatusResponse_WorkerInfo{}
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[46]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -3309,7 +3402,7 @@ func (x *WorkerStatusResponse_WorkerInfo) String() string {
 func (*WorkerStatusResponse_WorkerInfo) ProtoMessage() {}
 
 func (x *WorkerStatusResponse_WorkerInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_build_proto_msgTypes[46]
+	mi := &file_hybridgrid_v1_build_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -3322,7 +3415,7 @@ func (x *WorkerStatusResponse_WorkerInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use WorkerStatusResponse_WorkerInfo.ProtoReflect.Descriptor instead.
 func (*WorkerStatusResponse_WorkerInfo) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{28, 0}
+	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{29, 0}
 }
 
 func (x *WorkerStatusResponse_WorkerInfo) GetWorkerId() string {
@@ -3498,14 +3591,20 @@ const file_hybridgrid_v1_build_proto_rawDesc = "" +
 	"\x03env\x18\x02 \x03(\v2$.hybridgrid.v1.CustomConfig.EnvEntryR\x03env\x1a6\n" +
 	"\bEnvEntry\x12\x10\n" +
 	"\x03key\x18\x01 \x01(\tR\x03key\x12\x14\n" +
-	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xf1\x01\n" +
+	"\x05value\x18\x02 \x01(\tR\x05value:\x028\x01\"\xc3\x02\n" +
 	"\rCppCapability\x12\x1c\n" +
 	"\tcompilers\x18\x01 \x03(\tR\tcompilers\x12#\n" +
 	"\rcross_compile\x18\x02 \x01(\bR\fcrossCompile\x12#\n" +
 	"\rdocker_images\x18\x03 \x03(\tR\fdockerImages\x12!\n" +
 	"\fmsvc_version\x18\x04 \x01(\tR\vmsvcVersion\x12-\n" +
 	"\x12msvc_architectures\x18\x05 \x03(\tR\x11msvcArchitectures\x12&\n" +
-	"\x0fhas_windows_sdk\x18\x06 \x01(\bR\rhasWindowsSdk\"\xbb\x01\n" +
+	"\x0fhas_windows_sdk\x18\x06 \x01(\bR\rhasWindowsSdk\x12P\n" +
+	"\x13compiler_identities\x18\a \x03(\v2\x1f.hybridgrid.v1.CompilerIdentityR\x12compilerIdentities\"p\n" +
+	"\x10CompilerIdentity\x12\x12\n" +
+	"\x04name\x18\x01 \x01(\tR\x04name\x12\x16\n" +
+	"\x06family\x18\x02 \x01(\tR\x06family\x12\x18\n" +
+	"\aversion\x18\x03 \x01(\tR\aversion\x12\x16\n" +
+	"\x06target\x18\x04 \x01(\tR\x06target\"\xbb\x01\n" +
 	"\x11FlutterCapability\x12\x1f\n" +
 	"\vsdk_version\x18\x01 \x01(\tR\n" +
 	"sdkVersion\x12;\n" +
@@ -3633,7 +3732,7 @@ const file_hybridgrid_v1_build_proto_rawDesc = "" +
 	"\x10total_size_bytes\x18\x05 \x01(\x03R\x0etotalSizeBytes\x12\x1f\n" +
 	"\vconfig_json\x18\x06 \x01(\tR\n" +
 	"configJson\x12!\n" +
-	"\fdocker_image\x18\a \x01(\tR\vdockerImage\"\xeb\x05\n" +
+	"\fdocker_image\x18\a \x01(\tR\vdockerImage\"\xb9\x06\n" +
 	"\x0eCompileRequest\x12\x17\n" +
 	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x1f\n" +
 	"\vsource_hash\x18\x02 \x01(\tR\n" +
@@ -3650,7 +3749,8 @@ const file_hybridgrid_v1_build_proto_rawDesc = "" +
 	" \x01(\tR\bclientOs\x12<\n" +
 	"\vclient_arch\x18\v \x01(\x0e2\x1b.hybridgrid.v1.ArchitectureR\n" +
 	"clientArch\x12\x19\n" +
-	"\bbuild_id\x18\f \x01(\tR\abuildId\x12\x1d\n" +
+	"\bbuild_id\x18\f \x01(\tR\abuildId\x12L\n" +
+	"\x11compiler_identity\x18\r \x01(\v2\x1f.hybridgrid.v1.CompilerIdentityR\x10compilerIdentity\x12\x1d\n" +
 	"\n" +
 	"raw_source\x18\x14 \x01(\fR\trawSource\x12'\n" +
 	"\x0fsource_filename\x18\x15 \x01(\tR\x0esourceFilename\x12T\n" +
@@ -3798,7 +3898,7 @@ func file_hybridgrid_v1_build_proto_rawDescGZIP() []byte {
 }
 
 var file_hybridgrid_v1_build_proto_enumTypes = make([]protoimpl.EnumInfo, 4)
-var file_hybridgrid_v1_build_proto_msgTypes = make([]protoimpl.MessageInfo, 47)
+var file_hybridgrid_v1_build_proto_msgTypes = make([]protoimpl.MessageInfo, 48)
 var file_hybridgrid_v1_build_proto_goTypes = []any{
 	(Architecture)(0),                       // 0: hybridgrid.v1.Architecture
 	(BuildType)(0),                          // 1: hybridgrid.v1.BuildType
@@ -3813,115 +3913,118 @@ var file_hybridgrid_v1_build_proto_goTypes = []any{
 	(*NodeConfig)(nil),                      // 10: hybridgrid.v1.NodeConfig
 	(*CustomConfig)(nil),                    // 11: hybridgrid.v1.CustomConfig
 	(*CppCapability)(nil),                   // 12: hybridgrid.v1.CppCapability
-	(*FlutterCapability)(nil),               // 13: hybridgrid.v1.FlutterCapability
-	(*UnityCapability)(nil),                 // 14: hybridgrid.v1.UnityCapability
-	(*CocosCapability)(nil),                 // 15: hybridgrid.v1.CocosCapability
-	(*RustCapability)(nil),                  // 16: hybridgrid.v1.RustCapability
-	(*GoCapability)(nil),                    // 17: hybridgrid.v1.GoCapability
-	(*NodeCapability)(nil),                  // 18: hybridgrid.v1.NodeCapability
-	(*WorkerCapabilities)(nil),              // 19: hybridgrid.v1.WorkerCapabilities
-	(*HandshakeRequest)(nil),                // 20: hybridgrid.v1.HandshakeRequest
-	(*HandshakeResponse)(nil),               // 21: hybridgrid.v1.HandshakeResponse
-	(*BuildRequest)(nil),                    // 22: hybridgrid.v1.BuildRequest
-	(*ArtifactInfo)(nil),                    // 23: hybridgrid.v1.ArtifactInfo
-	(*BuildResponse)(nil),                   // 24: hybridgrid.v1.BuildResponse
-	(*BuildChunk)(nil),                      // 25: hybridgrid.v1.BuildChunk
-	(*BuildMetadata)(nil),                   // 26: hybridgrid.v1.BuildMetadata
-	(*CompileRequest)(nil),                  // 27: hybridgrid.v1.CompileRequest
-	(*CompileResponse)(nil),                 // 28: hybridgrid.v1.CompileResponse
-	(*HealthRequest)(nil),                   // 29: hybridgrid.v1.HealthRequest
-	(*HealthResponse)(nil),                  // 30: hybridgrid.v1.HealthResponse
-	(*WorkerStatusRequest)(nil),             // 31: hybridgrid.v1.WorkerStatusRequest
-	(*WorkerStatusResponse)(nil),            // 32: hybridgrid.v1.WorkerStatusResponse
-	(*WorkersForBuildRequest)(nil),          // 33: hybridgrid.v1.WorkersForBuildRequest
-	(*WorkersForBuildResponse)(nil),         // 34: hybridgrid.v1.WorkersForBuildResponse
-	(*WorkerUsageReport)(nil),               // 35: hybridgrid.v1.WorkerUsageReport
-	(*ReportUsageResponse)(nil),             // 36: hybridgrid.v1.ReportUsageResponse
-	(*ArtifactChunk)(nil),                   // 37: hybridgrid.v1.ArtifactChunk
-	(*UploadArtifactResponse)(nil),          // 38: hybridgrid.v1.UploadArtifactResponse
-	(*ReportCacheHitRequest)(nil),           // 39: hybridgrid.v1.ReportCacheHitRequest
-	(*ReportCacheHitResponse)(nil),          // 40: hybridgrid.v1.ReportCacheHitResponse
-	nil,                                     // 41: hybridgrid.v1.FlutterConfig.DartDefinesEntry
-	nil,                                     // 42: hybridgrid.v1.UnityConfig.ExtraArgsEntry
-	nil,                                     // 43: hybridgrid.v1.CocosConfig.PlatformOptionsEntry
-	nil,                                     // 44: hybridgrid.v1.RustConfig.EnvEntry
-	nil,                                     // 45: hybridgrid.v1.GoConfig.LdflagsEntry
-	nil,                                     // 46: hybridgrid.v1.NodeConfig.EnvVarsEntry
-	nil,                                     // 47: hybridgrid.v1.CustomConfig.EnvEntry
-	nil,                                     // 48: hybridgrid.v1.WorkerCapabilities.CustomBuilderVersionsEntry
-	nil,                                     // 49: hybridgrid.v1.CompileRequest.IncludeFilesEntry
-	(*WorkerStatusResponse_WorkerInfo)(nil), // 50: hybridgrid.v1.WorkerStatusResponse.WorkerInfo
+	(*CompilerIdentity)(nil),                // 13: hybridgrid.v1.CompilerIdentity
+	(*FlutterCapability)(nil),               // 14: hybridgrid.v1.FlutterCapability
+	(*UnityCapability)(nil),                 // 15: hybridgrid.v1.UnityCapability
+	(*CocosCapability)(nil),                 // 16: hybridgrid.v1.CocosCapability
+	(*RustCapability)(nil),                  // 17: hybridgrid.v1.RustCapability
+	(*GoCapability)(nil),                    // 18: hybridgrid.v1.GoCapability
+	(*NodeCapability)(nil),                  // 19: hybridgrid.v1.NodeCapability
+	(*WorkerCapabilities)(nil),              // 20: hybridgrid.v1.WorkerCapabilities
+	(*HandshakeRequest)(nil),                // 21: hybridgrid.v1.HandshakeRequest
+	(*HandshakeResponse)(nil),               // 22: hybridgrid.v1.HandshakeResponse
+	(*BuildRequest)(nil),                    // 23: hybridgrid.v1.BuildRequest
+	(*ArtifactInfo)(nil),                    // 24: hybridgrid.v1.ArtifactInfo
+	(*BuildResponse)(nil),                   // 25: hybridgrid.v1.BuildResponse
+	(*BuildChunk)(nil),                      // 26: hybridgrid.v1.BuildChunk
+	(*BuildMetadata)(nil),                   // 27: hybridgrid.v1.BuildMetadata
+	(*CompileRequest)(nil),                  // 28: hybridgrid.v1.CompileRequest
+	(*CompileResponse)(nil),                 // 29: hybridgrid.v1.CompileResponse
+	(*HealthRequest)(nil),                   // 30: hybridgrid.v1.HealthRequest
+	(*HealthResponse)(nil),                  // 31: hybridgrid.v1.HealthResponse
+	(*WorkerStatusRequest)(nil),             // 32: hybridgrid.v1.WorkerStatusRequest
+	(*WorkerStatusResponse)(nil),            // 33: hybridgrid.v1.WorkerStatusResponse
+	(*WorkersForBuildRequest)(nil),          // 34: hybridgrid.v1.WorkersForBuildRequest
+	(*WorkersForBuildResponse)(nil),         // 35: hybridgrid.v1.WorkersForBuildResponse
+	(*WorkerUsageReport)(nil),               // 36: hybridgrid.v1.WorkerUsageReport
+	(*ReportUsageResponse)(nil),             // 37: hybridgrid.v1.ReportUsageResponse
+	(*ArtifactChunk)(nil),                   // 38: hybridgrid.v1.ArtifactChunk
+	(*UploadArtifactResponse)(nil),          // 39: hybridgrid.v1.UploadArtifactResponse
+	(*ReportCacheHitRequest)(nil),           // 40: hybridgrid.v1.ReportCacheHitRequest
+	(*ReportCacheHitResponse)(nil),          // 41: hybridgrid.v1.ReportCacheHitResponse
+	nil,                                     // 42: hybridgrid.v1.FlutterConfig.DartDefinesEntry
+	nil,                                     // 43: hybridgrid.v1.UnityConfig.ExtraArgsEntry
+	nil,                                     // 44: hybridgrid.v1.CocosConfig.PlatformOptionsEntry
+	nil,                                     // 45: hybridgrid.v1.RustConfig.EnvEntry
+	nil,                                     // 46: hybridgrid.v1.GoConfig.LdflagsEntry
+	nil,                                     // 47: hybridgrid.v1.NodeConfig.EnvVarsEntry
+	nil,                                     // 48: hybridgrid.v1.CustomConfig.EnvEntry
+	nil,                                     // 49: hybridgrid.v1.WorkerCapabilities.CustomBuilderVersionsEntry
+	nil,                                     // 50: hybridgrid.v1.CompileRequest.IncludeFilesEntry
+	(*WorkerStatusResponse_WorkerInfo)(nil), // 51: hybridgrid.v1.WorkerStatusResponse.WorkerInfo
 }
 var file_hybridgrid_v1_build_proto_depIdxs = []int32{
 	0,  // 0: hybridgrid.v1.CppConfig.target_arch:type_name -> hybridgrid.v1.Architecture
-	41, // 1: hybridgrid.v1.FlutterConfig.dart_defines:type_name -> hybridgrid.v1.FlutterConfig.DartDefinesEntry
-	42, // 2: hybridgrid.v1.UnityConfig.extra_args:type_name -> hybridgrid.v1.UnityConfig.ExtraArgsEntry
-	43, // 3: hybridgrid.v1.CocosConfig.platform_options:type_name -> hybridgrid.v1.CocosConfig.PlatformOptionsEntry
-	44, // 4: hybridgrid.v1.RustConfig.env:type_name -> hybridgrid.v1.RustConfig.EnvEntry
-	45, // 5: hybridgrid.v1.GoConfig.ldflags:type_name -> hybridgrid.v1.GoConfig.LdflagsEntry
-	46, // 6: hybridgrid.v1.NodeConfig.env_vars:type_name -> hybridgrid.v1.NodeConfig.EnvVarsEntry
-	47, // 7: hybridgrid.v1.CustomConfig.env:type_name -> hybridgrid.v1.CustomConfig.EnvEntry
-	2,  // 8: hybridgrid.v1.FlutterCapability.platforms:type_name -> hybridgrid.v1.TargetPlatform
-	2,  // 9: hybridgrid.v1.UnityCapability.build_targets:type_name -> hybridgrid.v1.TargetPlatform
-	2,  // 10: hybridgrid.v1.CocosCapability.platforms:type_name -> hybridgrid.v1.TargetPlatform
-	0,  // 11: hybridgrid.v1.WorkerCapabilities.native_arch:type_name -> hybridgrid.v1.Architecture
-	12, // 12: hybridgrid.v1.WorkerCapabilities.cpp:type_name -> hybridgrid.v1.CppCapability
-	13, // 13: hybridgrid.v1.WorkerCapabilities.flutter:type_name -> hybridgrid.v1.FlutterCapability
-	14, // 14: hybridgrid.v1.WorkerCapabilities.unity:type_name -> hybridgrid.v1.UnityCapability
-	15, // 15: hybridgrid.v1.WorkerCapabilities.cocos:type_name -> hybridgrid.v1.CocosCapability
-	16, // 16: hybridgrid.v1.WorkerCapabilities.rust:type_name -> hybridgrid.v1.RustCapability
-	17, // 17: hybridgrid.v1.WorkerCapabilities.go:type_name -> hybridgrid.v1.GoCapability
-	18, // 18: hybridgrid.v1.WorkerCapabilities.nodejs:type_name -> hybridgrid.v1.NodeCapability
-	48, // 19: hybridgrid.v1.WorkerCapabilities.custom_builder_versions:type_name -> hybridgrid.v1.WorkerCapabilities.CustomBuilderVersionsEntry
-	19, // 20: hybridgrid.v1.HandshakeRequest.capabilities:type_name -> hybridgrid.v1.WorkerCapabilities
-	1,  // 21: hybridgrid.v1.BuildRequest.build_type:type_name -> hybridgrid.v1.BuildType
-	2,  // 22: hybridgrid.v1.BuildRequest.target_platform:type_name -> hybridgrid.v1.TargetPlatform
-	4,  // 23: hybridgrid.v1.BuildRequest.cpp_config:type_name -> hybridgrid.v1.CppConfig
-	5,  // 24: hybridgrid.v1.BuildRequest.flutter_config:type_name -> hybridgrid.v1.FlutterConfig
-	6,  // 25: hybridgrid.v1.BuildRequest.unity_config:type_name -> hybridgrid.v1.UnityConfig
-	7,  // 26: hybridgrid.v1.BuildRequest.cocos_config:type_name -> hybridgrid.v1.CocosConfig
-	8,  // 27: hybridgrid.v1.BuildRequest.rust_config:type_name -> hybridgrid.v1.RustConfig
-	9,  // 28: hybridgrid.v1.BuildRequest.go_config:type_name -> hybridgrid.v1.GoConfig
-	10, // 29: hybridgrid.v1.BuildRequest.node_config:type_name -> hybridgrid.v1.NodeConfig
-	11, // 30: hybridgrid.v1.BuildRequest.custom_config:type_name -> hybridgrid.v1.CustomConfig
-	3,  // 31: hybridgrid.v1.BuildResponse.status:type_name -> hybridgrid.v1.TaskStatus
-	23, // 32: hybridgrid.v1.BuildResponse.artifact_list:type_name -> hybridgrid.v1.ArtifactInfo
-	26, // 33: hybridgrid.v1.BuildChunk.metadata:type_name -> hybridgrid.v1.BuildMetadata
-	1,  // 34: hybridgrid.v1.BuildMetadata.build_type:type_name -> hybridgrid.v1.BuildType
-	2,  // 35: hybridgrid.v1.BuildMetadata.target_platform:type_name -> hybridgrid.v1.TargetPlatform
-	0,  // 36: hybridgrid.v1.CompileRequest.target_arch:type_name -> hybridgrid.v1.Architecture
-	0,  // 37: hybridgrid.v1.CompileRequest.client_arch:type_name -> hybridgrid.v1.Architecture
-	49, // 38: hybridgrid.v1.CompileRequest.include_files:type_name -> hybridgrid.v1.CompileRequest.IncludeFilesEntry
-	3,  // 39: hybridgrid.v1.CompileResponse.status:type_name -> hybridgrid.v1.TaskStatus
-	50, // 40: hybridgrid.v1.WorkerStatusResponse.workers:type_name -> hybridgrid.v1.WorkerStatusResponse.WorkerInfo
-	1,  // 41: hybridgrid.v1.WorkersForBuildRequest.build_type:type_name -> hybridgrid.v1.BuildType
-	2,  // 42: hybridgrid.v1.WorkersForBuildRequest.target_platform:type_name -> hybridgrid.v1.TargetPlatform
-	0,  // 43: hybridgrid.v1.WorkerStatusResponse.WorkerInfo.native_arch:type_name -> hybridgrid.v1.Architecture
-	20, // 44: hybridgrid.v1.BuildService.Handshake:input_type -> hybridgrid.v1.HandshakeRequest
-	22, // 45: hybridgrid.v1.BuildService.Build:input_type -> hybridgrid.v1.BuildRequest
-	25, // 46: hybridgrid.v1.BuildService.StreamBuild:input_type -> hybridgrid.v1.BuildChunk
-	27, // 47: hybridgrid.v1.BuildService.Compile:input_type -> hybridgrid.v1.CompileRequest
-	29, // 48: hybridgrid.v1.BuildService.HealthCheck:input_type -> hybridgrid.v1.HealthRequest
-	31, // 49: hybridgrid.v1.BuildService.GetWorkerStatus:input_type -> hybridgrid.v1.WorkerStatusRequest
-	33, // 50: hybridgrid.v1.BuildService.GetWorkersForBuild:input_type -> hybridgrid.v1.WorkersForBuildRequest
-	39, // 51: hybridgrid.v1.BuildService.ReportCacheHit:input_type -> hybridgrid.v1.ReportCacheHitRequest
-	37, // 52: hybridgrid.v1.BuildService.UploadArtifact:input_type -> hybridgrid.v1.ArtifactChunk
-	35, // 53: hybridgrid.v1.BuildService.ReportUsage:input_type -> hybridgrid.v1.WorkerUsageReport
-	21, // 54: hybridgrid.v1.BuildService.Handshake:output_type -> hybridgrid.v1.HandshakeResponse
-	24, // 55: hybridgrid.v1.BuildService.Build:output_type -> hybridgrid.v1.BuildResponse
-	24, // 56: hybridgrid.v1.BuildService.StreamBuild:output_type -> hybridgrid.v1.BuildResponse
-	28, // 57: hybridgrid.v1.BuildService.Compile:output_type -> hybridgrid.v1.CompileResponse
-	30, // 58: hybridgrid.v1.BuildService.HealthCheck:output_type -> hybridgrid.v1.HealthResponse
-	32, // 59: hybridgrid.v1.BuildService.GetWorkerStatus:output_type -> hybridgrid.v1.WorkerStatusResponse
-	34, // 60: hybridgrid.v1.BuildService.GetWorkersForBuild:output_type -> hybridgrid.v1.WorkersForBuildResponse
-	40, // 61: hybridgrid.v1.BuildService.ReportCacheHit:output_type -> hybridgrid.v1.ReportCacheHitResponse
-	38, // 62: hybridgrid.v1.BuildService.UploadArtifact:output_type -> hybridgrid.v1.UploadArtifactResponse
-	36, // 63: hybridgrid.v1.BuildService.ReportUsage:output_type -> hybridgrid.v1.ReportUsageResponse
-	54, // [54:64] is the sub-list for method output_type
-	44, // [44:54] is the sub-list for method input_type
-	44, // [44:44] is the sub-list for extension type_name
-	44, // [44:44] is the sub-list for extension extendee
-	0,  // [0:44] is the sub-list for field type_name
+	42, // 1: hybridgrid.v1.FlutterConfig.dart_defines:type_name -> hybridgrid.v1.FlutterConfig.DartDefinesEntry
+	43, // 2: hybridgrid.v1.UnityConfig.extra_args:type_name -> hybridgrid.v1.UnityConfig.ExtraArgsEntry
+	44, // 3: hybridgrid.v1.CocosConfig.platform_options:type_name -> hybridgrid.v1.CocosConfig.PlatformOptionsEntry
+	45, // 4: hybridgrid.v1.RustConfig.env:type_name -> hybridgrid.v1.RustConfig.EnvEntry
+	46, // 5: hybridgrid.v1.GoConfig.ldflags:type_name -> hybridgrid.v1.GoConfig.LdflagsEntry
+	47, // 6: hybridgrid.v1.NodeConfig.env_vars:type_name -> hybridgrid.v1.NodeConfig.EnvVarsEntry
+	48, // 7: hybridgrid.v1.CustomConfig.env:type_name -> hybridgrid.v1.CustomConfig.EnvEntry
+	13, // 8: hybridgrid.v1.CppCapability.compiler_identities:type_name -> hybridgrid.v1.CompilerIdentity
+	2,  // 9: hybridgrid.v1.FlutterCapability.platforms:type_name -> hybridgrid.v1.TargetPlatform
+	2,  // 10: hybridgrid.v1.UnityCapability.build_targets:type_name -> hybridgrid.v1.TargetPlatform
+	2,  // 11: hybridgrid.v1.CocosCapability.platforms:type_name -> hybridgrid.v1.TargetPlatform
+	0,  // 12: hybridgrid.v1.WorkerCapabilities.native_arch:type_name -> hybridgrid.v1.Architecture
+	12, // 13: hybridgrid.v1.WorkerCapabilities.cpp:type_name -> hybridgrid.v1.CppCapability
+	14, // 14: hybridgrid.v1.WorkerCapabilities.flutter:type_name -> hybridgrid.v1.FlutterCapability
+	15, // 15: hybridgrid.v1.WorkerCapabilities.unity:type_name -> hybridgrid.v1.UnityCapability
+	16, // 16: hybridgrid.v1.WorkerCapabilities.cocos:type_name -> hybridgrid.v1.CocosCapability
+	17, // 17: hybridgrid.v1.WorkerCapabilities.rust:type_name -> hybridgrid.v1.RustCapability
+	18, // 18: hybridgrid.v1.WorkerCapabilities.go:type_name -> hybridgrid.v1.GoCapability
+	19, // 19: hybridgrid.v1.WorkerCapabilities.nodejs:type_name -> hybridgrid.v1.NodeCapability
+	49, // 20: hybridgrid.v1.WorkerCapabilities.custom_builder_versions:type_name -> hybridgrid.v1.WorkerCapabilities.CustomBuilderVersionsEntry
+	20, // 21: hybridgrid.v1.HandshakeRequest.capabilities:type_name -> hybridgrid.v1.WorkerCapabilities
+	1,  // 22: hybridgrid.v1.BuildRequest.build_type:type_name -> hybridgrid.v1.BuildType
+	2,  // 23: hybridgrid.v1.BuildRequest.target_platform:type_name -> hybridgrid.v1.TargetPlatform
+	4,  // 24: hybridgrid.v1.BuildRequest.cpp_config:type_name -> hybridgrid.v1.CppConfig
+	5,  // 25: hybridgrid.v1.BuildRequest.flutter_config:type_name -> hybridgrid.v1.FlutterConfig
+	6,  // 26: hybridgrid.v1.BuildRequest.unity_config:type_name -> hybridgrid.v1.UnityConfig
+	7,  // 27: hybridgrid.v1.BuildRequest.cocos_config:type_name -> hybridgrid.v1.CocosConfig
+	8,  // 28: hybridgrid.v1.BuildRequest.rust_config:type_name -> hybridgrid.v1.RustConfig
+	9,  // 29: hybridgrid.v1.BuildRequest.go_config:type_name -> hybridgrid.v1.GoConfig
+	10, // 30: hybridgrid.v1.BuildRequest.node_config:type_name -> hybridgrid.v1.NodeConfig
+	11, // 31: hybridgrid.v1.BuildRequest.custom_config:type_name -> hybridgrid.v1.CustomConfig
+	3,  // 32: hybridgrid.v1.BuildResponse.status:type_name -> hybridgrid.v1.TaskStatus
+	24, // 33: hybridgrid.v1.BuildResponse.artifact_list:type_name -> hybridgrid.v1.ArtifactInfo
+	27, // 34: hybridgrid.v1.BuildChunk.metadata:type_name -> hybridgrid.v1.BuildMetadata
+	1,  // 35: hybridgrid.v1.BuildMetadata.build_type:type_name -> hybridgrid.v1.BuildType
+	2,  // 36: hybridgrid.v1.BuildMetadata.target_platform:type_name -> hybridgrid.v1.TargetPlatform
+	0,  // 37: hybridgrid.v1.CompileRequest.target_arch:type_name -> hybridgrid.v1.Architecture
+	0,  // 38: hybridgrid.v1.CompileRequest.client_arch:type_name -> hybridgrid.v1.Architecture
+	13, // 39: hybridgrid.v1.CompileRequest.compiler_identity:type_name -> hybridgrid.v1.CompilerIdentity
+	50, // 40: hybridgrid.v1.CompileRequest.include_files:type_name -> hybridgrid.v1.CompileRequest.IncludeFilesEntry
+	3,  // 41: hybridgrid.v1.CompileResponse.status:type_name -> hybridgrid.v1.TaskStatus
+	51, // 42: hybridgrid.v1.WorkerStatusResponse.workers:type_name -> hybridgrid.v1.WorkerStatusResponse.WorkerInfo
+	1,  // 43: hybridgrid.v1.WorkersForBuildRequest.build_type:type_name -> hybridgrid.v1.BuildType
+	2,  // 44: hybridgrid.v1.WorkersForBuildRequest.target_platform:type_name -> hybridgrid.v1.TargetPlatform
+	0,  // 45: hybridgrid.v1.WorkerStatusResponse.WorkerInfo.native_arch:type_name -> hybridgrid.v1.Architecture
+	21, // 46: hybridgrid.v1.BuildService.Handshake:input_type -> hybridgrid.v1.HandshakeRequest
+	23, // 47: hybridgrid.v1.BuildService.Build:input_type -> hybridgrid.v1.BuildRequest
+	26, // 48: hybridgrid.v1.BuildService.StreamBuild:input_type -> hybridgrid.v1.BuildChunk
+	28, // 49: hybridgrid.v1.BuildService.Compile:input_type -> hybridgrid.v1.CompileRequest
+	30, // 50: hybridgrid.v1.BuildService.HealthCheck:input_type -> hybridgrid.v1.HealthRequest
+	32, // 51: hybridgrid.v1.BuildService.GetWorkerStatus:input_type -> hybridgrid.v1.WorkerStatusRequest
+	34, // 52: hybridgrid.v1.BuildService.GetWorkersForBuild:input_type -> hybridgrid.v1.WorkersForBuildRequest
+	40, // 53: hybridgrid.v1.BuildService.ReportCacheHit:input_type -> hybridgrid.v1.ReportCacheHitRequest
+	38, // 54: hybridgrid.v1.BuildService.UploadArtifact:input_type -> hybridgrid.v1.ArtifactChunk
+	36, // 55: hybridgrid.v1.BuildService.ReportUsage:input_type -> hybridgrid.v1.WorkerUsageReport
+	22, // 56: hybridgrid.v1.BuildService.Handshake:output_type -> hybridgrid.v1.HandshakeResponse
+	25, // 57: hybridgrid.v1.BuildService.Build:output_type -> hybridgrid.v1.BuildResponse
+	25, // 58: hybridgrid.v1.BuildService.StreamBuild:output_type -> hybridgrid.v1.BuildResponse
+	29, // 59: hybridgrid.v1.BuildService.Compile:output_type -> hybridgrid.v1.CompileResponse
+	31, // 60: hybridgrid.v1.BuildService.HealthCheck:output_type -> hybridgrid.v1.HealthResponse
+	33, // 61: hybridgrid.v1.BuildService.GetWorkerStatus:output_type -> hybridgrid.v1.WorkerStatusResponse
+	35, // 62: hybridgrid.v1.BuildService.GetWorkersForBuild:output_type -> hybridgrid.v1.WorkersForBuildResponse
+	41, // 63: hybridgrid.v1.BuildService.ReportCacheHit:output_type -> hybridgrid.v1.ReportCacheHitResponse
+	39, // 64: hybridgrid.v1.BuildService.UploadArtifact:output_type -> hybridgrid.v1.UploadArtifactResponse
+	37, // 65: hybridgrid.v1.BuildService.ReportUsage:output_type -> hybridgrid.v1.ReportUsageResponse
+	56, // [56:66] is the sub-list for method output_type
+	46, // [46:56] is the sub-list for method input_type
+	46, // [46:46] is the sub-list for extension type_name
+	46, // [46:46] is the sub-list for extension extendee
+	0,  // [0:46] is the sub-list for field type_name
 }
 
 func init() { file_hybridgrid_v1_build_proto_init() }
@@ -3929,7 +4032,7 @@ func file_hybridgrid_v1_build_proto_init() {
 	if File_hybridgrid_v1_build_proto != nil {
 		return
 	}
-	file_hybridgrid_v1_build_proto_msgTypes[18].OneofWrappers = []any{
+	file_hybridgrid_v1_build_proto_msgTypes[19].OneofWrappers = []any{
 		(*BuildRequest_CppConfig)(nil),
 		(*BuildRequest_FlutterConfig)(nil),
 		(*BuildRequest_UnityConfig)(nil),
@@ -3939,18 +4042,18 @@ func file_hybridgrid_v1_build_proto_init() {
 		(*BuildRequest_NodeConfig)(nil),
 		(*BuildRequest_CustomConfig)(nil),
 	}
-	file_hybridgrid_v1_build_proto_msgTypes[21].OneofWrappers = []any{
+	file_hybridgrid_v1_build_proto_msgTypes[22].OneofWrappers = []any{
 		(*BuildChunk_Metadata)(nil),
 		(*BuildChunk_SourceChunk)(nil),
 	}
-	file_hybridgrid_v1_build_proto_msgTypes[46].OneofWrappers = []any{}
+	file_hybridgrid_v1_build_proto_msgTypes[47].OneofWrappers = []any{}
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hybridgrid_v1_build_proto_rawDesc), len(file_hybridgrid_v1_build_proto_rawDesc)),
 			NumEnums:      4,
-			NumMessages:   47,
+			NumMessages:   48,
 			NumExtensions: 0,
 			NumServices:   1,
 		},
