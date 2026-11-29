@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -145,6 +146,31 @@ func TestExtractOutputs(t *testing.T) {
 	}
 	if err := extractOutputs(nil, dir); err == nil {
 		t.Fatal("empty outputs accepted")
+	}
+}
+
+func TestExtractOutputsLimit(t *testing.T) {
+	archive := outputsOf(t, map[string]string{"liba.rlib": "12345", "libb.rlib": "12345"})
+	tests := []struct {
+		name    string
+		limit   int64
+		wantErr bool
+	}{
+		{"within limit", 10, false},
+		{"total over limit", 9, true},
+		{"single file over limit", 4, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			err := extractOutputsLimit(archive, dir, tt.limit)
+			if tt.wantErr && !errors.Is(err, ErrOutputTooLarge) {
+				t.Fatalf("err = %v, want ErrOutputTooLarge", err)
+			}
+			if !tt.wantErr && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
 	}
 }
 

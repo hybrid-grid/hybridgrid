@@ -11,6 +11,8 @@ import (
 
 // gradleCacheTokenEnv carries the cache password to Gradle, so the token
 // never lands in a file of the build's work dir.
+//
+// #nosec G101 -- false positive: this constant is the NAME of an environment variable, not a credential; the token itself is only ever passed through that variable at run time.
 const gradleCacheTokenEnv = "HG_GRADLE_CACHE_TOKEN"
 
 // gradleCacheMarker tags the block appended to settings.gradle(.kts).
@@ -133,8 +135,11 @@ buildCache {
 `
 }
 
+// appendFile appends text to path, creating it private to the worker
+// user if absent: the Flutter/Gradle build runs natively as that same
+// user, and an existing file keeps its mode.
 func appendFile(path, text string) error {
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}

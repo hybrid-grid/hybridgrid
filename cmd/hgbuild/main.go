@@ -1400,6 +1400,7 @@ func runCompiler(defaultCompiler, envVar string, args []string) error {
 	// The experimental Unity launcher checks that a generated object actually
 	// went through the compile service before reporting a distributed build.
 	if unityMarker != "" && !result.Fallback && !result.CacheHit {
+		// #nosec G703 -- false positive: unityMarker comes from HG_UNITY_OBJECT_MARKER, set by the user's own Unity launcher in the environment of this local CLI process; it is not network or archive input, and the mode is already 0700.
 		if err := os.Mkdir(unityMarker, 0700); err != nil && !errors.Is(err, os.ErrExist) {
 			return fmt.Errorf("failed to mark Unity object completion: %w", err)
 		}

@@ -445,6 +445,7 @@ It executes build tasks received from the coordinator.`,
 // getOutboundIP returns the preferred outbound IP for reaching the target address.
 // This finds which local IP would be used to connect to the coordinator.
 func getOutboundIP(target string) string {
+	// #nosec G704 -- false positive: target is the operator-supplied --coordinator address, not request data, and dialing UDP only selects a route and local address; no packet is sent.
 	conn, err := net.DialTimeout("udp", target, 2*time.Second)
 	if err != nil {
 		return ""

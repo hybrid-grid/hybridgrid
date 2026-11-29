@@ -121,11 +121,49 @@ func sortedEnv(env map[string]string) []string {
 	return out
 }
 
+// maxDigestArchiveBytes bounds how much archiveDigest will decompress
+// and hash for one archive. A source archive is at most 100 MiB on the
+// wire (validation.MaxSourceArchiveBytes) and a gRPC message at most
+// maxGRPCMessageSize, so 1 GiB leaves ample room for compressible
+// sources while stopping a decompression bomb from pinning the
+// coordinator's CPU.
+const maxDigestArchiveBytes = 2 * maxGRPCMessageSize
+
+// ErrArchiveTooLarge is returned when an archive expands past its limit.
+var ErrArchiveTooLarge = errors.New("archive exceeds the decompressed size limit")
+
+// capReader fails with ErrArchiveTooLarge, instead of returning a clean
+// EOF, once more than left bytes have been read through it.
+type capReader struct {
+	r    io.Reader
+	left int64
+}
+
+func (c *capReader) Read(p []byte) (int, error) {
+	if c.left < 0 {
+		return 0, ErrArchiveTooLarge
+	}
+	if int64(len(p)) > c.left+1 {
+		p = p[:c.left+1]
+	}
+	n, err := c.r.Read(p)
+	c.left -= int64(n)
+	if c.left < 0 {
+		return n, ErrArchiveTooLarge
+	}
+	return n, err
+}
+
 // archiveDigest hashes a source archive (plain or gzip tar) by content:
 // each entry's name, type, permissions, link target and content hash,
 // in name order. Modification times and owners are left out, so the same
-// sources archived from another checkout or machine digest alike.
+// sources archived from another checkout or machine digest alike. The
+// decompressed archive may not exceed maxDigestArchiveBytes.
 func archiveDigest(data []byte) (string, error) {
+	return archiveDigestLimit(data, maxDigestArchiveBytes)
+}
+
+func archiveDigestLimit(data []byte, limit int64) (string, error) {
 	var r io.Reader = bytes.NewReader(data)
 	if len(data) >= 2 && data[0] == 0x1f && data[1] == 0x8b {
 		gz, err := gzip.NewReader(r)
@@ -133,11 +171,14 @@ func archiveDigest(data []byte) (string, error) {
 			return "", fmt.Errorf("failed to read archive: %w", err)
 		}
 		defer gz.Close()
-		r = gz
+		r = &capReader{r: gz, left: limit}
 	}
 	type entry struct{ name, line string }
 	var entries []entry
 	tr := tar.NewReader(r)
+	// Sparse entries expand inside the tar reader, past the capReader, so
+	// the declared sizes are budgeted separately.
+	budget := limit
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -149,8 +190,12 @@ func archiveDigest(data []byte) (string, error) {
 		name := strings.TrimPrefix(hdr.Name, "./")
 		switch hdr.Typeflag {
 		case tar.TypeReg:
+			if hdr.Size > budget {
+				return "", ErrArchiveTooLarge
+			}
+			budget -= hdr.Size
 			h := sha256.New()
-			if _, err := io.Copy(h, tr); err != nil {
+			if _, err := io.CopyN(h, tr, hdr.Size); err != nil {
 				return "", fmt.Errorf("failed to read archive: %w", err)
 			}
 			entries = append(entries, entry{name, fmt.Sprintf("f %o %x", hdr.Mode&0o777, h.Sum(nil))})
