@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -24,6 +25,23 @@ type objectCoordinator struct {
 	pb.UnimplementedBuildServiceServer
 	calls  atomic.Int32
 	object []byte
+
+	mu      sync.Mutex
+	reports []*pb.ReportCacheHitRequest
+}
+
+// ReportCacheHit records the report, as the real coordinator would count it.
+func (c *objectCoordinator) ReportCacheHit(_ context.Context, req *pb.ReportCacheHitRequest) (*pb.ReportCacheHitResponse, error) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.reports = append(c.reports, req)
+	return &pb.ReportCacheHitResponse{Acknowledged: true}, nil
+}
+
+func (c *objectCoordinator) cacheHitReports() []*pb.ReportCacheHitRequest {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]*pb.ReportCacheHitRequest(nil), c.reports...)
 }
 
 func (c *objectCoordinator) Compile(context.Context, *pb.CompileRequest) (*pb.CompileResponse, error) {
@@ -163,5 +181,62 @@ func TestClientFlow_SecondRunHitsCache(t *testing.T) {
 	}
 	if got := coord.calls.Load(); got != units {
 		t.Errorf("second pass reached the coordinator: %d total remote compiles, want %d", got, units)
+	}
+	if reports := coord.cacheHitReports(); len(reports) != units {
+		t.Errorf("second pass sent %d cache hit reports, want one per hit (%d)", len(reports), units)
+	}
+}
+
+// TestClientFlow_CacheHitReportCarriesTaskDetail: a hit served from the
+// local cache reports one entry with the build id, task id, source name and
+// command, so the coordinator can show the build.
+func TestClientFlow_CacheHitReportCarriesTaskDetail(t *testing.T) {
+	object := bytes.Repeat([]byte{0x7f, 'E', 'L', 'F'}, 64)
+	coord, addr := startObjectCoordinator(t, object)
+
+	root := t.TempDir()
+	cacheDir := filepath.Join(root, "cache")
+	proj := filepath.Join(root, "proj")
+	if err := os.MkdirAll(proj, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(proj, "main.c"), []byte("int main(void) { return 0; }\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(proj)
+
+	run := func(buildID string) *Result {
+		svc := newClientFlowService(t, cacheDir, addr)
+		if svc == nil {
+			t.FailNow()
+		}
+		defer svc.Close()
+		return runCC(t, svc, "main.c", "main.o", buildID)
+	}
+
+	if res := run("warmup-build"); res == nil || res.CacheHit {
+		t.Fatalf("first run = %+v, want a remote compile", res)
+	}
+	if got := len(coord.cacheHitReports()); got != 0 {
+		t.Fatalf("a miss reported %d cache hits", got)
+	}
+
+	if res := run("cachedonly-1"); res == nil || !res.CacheHit {
+		t.Fatalf("second run = %+v, want a cache hit", res)
+	}
+	reports := coord.cacheHitReports()
+	if len(reports) != 1 {
+		t.Fatalf("%d cache hit reports, want exactly 1 per hit", len(reports))
+	}
+	r := reports[0]
+	if r.GetHits() != 1 || r.GetBuildId() != "cachedonly-1" || len(r.GetEntries()) != 1 {
+		t.Fatalf("report = %v, want hits=1 build_id=cachedonly-1 and one entry", r)
+	}
+	e := r.GetEntries()[0]
+	if e.GetTaskId() != "task-main.c" || e.GetSourceFilename() != "main.c" || e.GetSavedMs() != 0 {
+		t.Errorf("entry = %v, want task-main.c / main.c / saved 0", e)
+	}
+	if !strings.HasPrefix(e.GetCommand(), "gcc ") || !strings.Contains(e.GetCommand(), "-c") {
+		t.Errorf("command = %q, want the compiler invocation summary", e.GetCommand())
 	}
 }
