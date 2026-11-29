@@ -65,13 +65,17 @@ type TaskLogRecord struct {
 	SourceSizeBytes             int    `json:"source_size_bytes"`
 	PreprocessedSizeBytes       int    `json:"preprocessed_size_bytes"`
 	RawSourceSizeBytes          int    `json:"raw_source_size_bytes"`
-	QueueTimeMs                 int64  `json:"queue_time_ms"`
-	CompileTimeMs               int64  `json:"compile_time_ms"`
-	WorkerRPCLatencyMs          int64  `json:"worker_rpc_latency_ms"`
-	TotalDurationMs             int64  `json:"total_duration_ms"`
-	Success                     bool   `json:"success"`
-	ExitCode                    int32  `json:"exit_code"`
-	FromCache                   bool   `json:"from_cache"`
+	// Transport is how the source reached the worker: "proxy" (through
+	// the coordinator), "direct" (client to worker) or "relay" (a direct
+	// compile whose client could not reach the worker).
+	Transport          string `json:"transport,omitempty"`
+	QueueTimeMs        int64  `json:"queue_time_ms"`
+	CompileTimeMs      int64  `json:"compile_time_ms"`
+	WorkerRPCLatencyMs int64  `json:"worker_rpc_latency_ms"`
+	TotalDurationMs    int64  `json:"total_duration_ms"`
+	Success            bool   `json:"success"`
+	ExitCode           int32  `json:"exit_code"`
+	FromCache          bool   `json:"from_cache"`
 
 	LinUCBCandidates []scheduler.CandidateDiag `json:"linucb_candidates,omitempty"`
 	RewardOffset     float64                   `json:"reward_offset,omitempty"`
