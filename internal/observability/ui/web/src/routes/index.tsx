@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { ArrowRight } from 'lucide-react'
+import { AnimatedNumber } from '@/components/AnimatedNumber'
 import { BuildDurationsChart } from '@/components/BuildDurationsChart'
 import { BuildsTable } from '@/components/BuildsTable'
 import { CacheStatsPanel } from '@/components/CacheStatsPanel'
@@ -13,6 +14,7 @@ import { CircuitBadge } from '@/components/StatusBadge'
 import { WorkerThroughputChart } from '@/components/WorkerThroughputChart'
 import { WorkerUsage } from '@/components/WorkerUsage'
 import { Button } from '@/components/ui/button'
+import { useThrottledValue } from '@/hooks/useThrottledValue'
 import { mergeLiveTasks, uniqueWorkerNames } from '@/lib/dispatch'
 import { useT } from '@/lib/i18n'
 import { averageFinishedBuildMs, fleetCapacity, passRate } from '@/lib/metrics'
@@ -32,14 +34,18 @@ export const Route = createFileRoute('/')({
  */
 const ACTIVITY_WINDOW = 1000
 const RECENT_BUILDS = 6
+const LIVE_INTERVAL_MS = 1000
 
 function Overview() {
   const t = useT()
-  const { data: stats } = useStats()
+  const { data: liveStats } = useStats()
   const { data: workersData } = useWorkers()
   const { data: buildsData } = useBuilds()
   const { data: tasksData } = useTasks(ACTIVITY_WINDOW)
-  const events = useRealtimeStore((state) => state.events)
+  // Frames arrive many times a second during a build; redraw at a pace
+  // the eye can follow instead of on every one.
+  const stats = useThrottledValue(liveStats, LIVE_INTERVAL_MS)
+  const events = useThrottledValue(useRealtimeStore((state) => state.events), LIVE_INTERVAL_MS)
   const clearEvents = useRealtimeStore((state) => state.clearEvents)
   const workers = workersData?.workers ?? []
   const builds = buildsData?.builds ?? []
@@ -152,7 +158,7 @@ function overviewCells(t: Translate, stats: Stats | undefined, workers: WorkerIn
   return [
     {
       label: t('overview.metricReliability'),
-      value: formatPercent(reliability, 1),
+      value: reliability !== undefined ? <AnimatedNumber value={reliability} format={(n) => formatPercent(n, 1)} /> : '—',
       color: reliabilityColor(reliability),
       hint: stats
         ? t('overview.hintPassed', { ok: stats.success_tasks, total: stats.success_tasks + stats.failed_tasks })
@@ -161,7 +167,7 @@ function overviewCells(t: Translate, stats: Stats | undefined, workers: WorkerIn
     },
     {
       label: t('overview.metricInFlight'),
-      value: stats?.active_tasks ?? '—',
+      value: stats ? <AnimatedNumber value={stats.active_tasks} /> : '—',
       color: stats?.active_tasks ? 'var(--color-status-running)' : undefined,
       hint: stats ? t('overview.hintQueued', { n: stats.queued_tasks }) : undefined,
     },
@@ -173,13 +179,13 @@ function overviewCells(t: Translate, stats: Stats | undefined, workers: WorkerIn
     },
     {
       label: t('overview.metricCacheHitRate'),
-      value: stats ? formatPercent(stats.cache_hit_rate, 1) : '—',
+      value: stats ? <AnimatedNumber value={stats.cache_hit_rate} format={(n) => formatPercent(n, 1)} /> : '—',
       meter: stats?.cache_hit_rate,
       hint: stats ? t('overview.hintHitsMisses', { hits: stats.cache_hits, misses: stats.cache_misses }) : undefined,
     },
     {
       label: t('overview.metricAvgBuildDuration'),
-      value: avgBuild !== undefined ? formatDuration(avgBuild) : '—',
+      value: avgBuild !== undefined ? <AnimatedNumber value={avgBuild} format={formatDuration} /> : '—',
       hint: t('overview.hintSettledBuilds', { n: settled }),
     },
     {

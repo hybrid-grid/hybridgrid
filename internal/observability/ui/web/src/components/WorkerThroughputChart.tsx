@@ -131,7 +131,7 @@ function Column({ start, end, total, heightPct, flip, segments }: ColumnProps) {
   return (
     <div className="group relative flex h-full flex-1 flex-col justify-end">
       <div
-        className="flex w-full flex-col-reverse overflow-hidden rounded-t-[3px] transition-[filter] group-hover:brightness-125"
+        className="flex w-full flex-col-reverse overflow-hidden rounded-t-[3px] transition-[height,filter] duration-700 ease-out group-hover:brightness-125"
         style={{ height: `${heightPct}%` }}
       >
         {segments

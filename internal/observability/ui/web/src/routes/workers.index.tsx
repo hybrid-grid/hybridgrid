@@ -9,6 +9,7 @@ import { WorkerFlow } from '@/components/WorkerFlow'
 import { UnityCapabilityBadge } from '@/components/UnityCapabilityBadge'
 import { WorkerUsage } from '@/components/WorkerUsage'
 import { useNow } from '@/hooks/useNow'
+import { useThrottledValue } from '@/hooks/useThrottledValue'
 import { mergeLiveTasks, uniqueWorkerNames } from '@/lib/dispatch'
 import { useT, useRelativeTime } from '@/lib/i18n'
 import { archLabel, osLabel, powerTone } from '@/lib/machine'
@@ -30,7 +31,9 @@ function Workers() {
   const { data, isLoading } = useWorkers()
   const { data: tasksData } = useTasks(TASK_WINDOW)
   const { data: stats } = useStats()
-  const events = useRealtimeStore((state) => state.events)
+  // Dispatches land many times a second during a build; the map moves at
+  // most once a second so a node taking work can be followed by eye.
+  const events = useThrottledValue(useRealtimeStore((state) => state.events), 1000)
   const registry = useMemo(() => data?.workers ?? [], [data])
 
   // Polled recent tasks plus live WebSocket frames, so a dispatch shows up
@@ -42,7 +45,7 @@ function Workers() {
   // One source for "busy": the strip, the cards and the map all count live tasks.
   const workers = useMemo(() => withLiveActivity(registry, liveTasks), [registry, liveTasks])
   const topology = useMemo(() => buildTopology(workers, liveTasks), [workers, liveTasks])
-  const now = useNow(topology.running > 0 ? 250 : 1000)
+  const now = useNow(topology.running > 0 ? 500 : 1000)
 
   // Several workers on one machine share a host name; label them by id then.
   const names = useMemo(() => uniqueWorkerNames(workers.map((w) => ({ id: w.id, host: w.host }))), [workers])

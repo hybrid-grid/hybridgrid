@@ -16,6 +16,7 @@ import {
 import { GitBranch, Layers, Radio } from 'lucide-react'
 import { useCallback, useMemo, useState, useSyncExternalStore } from 'react'
 import { useT } from '@/lib/i18n'
+import { AnimatedNumber } from './AnimatedNumber'
 import { archLabel, osLabel, powerTone } from '@/lib/machine'
 import { isFresh, memoryPercent } from '@/lib/usage'
 import {
@@ -40,7 +41,7 @@ const BUILD_ID_CHARS = 18
 /** Dots drawn per edge; more in-flight compiles thicken the edge instead. */
 const MAX_DOTS = 4
 /** Dot speed along a route, so long routes to lower rows are not faster. */
-const DOT_PX_PER_S = 260
+const DOT_PX_PER_S = 140
 const PAD = 24
 
 type BuildNodeData = { kind: 'build' | 'ungrouped' | 'others' | 'none'; id: string; running: number; count?: number }
@@ -294,7 +295,7 @@ function CoordinatorNode({ data }: NodeProps<CoordinatorFlowNode>) {
           className="font-tabular text-[26px] font-semibold leading-none"
           style={{ color: active ? 'var(--color-status-running)' : 'var(--color-ink)' }}
         >
-          {data.running}
+          <AnimatedNumber value={data.running} />
         </div>
         <div className="mt-1 text-[12px] text-(--color-ink-muted)">{t('workers.flowRunningLabel')}</div>
       </div>
@@ -326,7 +327,7 @@ function WorkerNode({ data }: NodeProps<WorkerFlowNode>) {
   return (
     <div
       className={cn(
-        'flex h-full cursor-pointer flex-col gap-2 rounded-(--radius-lg) border bg-(--color-surface) p-2.5 transition-colors',
+        'flex h-full cursor-pointer flex-col gap-2 rounded-(--radius-lg) border bg-(--color-surface) p-2.5 transition-colors duration-700',
         power === 'failed'
           ? 'border-[color-mix(in_oklch,var(--color-status-failed)_45%,transparent)]'
           : busy > 0
@@ -346,7 +347,7 @@ function WorkerNode({ data }: NodeProps<WorkerFlowNode>) {
           <SlotBar busy={busy} max={max} />
         </div>
         <span className="self-start font-tabular text-[12px] font-medium text-(--color-ink-secondary)">
-          {busy}/{max}
+          <AnimatedNumber value={busy} />/{max}
         </span>
       </div>
       <div className="flex min-w-0 items-center gap-1 overflow-hidden">
@@ -379,7 +380,7 @@ function SlotBar({ busy, max }: { busy: number; max: number }) {
       {Array.from({ length: Math.min(cells, 32) }, (_, i) => (
         <span
           key={i}
-          className={cn('h-1.5 flex-1 rounded-full', i < busy ? 'bg-(--color-status-running)' : 'bg-(--color-surface-inset)')}
+          className={cn('h-1.5 flex-1 rounded-full transition-colors duration-700', i < busy ? 'bg-(--color-status-running)' : 'bg-(--color-surface-inset)')}
         />
       ))}
     </div>
@@ -404,7 +405,7 @@ function FlowEdgeView({ id, data }: EdgeProps<FlowEdge>) {
   const tone = data?.tone ?? 'idle'
   const color = EDGE_COLOR[tone]
   const dots = data?.reducedMotion ? 0 : Math.min(active, MAX_DOTS)
-  const duration = Math.max(0.8, routeLength(points) / DOT_PX_PER_S)
+  const duration = Math.max(1.6, routeLength(points) / DOT_PX_PER_S)
   // Count sits on the edge's own first leg (a build's drop line), before
   // routes merge onto a shared bus where labels would stack on each other.
   const label = points.length >= 2 ? { x: (points[0].x + points[1].x) / 2, y: (points[0].y + points[1].y) / 2 } : undefined
@@ -419,6 +420,7 @@ function FlowEdgeView({ id, data }: EdgeProps<FlowEdge>) {
           strokeWidth: tone === 'running' ? Math.min(1.5 + active * 0.35, 3.5) : 1.25,
           strokeDasharray: tone === 'failed' ? '5 5' : undefined,
           opacity: tone === 'idle' ? 0.8 : 1,
+          transition: 'stroke 700ms ease-out, stroke-width 700ms ease-out, opacity 700ms ease-out',
         }}
       />
       {Array.from({ length: dots }, (_, i) => (

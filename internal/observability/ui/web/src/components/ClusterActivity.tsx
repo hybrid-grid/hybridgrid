@@ -1,5 +1,6 @@
 import { useNavigate } from '@tanstack/react-router'
 import { useMemo, useState } from 'react'
+import { AnimatedNumber } from '@/components/AnimatedNumber'
 import { Segmented } from '@/components/FilterControls'
 import { useNow } from '@/hooks/useNow'
 import { useT } from '@/lib/i18n'
@@ -87,6 +88,7 @@ function ClusterRow({ data }: { data: Utilization }) {
   const top = Math.max(data.capacity, ...data.total, 1)
   const y = (v: number) => 100 - (v / top) * 100
   const area = `M0 100 ${data.total.map((v, i) => `L${i} ${y(v)} L${i + 1} ${y(v)}`).join(' ')} L${n} 100 Z`
+  const line = data.total.map((v, i) => `${i === 0 ? 'M' : 'L'}${i} ${y(v)} L${i + 1} ${y(v)}`).join(' ')
   const current = data.total[n - 1] ?? 0
 
   return (
@@ -99,9 +101,13 @@ function ClusterRow({ data }: { data: Utilization }) {
       </div>
       <div className="relative h-16">
         <svg viewBox={`0 0 ${n} 100`} preserveAspectRatio="none" className="absolute inset-0 h-full w-full" aria-hidden>
-          <path d={area} fill="var(--color-status-running)" fillOpacity="0.16" />
+          {/* The CSS d property lets the shape glide to each new frame (the
+              bucket count is fixed, so the paths interpolate); browsers
+              without it fall back to the attribute. */}
+          <path d={area} style={morph(area)} fill="var(--color-status-running)" fillOpacity="0.16" />
           <path
-            d={data.total.map((v, i) => `${i === 0 ? 'M' : 'L'}${i} ${y(v)} L${i + 1} ${y(v)}`).join(' ')}
+            d={line}
+            style={morph(line)}
             fill="none"
             stroke="var(--color-status-running)"
             strokeWidth="1.5"
@@ -147,11 +153,11 @@ function WorkerRow({ row, data }: { row: UtilizationRow; data: Utilization }) {
         </span>
         <span
           className={cn(
-            'shrink-0 font-tabular text-[11px]',
+            'shrink-0 font-tabular text-[11px] transition-colors duration-700',
             row.runningNow > 0 ? 'text-(--color-status-running)' : 'text-(--color-ink-faint)',
           )}
         >
-          {row.runningNow}/{row.max || '—'}
+          <AnimatedNumber value={row.runningNow} />/{row.max || '—'}
         </span>
       </button>
       <button type="button" onClick={open} className="flex h-[18px] items-stretch gap-px self-center rounded-(--radius-xs)" aria-label={row.name}>
@@ -163,7 +169,7 @@ function WorkerRow({ row, data }: { row: UtilizationRow; data: Utilization }) {
           >
             {/* Same blue at varying opacity: mixing colours across hues drifts through purple. */}
             {ratio > 0 && (
-              <span className="absolute inset-0 bg-(--color-status-running)" style={{ opacity: 0.15 + ratio * 0.85 }} />
+              <span className="absolute inset-0 bg-(--color-status-running) transition-opacity duration-700 ease-out" style={{ opacity: 0.15 + ratio * 0.85 }} />
             )}
             {row.failures[b] > 0 && <span className="absolute inset-x-0 bottom-0 h-1 bg-(--color-status-failed)" />}
           </span>
@@ -233,6 +239,8 @@ function Legend() {
     </span>
   )
 }
+
+const morph = (d: string) => ({ d: `path("${d}")`, transition: 'd 800ms cubic-bezier(0.23, 1, 0.32, 1)' })
 
 /** Whole seconds under a minute ("37s"), else minutes and seconds ("1m 52s"). */
 function formatAgo(ms: number): string {

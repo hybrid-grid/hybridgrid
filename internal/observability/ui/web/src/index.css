@@ -286,12 +286,12 @@
 @keyframes dispatch-enter {
   from {
     opacity: 0;
-    transform: translateX(-10px);
+    transform: translateX(-6px) scale(0.96);
   }
 }
 
 .dispatch-enter {
-  animation: dispatch-enter 0.35s cubic-bezier(0.23, 1, 0.32, 1);
+  animation: dispatch-enter 0.7s cubic-bezier(0.23, 1, 0.32, 1);
 }
 
 @media (prefers-reduced-motion: reduce) {
