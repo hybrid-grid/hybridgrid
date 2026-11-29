@@ -235,7 +235,15 @@ func (s *Service) Build(ctx context.Context, req *Request) (*Result, error) {
 			// Report cache hit to coordinator (for dashboard stats)
 			// Must be synchronous because process exits immediately after return
 			if s.client != nil {
-				_ = s.client.ReportCacheHit(ctx, 1)
+				// One RPC (500ms cap) carrying what the coordinator needs
+				// to record the hit as a from_cache task of this build;
+				// a failed report never fails the compile. The cache keeps
+				// no original compile time, so the time saved is 0.
+				_ = s.client.ReportCacheHits(ctx, s.buildSessionID(req), []*pb.CacheHitEntry{{
+					TaskId:         req.TaskID,
+					SourceFilename: filepath.Base(req.SourceFile),
+					Command:        strings.TrimSpace(req.Args.Compiler + " " + strings.Join(s.buildRemoteArgs(req.Args), " ")),
+				}})
 			}
 
 			if s.verbose {

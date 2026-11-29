@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"math"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
 	"github.com/stretchr/testify/require"
 
+	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	coordserver "github.com/h3nr1-d14z/hybridgrid/internal/coordinator/server"
 	"github.com/h3nr1-d14z/hybridgrid/internal/telemetry"
 )
@@ -174,4 +177,53 @@ func TestRegisterServeFlagsUnique(t *testing.T) {
 	if len(seen) == 0 {
 		t.Fatal("expected serve flags to be registered")
 	}
+}
+
+// TestClientCacheHitReport_CreatesCacheOnlyBuild wires the real coordinator
+// server to the telemetry store the way serve does: a report made only of
+// client cache hits must show up as a finished build whose tasks are all
+// from_cache, even though no compile ever reached a worker.
+func TestClientCacheHitReport_CreatesCacheOnlyBuild(t *testing.T) {
+	srv := coordserver.New(coordserver.Config{HeartbeatTTL: time.Minute})
+	defer srv.Stop()
+	store := telemetry.NewStore()
+	svc := telemetry.NewService(store, srv.NewStatsProvider())
+	srv.SetEventNotifier(&eventNotifierWrapper{tele: svc})
+
+	_, err := srv.ReportCacheHit(context.Background(), &pb.ReportCacheHitRequest{
+		Hits:    2,
+		BuildId: "cachedonly-1",
+		Entries: []*pb.CacheHitEntry{
+			{TaskId: "task-a", SourceFilename: "a.c", Command: "gcc -c -O2", SavedMs: 30},
+			{TaskId: "task-b", SourceFilename: "b.c", Command: "gcc -c -O2"},
+		},
+	})
+	require.NoError(t, err)
+
+	builds := store.Builds()
+	require.Len(t, builds, 1)
+	b := builds[0]
+	require.Equal(t, "cachedonly-1", b.ID)
+	require.Equal(t, "cpp", b.BuildType)
+	require.Equal(t, "completed", b.Status, "a cache-only build must reach a terminal state")
+	require.Equal(t, 2, b.TotalTasks)
+	require.Equal(t, 2, b.CompletedTasks)
+	require.Equal(t, 0, b.RunningTasks)
+	require.Equal(t, 2, b.FromCacheCount)
+
+	_, tasks, ok := store.BuildDetail("cachedonly-1")
+	require.True(t, ok)
+	require.Len(t, tasks, 2)
+	for _, task := range tasks {
+		require.True(t, task.FromCache)
+		require.Equal(t, "completed", task.Status)
+		require.Empty(t, task.WorkerID)
+		require.NotEmpty(t, task.SourceFile)
+	}
+
+	// The cluster counters keep their meaning: hits counted once, tasks
+	// dispatched to workers untouched.
+	stats := srv.NewStatsProvider().GetStats()
+	require.Equal(t, int64(2), stats.CacheHits)
+	require.Equal(t, int64(0), stats.TotalTasks)
 }

@@ -13,10 +13,11 @@ import { StatusBadge } from '@/components/StatusBadge'
 import { TaskTable } from '@/components/TaskTable'
 import { Button } from '@/components/ui/button'
 import { useNow } from '@/hooks/useNow'
+import { buildPageState } from '@/lib/buildView'
 import { dispatchView, liveBuild, mergeLiveTasks } from '@/lib/dispatch'
 import { useT } from '@/lib/i18n'
 import { buildDurationMs, buildTone } from '@/lib/metrics'
-import { useBuildDetail, useConsole, useWorkers } from '@/lib/queries'
+import { useArtifacts, useBuildDetail, useConsole, useWorkers } from '@/lib/queries'
 import { normalizeStatus } from '@/lib/status'
 import type { BuildInfo, TaskInfo } from '@/lib/types'
 import { cn, formatClock, formatDuration, taskLabel } from '@/lib/utils'
@@ -39,6 +40,9 @@ function BuildDetail() {
   const navigate = Route.useNavigate()
   const t = useT()
   const { data, isLoading } = useBuildDetail(buildId)
+  // Same query ArtifactsPanel uses (deduped): decides whether a build with
+  // no task records still has something worth showing.
+  const { data: artifactsData, isLoading: artifactsLoading } = useArtifacts(buildId)
   const { data: workersData } = useWorkers()
   const events = useRealtimeStore((state) => state.events)
 
@@ -56,6 +60,12 @@ function BuildDetail() {
   // Counters re-derived from the live-merged tasks so the header, stats
   // and donut stay in step with the dispatch view.
   const build = useMemo(() => (data?.build ? liveBuild(data.build, tasks) : undefined), [data, tasks])
+  const pageState = buildPageState({
+    buildLoading: isLoading,
+    hasBuild: Boolean(data && build),
+    artifactsLoading,
+    artifactCount: artifactsData?.artifacts.length ?? 0,
+  })
 
   function selectTask(task: TaskInfo): void {
     navigate({ search: { task: task.id }, replace: true, resetScroll: false })
@@ -73,12 +83,21 @@ function BuildDetail() {
         actions={build && <StatusBadge status={build.status} tone={buildTone(build)} />}
       />
 
-      {isLoading && <div className="text-[12px] text-(--color-ink-muted)">{t('buildDetail.loading')}</div>}
+      {pageState === 'loading' && <div className="text-[12px] text-(--color-ink-muted)">{t('buildDetail.loading')}</div>}
 
-      {!isLoading && !data && (
+      {pageState === 'notFound' && (
         <Panel>
           <div className="text-[12px] text-(--color-ink-muted)">{t('buildDetail.notFound')}</div>
         </Panel>
+      )}
+
+      {pageState === 'artifactsOnly' && (
+        <>
+          <Panel>
+            <div className="text-[12px] text-(--color-ink-muted)">{t('buildDetail.noTaskRecords')}</div>
+          </Panel>
+          <ArtifactsPanel buildId={buildId} />
+        </>
       )}
 
       {data && build && (

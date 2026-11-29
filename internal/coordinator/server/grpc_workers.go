@@ -175,11 +175,15 @@ func (s *Server) GetWorkersForBuild(ctx context.Context, req *pb.WorkersForBuild
 	}, nil
 }
 
-// ReportCacheHit handles cache hit reports from clients.
+// ReportCacheHit handles cache hit reports from clients. The hit counter
+// moves by req.Hits as it always has; when the report also carries per-hit
+// entries (newer clients), each valid one is recorded as a from_cache task
+// so the build shows up on the dashboard (see recordClientCacheHits).
 func (s *Server) ReportCacheHit(ctx context.Context, req *pb.ReportCacheHitRequest) (*pb.ReportCacheHitResponse, error) {
 	if req.Hits > 0 {
 		atomic.AddInt64(&s.cacheHits, int64(req.Hits))
 	}
+	s.recordClientCacheHits(req)
 	return &pb.ReportCacheHitResponse{Acknowledged: true}, nil
 }
 

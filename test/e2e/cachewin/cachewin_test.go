@@ -25,6 +25,11 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
+	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 )
 
 type fixture struct {
@@ -442,6 +447,63 @@ func expect(t *testing.T, label string, res []*outcome, want string) {
 	}
 }
 
+// buildIDFor is the HG_BUILD_ID prefix of run n of the current (sub)test:
+// the subtest name's "/" is outside the build-ID charset, which would make
+// hgbuild replace the ID with a generated one.
+func buildIDFor(t *testing.T, n int) string {
+	t.Helper()
+	return fmt.Sprintf("e2e-%s-%d", strings.NewReplacer("/", "-", " ", "_").Replace(t.Name()), n)
+}
+
+// expectCacheBuild asks the coordinator (telemetry gRPC, the same data the
+// dashboard's /api/v1/builds is built from) about a build whose compiles were
+// served from the client cache: the build must exist and hold wantHits
+// from_cache tasks, finished and without a worker. A build that also had a
+// failing source (hasFailure) is allowed to be "failed" overall; otherwise
+// it must be "completed" with exactly wantHits tasks.
+func (f *fixture) expectCacheBuild(t *testing.T, buildID string, wantHits int, hasFailure bool) {
+	t.Helper()
+	conn, err := grpc.NewClient(f.coordAddr, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		t.Fatalf("dial coordinator: %v", err)
+	}
+	defer conn.Close()
+	tele := pb.NewTelemetryServiceClient(conn)
+
+	var resp *pb.GetTelemetryBuildResponse
+	waitFor(t, 15*time.Second, "coordinator to know build "+buildID, func() bool {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		resp, err = tele.GetBuild(ctx, &pb.GetTelemetryBuildRequest{BuildId: buildID})
+		return err == nil
+	})
+
+	fromCache := 0
+	for _, task := range resp.GetTasks() {
+		if !task.GetFromCache() {
+			continue
+		}
+		fromCache++
+		if task.GetStatus() != "completed" || task.GetWorkerId() != "" || task.GetBuildType() != "cpp" ||
+			task.GetSourceFile() == "" || task.GetCompletedAtMs() == 0 {
+			t.Errorf("from_cache task %s = %v, want completed, no worker, cpp, with a source file", task.GetId(), task)
+		}
+	}
+	b := resp.GetBuild()
+	t.Logf("coordinator build %s: status=%s total=%d completed=%d failed=%d running=%d from_cache=%d (tasks listed with from_cache: %d)",
+		buildID, b.GetStatus(), b.GetTotalTasks(), b.GetCompletedTasks(), b.GetFailedTasks(), b.GetRunningTasks(), b.GetFromCacheCount(), fromCache)
+	if fromCache != wantHits || int(b.GetFromCacheCount()) != wantHits {
+		t.Errorf("build %s: %d from_cache tasks listed, from_cache_count=%d; want %d (one per cached compile)",
+			buildID, fromCache, b.GetFromCacheCount(), wantHits)
+	}
+	if b.GetRunningTasks() != 0 || b.GetStatus() == "running" {
+		t.Errorf("build %s not finished: status=%s running=%d", buildID, b.GetStatus(), b.GetRunningTasks())
+	}
+	if !hasFailure && (b.GetStatus() != "completed" || int(b.GetTotalTasks()) != wantHits) {
+		t.Errorf("cache-only build %s: status=%s total=%d, want completed with %d tasks", buildID, b.GetStatus(), b.GetTotalTasks(), wantHits)
+	}
+}
+
 func (f *fixture) cacheStats(t *testing.T, env []string, dir string) string {
 	t.Helper()
 	out, errOut, err := runHg(f, env, dir, time.Minute, "cache", "stats")
@@ -466,7 +528,7 @@ func (f *fixture) scenario(t *testing.T, p *project, env []string, jobs int, run
 	stats0 := f.cacheStats(t, env, p.root)
 	t.Logf("cache stats before:\n%s", stats0)
 
-	r1 := runPass("e2e-" + t.Name() + "-1-" + strconv.FormatInt(time.Now().UnixNano(), 10))
+	r1 := runPass(buildIDFor(t, 1) + "-" + strconv.FormatInt(time.Now().UnixNano(), 10))
 	expect(t, "run 1", r1, "remote")
 	stats1 := f.cacheStats(t, env, p.root)
 	t.Logf("cache stats after run 1:\n%s", stats1)
@@ -474,8 +536,10 @@ func (f *fixture) scenario(t *testing.T, p *project, env []string, jobs int, run
 		t.Errorf("run 1 reported %d cache hits to the coordinator, want 0", hits-hits0)
 	}
 
-	r2 := runPass("e2e-" + t.Name() + "-2-" + strconv.FormatInt(time.Now().UnixNano(), 10))
+	build2 := buildIDFor(t, 2) + "-" + strconv.FormatInt(time.Now().UnixNano(), 10)
+	r2 := runPass(build2)
 	expect(t, "run 2", r2, "cache")
+	f.expectCacheBuild(t, build2, files, files < len(p.files))
 	stats2 := f.cacheStats(t, env, p.root)
 	t.Logf("cache stats after run 2:\n%s", stats2)
 	if !strings.Contains(stats2, "Entries:") {

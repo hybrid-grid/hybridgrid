@@ -43,6 +43,9 @@ Examples:
   hgbuild artifact upload --build release-42 dist/app.tar.gz dist/app.sha256`,
 		Args:         cobra.MinimumNArgs(1),
 		SilenceUsage: true,
+		// main prints the returned error itself; without this cobra
+		// printed it a second time as "Error: ...".
+		SilenceErrors: true,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if buildID == "" {
 				buildID = os.Getenv("HG_BUILD_ID")
