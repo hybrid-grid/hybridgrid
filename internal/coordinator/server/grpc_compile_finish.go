@@ -13,6 +13,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/scheduler"
+	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/workerfailure"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/metrics"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/tracing"
 )
@@ -250,6 +251,17 @@ func (s *Server) notifyDispatchFailed(st *compileRun, failure *pb.CompileRespons
 // returned with the coordinator queue time and the completion metrics
 // recorded.
 func (s *Server) finishResponse(ctx context.Context, st *compileRun, success bool, totalDuration time.Duration) (*pb.CompileResponse, error) {
+	if isWorkerFailure(ctx, st.err) {
+		// Every attempt failed on the worker side, not in the user's
+		// code: surface it as an error the client can act on (fall
+		// back to local compilation) rather than as a compile error.
+		tracing.RecordError(ctx, st.err)
+		log.Error().Err(st.err).
+			Str("task_id", st.req.TaskId).
+			Strs("failed_workers", append(append([]string(nil), st.failedWorkers...), st.worker.ID)).
+			Msg("Compile failed on every attempted worker")
+		return nil, workerfailure.New(workerFailureMessage(st))
+	}
 	if st.err != nil {
 		tracing.RecordError(ctx, st.err)
 		log.Error().Err(st.err).Str("task_id", st.req.TaskId).Msg("Worker compilation failed")

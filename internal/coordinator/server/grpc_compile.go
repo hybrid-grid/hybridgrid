@@ -105,7 +105,7 @@ func (s *Server) forwardCompile(ctx context.Context, worker *registry.WorkerInfo
 	// Get pooled connection to worker (reuses existing connections)
 	conn, err := s.workerConns.get(ctx, worker.Address)
 	if err != nil {
-		return nil, fmt.Errorf("failed to connect to worker: %w", err)
+		return nil, fmt.Errorf("%w: %w", errWorkerDial, err)
 	}
 
 	client := pb.NewBuildServiceClient(conn)

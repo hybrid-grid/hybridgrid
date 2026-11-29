@@ -75,7 +75,10 @@ type dispatchRequest struct {
 	// scheduler.
 	filter func(*registry.WorkerInfo) bool
 	label  string
-	result chan dispatchResult
+	// exclude lists workers that already failed this request; the
+	// scheduler must not pick them (Compile failover).
+	exclude []string
+	result  chan dispatchResult
 }
 
 // dispatchResult is dispatchLoop's answer to a dispatchRequest.
@@ -113,7 +116,7 @@ func (s *Server) dispatchLoop() {
 			worker, err = s.selectByFilter(req.filter, req.label)
 		} else {
 			candidates = s.snapshotCandidates(req.buildType, req.arch, req.clientOS)
-			worker, info, err = scheduler.SelectWith(s.scheduler, req.buildType, req.arch, req.clientOS, req.ctx)
+			worker, info, err = s.selectExcluding(req)
 		}
 		result := dispatchResult{worker: worker, info: info, candidates: candidates, err: err}
 		if err == nil {
@@ -132,6 +135,26 @@ func (s *Server) dispatchLoop() {
 		}
 		req.result <- result
 	}
+}
+
+// selectExcluding runs the scheduler with the request's failed workers hidden
+// from its registry view (see excludingRegistry). A scheduler that still
+// returns an excluded worker — one not built on that view — is treated as
+// finding no worker, so exclusion holds for every scheduler.
+func (s *Server) selectExcluding(req *dispatchRequest) (*registry.WorkerInfo, scheduler.DispatchInfo, error) {
+	if len(req.exclude) > 0 && s.schedulerView != nil {
+		s.schedulerView.setExcluded(req.exclude)
+		defer s.schedulerView.setExcluded(nil)
+	}
+	worker, info, err := scheduler.SelectWith(s.scheduler, req.buildType, req.arch, req.clientOS, req.ctx)
+	if err == nil {
+		for _, id := range req.exclude {
+			if worker.ID == id {
+				return nil, info, fmt.Errorf("scheduler picked excluded worker %s: %w", id, scheduler.ErrNoMatchingWorkers)
+			}
+		}
+	}
+	return worker, info, err
 }
 
 // snapshotCandidates includes unhealthy capability matches so their health is
@@ -222,6 +245,12 @@ func (s *Server) dispatch(buildType pb.BuildType, arch pb.Architecture, clientOS
 }
 
 func (s *Server) dispatchWithMetadata(buildType pb.BuildType, arch pb.Architecture, clientOS string, ctx scheduler.TaskContext) dispatchResult {
+	return s.dispatchExcluding(buildType, arch, clientOS, ctx, nil)
+}
+
+// dispatchExcluding is dispatchWithMetadata that never selects the workers in
+// exclude (those that already failed this request).
+func (s *Server) dispatchExcluding(buildType pb.BuildType, arch pb.Architecture, clientOS string, ctx scheduler.TaskContext, exclude []string) dispatchResult {
 	s.dispatchWG.Add(1)
 	defer s.dispatchWG.Done()
 
@@ -230,6 +259,7 @@ func (s *Server) dispatchWithMetadata(buildType pb.BuildType, arch pb.Architectu
 		arch:      arch,
 		clientOS:  clientOS,
 		ctx:       ctx,
+		exclude:   exclude,
 		result:    make(chan dispatchResult, 1),
 	}
 	s.dispatchCh <- &req

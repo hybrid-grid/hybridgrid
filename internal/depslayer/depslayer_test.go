@@ -70,6 +70,21 @@ func TestScanFindsEveryTreeAndHashesMetadata(t *testing.T) {
 	}
 }
 
+func TestHashIgnoresDirectoryMetadata(t *testing.T) {
+	root := workspace(t)
+	l, err := Scan(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	later := time.Now().Add(time.Hour)
+	if err := os.Chtimes(filepath.Join(root, "node_modules", "typescript"), later, later); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := Scan(root); again.Hash != l.Hash {
+		t.Fatal("hash changed with a directory's own modification time")
+	}
+}
+
 func TestArchiveRoundTripKeepsWorkspaceLinks(t *testing.T) {
 	root := workspace(t)
 	l, err := Scan(root)
@@ -123,6 +138,16 @@ func TestExtractRejectsEscapes(t *testing.T) {
 		"absolute path": {Name: "/tmp/evil", Typeflag: tar.TypeReg, Mode: 0o644},
 		"absolute link": {Name: "node_modules/x", Typeflag: tar.TypeSymlink, Linkname: "/etc"},
 		"escaping link": {Name: "node_modules/x", Typeflag: tar.TypeSymlink, Linkname: "../../.."},
+		// Rooted and drive-letter forms are rejected on every OS, not only
+		// where path/filepath happens to call them absolute.
+		"backslash root path": {Name: `\tmp\evil`, Typeflag: tar.TypeReg, Mode: 0o644},
+		"drive path":          {Name: `C:\evil`, Typeflag: tar.TypeReg, Mode: 0o644},
+		"drive slash path":    {Name: "C:/evil", Typeflag: tar.TypeReg, Mode: 0o644},
+		"drive relative path": {Name: "C:evil", Typeflag: tar.TypeReg, Mode: 0o644},
+		"unc path":            {Name: `\\host\share\evil`, Typeflag: tar.TypeReg, Mode: 0o644},
+		"backslash root link": {Name: "node_modules/x", Typeflag: tar.TypeSymlink, Linkname: `\etc`},
+		"drive link":          {Name: "node_modules/x", Typeflag: tar.TypeSymlink, Linkname: `C:\Windows`},
+		"drive relative link": {Name: "node_modules/x", Typeflag: tar.TypeSymlink, Linkname: "C:Windows"},
 	}
 	for name, hdr := range tests {
 		t.Run(name, func(t *testing.T) {

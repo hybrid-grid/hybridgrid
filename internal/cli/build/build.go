@@ -19,6 +19,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
 	"github.com/h3nr1-d14z/hybridgrid/internal/compiler"
 	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/client"
+	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/workerfailure"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/metrics"
 )
 
@@ -48,11 +49,29 @@ type Config struct {
 	RetryDelay      time.Duration // Initial delay between retries
 }
 
+// defaultCacheDir is <home>/.hybridgrid/cache. When the home directory cannot
+// be resolved (on Windows: %USERPROFILE% unset, e.g. a service or a scrubbed
+// environment) the old code joined onto "" and silently used a cache relative
+// to the current directory, which differs per make subdirectory and so never
+// hits. Fall back to an absolute per-user location and say so.
+func defaultCacheDir() string {
+	home, err := os.UserHomeDir()
+	if err == nil && home != "" {
+		return filepath.Join(home, ".hybridgrid", "cache")
+	}
+	base, cacheErr := os.UserCacheDir()
+	if cacheErr != nil || base == "" {
+		base = os.TempDir()
+	}
+	dir := filepath.Join(base, "hybridgrid", "cache")
+	log.Warn().Err(err).Str("cache_dir", dir).Msg("Cannot resolve home directory, using fallback cache directory")
+	return dir
+}
+
 // DefaultConfig returns sensible defaults.
 func DefaultConfig() Config {
-	home, _ := os.UserHomeDir()
 	return Config{
-		CacheDir:        filepath.Join(home, ".hybridgrid", "cache"),
+		CacheDir:        defaultCacheDir(),
 		CacheMaxSize:    10 * 1024, // 10GB, in megabytes — cache.NewStore takes MB
 		CacheTTLHours:   168,       // 1 week
 		CoordinatorAddr: "localhost:9000",
@@ -107,7 +126,11 @@ func (s *Service) Close() error {
 	// Persist hit counters: this process exits right after one compile, so
 	// without a flush the cache stats would never see its hits.
 	if s.cache != nil {
-		_ = s.cache.Close()
+		if err := s.cache.Close(); err != nil {
+			// Not fatal for the compile, but the hit counters and index
+			// entries of this process are lost: say so (shows without -v).
+			log.Warn().Err(err).Msg("Failed to persist cache index")
+		}
 	}
 	if s.client != nil {
 		return s.client.Close()
@@ -272,7 +295,7 @@ func (s *Service) Build(ctx context.Context, req *Request) (*Result, error) {
 		return nil, fmt.Errorf("cross-arch compile failed and local fallback would target the wrong architecture: %s", result.FallbackReason)
 	}
 	if !s.fallback.IsEnabled() {
-		return nil, fmt.Errorf("remote compilation failed and local fallback is disabled")
+		return nil, fmt.Errorf("remote compilation failed and local fallback is disabled: %s", result.FallbackReason)
 	}
 
 	m := metrics.Default()
@@ -477,6 +500,12 @@ func (s *Service) compileRemotePreprocessed(ctx context.Context, req *Request, p
 		resp, err := s.client.Compile(ctx, compileReq)
 		if err != nil {
 			lastErr = err
+			if workerfailure.Is(err) {
+				// The coordinator already failed this compile over to
+				// other workers; asking it again only repeats that.
+				// Return now so Build falls back to local compilation.
+				return nil, err
+			}
 			if isRetryableError(err) {
 				continue
 			}
@@ -548,6 +577,12 @@ func (s *Service) compileRemoteRaw(ctx context.Context, req *Request, rawSource 
 		resp, err := s.client.Compile(ctx, compileReq)
 		if err != nil {
 			lastErr = err
+			if workerfailure.Is(err) {
+				// The coordinator already failed this compile over to
+				// other workers; asking it again only repeats that.
+				// Return now so Build falls back to local compilation.
+				return nil, err
+			}
 			if isRetryableError(err) {
 				continue
 			}

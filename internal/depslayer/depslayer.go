@@ -134,8 +134,17 @@ func Scan(root string) (*Layer, error) {
 	}
 	h := sha256.New()
 	for _, e := range entries {
-		fmt.Fprintf(h, "%s\x00%o\x00%d\x00%d\x00%s\n",
-			e.rel, e.info.Mode(), e.info.Size(), e.info.ModTime().UnixNano(), e.link)
+		// Only files carry size and modification time. A directory's own
+		// size and mtime say nothing the member entries do not (adding or
+		// removing a child already changes the entry list), differ between
+		// filesystems, and on NTFS are served stale from the parent's index
+		// until the directory is opened, so the hash would change between
+		// two scans of an untouched tree.
+		var size, mtime int64
+		if e.info.Mode().IsRegular() {
+			size, mtime = e.info.Size(), e.info.ModTime().UnixNano()
+		}
+		fmt.Fprintf(h, "%s\x00%o\x00%d\x00%d\x00%s\n", e.rel, e.info.Mode(), size, mtime, e.link)
 	}
 	return &Layer{Root: root, Roots: roots, Hash: hex.EncodeToString(h.Sum(nil)), entries: entries}, nil
 }
@@ -234,7 +243,7 @@ func Extract(r io.Reader, dest string) error {
 				return err
 			}
 		case tar.TypeSymlink:
-			if filepath.IsAbs(hdr.Linkname) {
+			if isRooted(hdr.Linkname) || filepath.IsAbs(hdr.Linkname) {
 				return fmt.Errorf("dependency layer: absolute symlink %s -> %s", hdr.Name, hdr.Linkname)
 			}
 			resolved := filepath.Join(filepath.Dir(target), filepath.FromSlash(hdr.Linkname))
@@ -269,7 +278,7 @@ func writeFile(path string, r io.Reader, perm fs.FileMode) error {
 // within resolves an archive entry name under dest, rejecting escapes.
 func within(dest, name string) (string, error) {
 	clean := filepath.Clean(filepath.FromSlash(name))
-	if clean == "." || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
+	if clean == "." || isRooted(name) || filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 		return "", fmt.Errorf("dependency layer: invalid path %q", name)
 	}
 	target := filepath.Join(dest, clean)
@@ -277,6 +286,22 @@ func within(dest, name string) (string, error) {
 		return "", fmt.Errorf("dependency layer: invalid path %q", name)
 	}
 	return target, nil
+}
+
+// isRooted reports whether an archive path names a location outside the
+// layer's root on any OS: it starts with "/" or "\", or carries a drive
+// letter ("C:", "C:x", "C:\x"). path/filepath cannot decide this alone,
+// because on Windows "/etc" has no volume and so is not absolute, while a
+// symlink to it still resolves against the current drive's root.
+func isRooted(name string) bool {
+	if name == "" {
+		return false
+	}
+	if name[0] == '/' || name[0] == '\\' {
+		return true
+	}
+	c := name[0] | 0x20
+	return len(name) >= 2 && name[1] == ':' && c >= 'a' && c <= 'z'
 }
 
 func inside(base, path string) bool {

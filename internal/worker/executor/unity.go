@@ -114,7 +114,7 @@ func (e *UnityExecutor) Execute(ctx context.Context, req *Request) (*Result, err
 				}
 			}
 			if editor == "" {
-				return nil, fmt.Errorf("Unity Editor %q is not installed", version)
+				return nil, fmt.Errorf("unity editor %q is not installed", version)
 			}
 		}
 		cmd = exec.CommandContext(execCtx, launcher, append([]string{editor}, args...)...)
@@ -413,7 +413,11 @@ func unityEditorPathPatterns() []string {
 	}
 }
 
+// readUnityLog reads the editor log. path is always <workDir>/unity-build.log
+// with workDir a fresh MkdirTemp directory (the tar extractor skips
+// symlinks, so the archive cannot redirect it), never request data.
 func readUnityLog(path string) string {
+	// #nosec G703 -- false positive: path is built by this package from a private temp dir and a constant file name; it is not derived from the request.
 	data, err := os.ReadFile(path)
 	if err != nil || len(data) == 0 {
 		return ""
