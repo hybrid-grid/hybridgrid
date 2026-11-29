@@ -796,6 +796,9 @@ func runCustomBuild(builderID string, args []string) error {
 	}
 
 	outDir := "hybridgrid-out"
+	if v := strings.TrimSpace(os.Getenv("HG_OUTPUT_DIR")); v != "" {
+		outDir = v // set by hgbuild run for a target's output
+	}
 	if err := extractArtifactArchive(outDir, resp.Artifacts); err != nil {
 		return fmt.Errorf("failed to unpack artifacts: %w", err)
 	}
