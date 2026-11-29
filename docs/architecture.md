@@ -197,7 +197,7 @@ Cache Key = xxhash64(compiler + args + source_hash)
 ### Cache Flow
 
 ```
-1. CLI computes cache key
+1. CLI preprocesses the source and computes the cache key from the preprocessed text, compiler identity, flags and target arch
 2. Check local cache
 3. If hit → return cached object
 4. If miss → send to coordinator

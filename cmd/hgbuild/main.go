@@ -414,10 +414,6 @@ Examples:
 					return fmt.Errorf("--arch: %w", err)
 				}
 
-				// Cache key covers raw source, compiler, flags and target
-				// arch — the same bytes the Service path would hash.
-				cacheKey := cacheKeyFor(comp, compArgs, arch, source)
-
 				// Cross-arch: local preprocessing would bake this machine's
 				// headers into the .i — silently wrong on the other arch
 				// (jmp_buf/bits macros resolve for the wrong target). Send raw
@@ -425,10 +421,16 @@ Examples:
 				// preprocesses with arch-correct headers.
 				rawCrossArch := arch != pb.Architecture_ARCH_UNSPECIFIED && arch != clientArch()
 
+				// The cache key covers everything the compiler reads (the
+				// same key the Service path computes, see build.CacheKey).
+				// Raw source sent without its headers cannot be keyed
+				// safely and is compiled without the cache.
 				var includeFiles map[string][]byte
 				var identity *pb.CompilerIdentity
+				var cacheKey string
 				if rawCrossArch {
 					includeFiles = collectCrossArchIncludes(compArgs)
+					cacheKey = cacheKeyFor(comp, compArgs, arch, nil, source, includeFiles)
 				} else if prep := preprocessLocal(file, comp, compArgs); prep != nil {
 					// Same-arch: preprocess locally so workers receive a
 					// self-contained translation unit (mirrors the Service
@@ -437,6 +439,7 @@ Examples:
 					// The headers are now baked into the text: tell the
 					// coordinator which compiler produced them.
 					identity = compilerIdentityFor(comp, buildCfg.CacheDir)
+					cacheKey = cacheKeyFor(comp, compArgs, arch, identity, source, nil)
 				}
 
 				// Generate task ID
@@ -1998,12 +2001,16 @@ func compilerIdentityFor(comp, cacheDir string) *pb.CompilerIdentity {
 // cacheKeyFor builds the client-side cache key for one translation unit.
 // Package-level because the compile command shadows the compiler package
 // name with its --compiler flag variable.
-func cacheKeyFor(comp string, compArgs []string, arch pb.Architecture, source []byte) string {
+func cacheKeyFor(comp string, compArgs []string, arch pb.Architecture, identity *pb.CompilerIdentity, unit []byte, includeFiles map[string][]byte) string {
 	parsed := compiler.Parse(append([]string{comp}, compArgs...))
 	if parsed == nil {
 		return ""
 	}
-	return build.CacheKeyRaw(parsed, arch, source)
+	compilerID := ""
+	if identity != nil {
+		compilerID = toolchain.FromProto(identity).String()
+	}
+	return build.CacheKey(parsed, arch, compilerID, unit, includeFiles)
 }
 
 // clientArch returns the machine architecture as the protobuf enum.

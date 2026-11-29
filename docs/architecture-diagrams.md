@@ -63,7 +63,8 @@ sequenceDiagram
     participant RC as Remote Cache
 
     C->>C: 1. Parse compiler args
-    C->>LC: 2. Check cache (source hash)
+    C->>C: Preprocess (gcc -E)
+    C->>LC: 2. Check cache (preprocessed source + compiler + flags)
 
     alt Cache Hit
         LC-->>C: Return cached object

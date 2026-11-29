@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 
@@ -218,11 +220,31 @@ func (s *Service) Build(ctx context.Context, req *Request) (*Result, error) {
 			Msg("Source loaded for cross-compilation")
 	}
 
-	// Step 2: Check cache (using raw source hash)
-	cacheKey := s.generateCacheKeyRaw(req, rawSource)
-	if s.cache != nil {
+	// Step 2: Check the cache, keyed on everything the compiler reads. A
+	// same-arch compile is preprocessed first, so the key covers every
+	// header the source includes (the .i is what a worker compiles
+	// anyway). A raw cross-arch compile sends the raw source plus the
+	// project's include files, so those are keyed instead.
+	var prep *compiler.PreprocessResult
+	var prepErr error
+	cacheKey := ""
+	if req.RawCrossArch {
+		cacheKey = CacheKey(req.Args, req.TargetArch, "", rawSource, includeFiles)
+	} else {
+		prep, prepErr = s.preprocessor.Preprocess(ctx, req.Args, req.SourceFile)
+		if prepErr == nil {
+			cacheKey = CacheKey(req.Args, req.TargetArch, s.compilerID(req.Args.Compiler), prep.PreprocessedSource, nil)
+		} else {
+			// Without the expanded source the inputs cannot be keyed
+			// safely: compile without the cache.
+			log.Warn().Err(prepErr).Str("file", req.SourceFile).Msg("Preprocessing failed; compiling without the cache")
+		}
+	}
+	if s.cache != nil && cacheKey != "" {
 		if cached, ok := s.cache.GetBytes(cacheKey); ok {
-			if req.Args.GeneratesDependencies() {
+			// Preprocessing above already wrote any -MD/-MF dependency
+			// file; a raw cross-arch compile has not preprocessed yet.
+			if req.RawCrossArch && req.Args.GeneratesDependencies() {
 				if _, err := s.preprocessor.Preprocess(ctx, req.Args, req.SourceFile); err != nil {
 					return nil, fmt.Errorf("failed to generate dependencies for cached object: %w", err)
 				}
@@ -264,23 +286,20 @@ func (s *Service) Build(ctx context.Context, req *Request) (*Result, error) {
 		}
 	}
 
-	// Step 3: Try remote compilation
-	// Preprocess locally first to resolve all #include directives.
-	// This produces a self-contained .i file that any worker can compile,
-	// even workers on different OS (via Docker).
+	// Step 3: Try remote compilation of the preprocessed .i from step 2:
+	// a self-contained translation unit any worker can compile, even on a
+	// different OS (via Docker).
 	if s.client != nil {
 		var compileResult *remoteResult
-		if req.RawCrossArch {
+		switch {
+		case req.RawCrossArch:
 			compileResult, err = s.compileRemoteRaw(ctx, req, rawSource, includeFiles)
-		} else {
-			prepResult, prepErr := s.preprocessor.Preprocess(ctx, req.Args, req.SourceFile)
-			if prepErr == nil {
-				compileResult, err = s.compileRemotePreprocessed(ctx, req, prepResult.PreprocessedSource)
-			} else {
-				// Preprocessing failed, try raw source mode as fallback
-				log.Warn().Err(prepErr).Msg("Preprocessing failed, trying raw source mode")
-				compileResult, err = s.compileRemoteRaw(ctx, req, rawSource, includeFiles)
-			}
+		case prepErr == nil:
+			compileResult, err = s.compileRemotePreprocessed(ctx, req, prep.PreprocessedSource)
+		default:
+			// Preprocessing failed, try raw source mode as fallback
+			log.Warn().Err(prepErr).Msg("Preprocessing failed, trying raw source mode")
+			compileResult, err = s.compileRemoteRaw(ctx, req, rawSource, includeFiles)
 		}
 		if err == nil && compileResult.ExitCode == 0 {
 			result.ObjectFile = compileResult.ObjectFile
@@ -292,7 +311,7 @@ func (s *Service) Build(ctx context.Context, req *Request) (*Result, error) {
 			result.Duration = time.Since(startTime)
 
 			// Store in cache on success
-			if s.cache != nil && len(result.ObjectFile) > 0 {
+			if s.cache != nil && cacheKey != "" && len(result.ObjectFile) > 0 {
 				if err := s.cache.PutBytes(cacheKey, result.ObjectFile); err != nil {
 					log.Warn().Err(err).Msg("Failed to store in cache")
 				}
@@ -339,13 +358,12 @@ func (s *Service) Build(ctx context.Context, req *Request) (*Result, error) {
 	m := metrics.Default()
 	m.RecordFallback(result.FallbackReason)
 
-	// For local fallback, we need to preprocess first
-	prepResult, err := s.preprocessor.Preprocess(ctx, req.Args, req.SourceFile)
-	if err != nil {
-		return nil, fmt.Errorf("preprocessing for fallback failed: %w", err)
+	// Local fallback compiles the .i preprocessed in step 2.
+	if prepErr != nil {
+		return nil, fmt.Errorf("preprocessing for fallback failed: %w", prepErr)
 	}
 
-	fallbackResult, err := s.compileLocal(ctx, req, prepResult.PreprocessedSource)
+	fallbackResult, err := s.compileLocal(ctx, req, prep.PreprocessedSource)
 	if err != nil {
 		return nil, fmt.Errorf("local fallback failed: %w", err)
 	}
@@ -359,7 +377,7 @@ func (s *Service) Build(ctx context.Context, req *Request) (*Result, error) {
 	result.Duration = time.Since(startTime)
 
 	// Store in cache on success
-	if s.cache != nil && result.ExitCode == 0 && len(result.ObjectFile) > 0 {
+	if s.cache != nil && cacheKey != "" && result.ExitCode == 0 && len(result.ObjectFile) > 0 {
 		if err := s.cache.PutBytes(cacheKey, result.ObjectFile); err != nil {
 			log.Warn().Err(err).Msg("Failed to store in cache")
 		}
@@ -436,18 +454,6 @@ func (s *Service) compileLocal(ctx context.Context, req *Request, preprocessed [
 	}
 
 	return s.fallback.Execute(ctx, job)
-}
-
-// generateCacheKey creates a cache key for the compilation.
-func (s *Service) generateCacheKey(req *Request, preprocessed []byte) string {
-	key := &cache.CompilationKey{
-		Compiler:   req.Args.Compiler,
-		TargetArch: req.TargetArch.String(),
-		Flags:      req.Args.Flags,
-		Defines:    req.Args.Defines,
-		SourceHash: cache.HashBytes(preprocessed),
-	}
-	return key.Build()
 }
 
 // IsDistributable checks if the compilation can be distributed.
@@ -760,24 +766,47 @@ func CollectIncludeFiles(args *compiler.ParsedArgs) (map[string][]byte, error) {
 	return includeFiles, nil
 }
 
-// CacheKeyRaw builds the client-side cache key for one compilation from
-// its raw source. Exported so the CLI compile loop shares the Service's
-// key space instead of inventing a second hashing convention.
-func CacheKeyRaw(args *compiler.ParsedArgs, arch pb.Architecture, rawSource []byte) string {
+// cacheKeyVersion changes whenever what CacheKey covers changes, so
+// entries stored under an older, weaker key are never served.
+const cacheKeyVersion = "unit-v2"
+
+// CacheKey builds the client-side cache key for one translation unit from
+// everything the compiler reads:
+//
+//   - unit is the preprocessed source (every #include expanded) for a
+//     compile on this machine's architecture, or the raw source for a
+//     raw cross-arch compile, whose project headers are then includeFiles;
+//   - compilerID names the exact compiler that produced unit
+//     (toolchain.Identity.String()), empty when unknown;
+//   - plus the compiler command, target architecture, flags and the
+//     ordered preprocessing flags.
+//
+// It used to hash the raw source file alone, so editing a header the file
+// includes kept the key and served the old object.
+func CacheKey(args *compiler.ParsedArgs, arch pb.Architecture, compilerID string, unit []byte, includeFiles map[string][]byte) string {
 	// CompilationKey sorts Flags and Defines. Hash the ordered preprocessing
 	// stream separately so -D FOO -U FOO cannot reuse -U FOO -D FOO.
-	preprocessHash := cache.HashStrings(args.PreprocessFlags...)
+	parts := []string{cacheKeyVersion, cache.HashBytes(unit), cache.HashStrings(args.PreprocessFlags...)}
+	for _, path := range slices.Sorted(maps.Keys(includeFiles)) {
+		parts = append(parts, path, cache.HashBytes(includeFiles[path]))
+	}
 	key := &cache.CompilationKey{
-		Compiler:   args.Compiler,
-		TargetArch: arch.String(),
-		Flags:      args.Flags,
-		Defines:    args.Defines,
-		SourceHash: cache.HashStrings(cache.HashBytes(rawSource), preprocessHash),
+		Compiler:    args.Compiler,
+		CompilerVer: compilerID,
+		TargetArch:  arch.String(),
+		Flags:       args.Flags,
+		Defines:     args.Defines,
+		SourceHash:  cache.HashStrings(parts...),
 	}
 	return key.Build()
 }
 
-// generateCacheKeyRaw generates a cache key from raw source.
-func (s *Service) generateCacheKeyRaw(req *Request, rawSource []byte) string {
-	return CacheKeyRaw(req.Args, req.TargetArch, rawSource)
+// compilerID is the identity CacheKey records for the compiler that
+// preprocesses locally, or "" when it cannot be probed.
+func (s *Service) compilerID(compilerName string) string {
+	id := s.compilerIdentity(compilerName)
+	if id == nil {
+		return ""
+	}
+	return toolchain.FromProto(id).String()
 }

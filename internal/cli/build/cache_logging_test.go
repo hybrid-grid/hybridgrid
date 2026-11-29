@@ -95,7 +95,11 @@ func TestService_Verbose_LogsCacheDirAndMissKey(t *testing.T) {
 	}
 
 	out := buf.String()
-	wantKey := CacheKeyRaw(parsed, pb.Architecture_ARCH_X86_64, []byte("int a(void) { return 1; }\n"))
+	prep, err := svc.preprocessor.Preprocess(context.Background(), parsed, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantKey := CacheKey(parsed, pb.Architecture_ARCH_X86_64, svc.compilerID(parsed.Compiler), prep.PreprocessedSource, nil)
 	for _, want := range []string{
 		`"message":"[cache] Cache directory"`,
 		`"cache_dir":` + strconv.Quote(cacheDir),

@@ -170,8 +170,8 @@ hgbuild make
     └─► make invokes hgbuild cc/c++ for each file
             │
             ├─► 1. Parse compiler args
-            ├─► 2. Check local cache → hit? return immediately
-            ├─► 3. Preprocess locally (gcc -E)
+            ├─► 2. Preprocess locally (gcc -E)
+            ├─► 3. Check local cache (key = preprocessed source + compiler + flags) → hit? return immediately
             ├─► 4. Send to coordinator → worker compiles
             ├─► 5. If coordinator down → compile locally (fallback)
             └─► 6. Store result in cache
