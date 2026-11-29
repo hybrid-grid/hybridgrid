@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -297,6 +298,34 @@ func TestRunSkipsDependentsOfAFailure(t *testing.T) {
 		if got[k] != v {
 			t.Errorf("%s = %q, want %q", k, got[k], v)
 		}
+	}
+}
+
+func TestExtractLimit(t *testing.T) {
+	archive := outputs(t, map[string]string{"a.js": "12345", "b.js": "12345"})
+	tests := []struct {
+		name    string
+		limit   int64
+		wantN   int
+		wantErr bool
+	}{
+		{"within limit", 10, 2, false},
+		{"over limit", 9, 1, true},
+		{"single file over limit", 4, 0, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			n, err := extractLimit(archive, t.TempDir(), tt.limit)
+			if tt.wantErr && !errors.Is(err, ErrOutputTooLarge) {
+				t.Fatalf("err = %v, want ErrOutputTooLarge", err)
+			}
+			if !tt.wantErr && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if n != tt.wantN {
+				t.Errorf("wrote %d files, want %d", n, tt.wantN)
+			}
+		})
 	}
 }
 

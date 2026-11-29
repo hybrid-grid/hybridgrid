@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -17,6 +18,9 @@ import (
 // like rustc does with absolute paths.
 func fakeRustcCompiler(t *testing.T) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake rustc is a /bin/sh shim and the test uses POSIX client paths")
+	}
 	path := filepath.Join(t.TempDir(), "rustc")
 	script := `#!/bin/sh
 if [ "$1" = "-vV" ]; then echo "rustc 1.99.0 (fake)"; exit 0; fi

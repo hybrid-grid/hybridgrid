@@ -218,14 +218,28 @@ func (g *Graph) excludeFor(p *Project) sourcearchive.ExcludeFunc {
 	}
 }
 
+// maxOutputBytes caps the total size of the files extract writes. It
+// matches the 512 MiB gRPC message limit the archive travelled in; the
+// archive is uncompressed tar, so only sparse entries could expand past
+// it, and those would otherwise fill the disk.
+const maxOutputBytes = 512 * 1024 * 1024
+
+// ErrOutputTooLarge is returned when a task's outputs exceed the limit.
+var ErrOutputTooLarge = errors.New("task outputs exceed the size limit")
+
 // extract writes the regular files of a task's output archive under
 // root, refusing paths that escape it, and returns how many it wrote.
 func extract(archive []byte, root string) (int, error) {
+	return extractLimit(archive, root, maxOutputBytes)
+}
+
+func extractLimit(archive []byte, root string, limit int64) (int, error) {
 	if len(archive) == 0 {
 		return 0, nil
 	}
 	tr := tar.NewReader(bytes.NewReader(archive))
 	n := 0
+	budget := limit
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -241,15 +255,20 @@ func extract(archive []byte, root string) (int, error) {
 		if filepath.IsAbs(clean) || clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 			return n, fmt.Errorf("output %q escapes the project", hdr.Name)
 		}
+		if hdr.Size > budget {
+			return n, fmt.Errorf("output %q: %w", hdr.Name, ErrOutputTooLarge)
+		}
+		budget -= hdr.Size
 		dest := filepath.Join(root, clean)
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return n, err
 		}
+		// #nosec G302 -- these are build outputs (.js/.d.ts/.map) written into the user's own project tree, exactly where tsc would write them with 0644 before umask; editors, bundlers and servers running as other users must be able to read them, so 0600 would be a regression.
 		f, err := os.OpenFile(dest, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
 		if err != nil {
 			return n, err
 		}
-		if _, err := io.Copy(f, tr); err != nil {
+		if _, err := io.CopyN(f, tr, hdr.Size); err != nil {
 			f.Close()
 			return n, err
 		}

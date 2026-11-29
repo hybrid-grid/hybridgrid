@@ -92,19 +92,55 @@ func New(cfg Config) (*Store, error) {
 func (s *Store) Dir() string { return s.cfg.Dir }
 
 // SanitizeName reduces a client-supplied name to one safe path element:
-// the base name, without control characters, never "." or "..".
+// the last segment, without control characters, never "." or "..".
+//
+// Both "/" and "\" separate segments on every OS (it deliberately does not
+// use path/filepath, whose rules depend on the host), so a name sanitizes
+// the same way whichever platform the coordinator runs on: a Windows
+// client's `C:\out\app.exe` becomes "app.exe" on a Linux coordinator, and
+// `a\..\b` is never a traversal on a Windows one. Names a Windows
+// filesystem treats specially are rejected rather than rewritten: anything
+// with ":" (drive letters, NTFS alternate data streams), a trailing "."
+// (Windows drops it, so ".manifest.json." would be the manifest itself),
+// the manifest's name in any letter case, and reserved device names such
+// as "NUL" or "COM1".
 func SanitizeName(name string) (string, error) {
-	name = filepath.Base(strings.ReplaceAll(name, "\\", "/"))
-	name = strings.TrimSpace(name)
-	if name == "" || name == "." || name == ".." || name == "/" || name == manifestName || len(name) > maxNameLen {
+	// The last non-empty segment: "out/app/" is "app", "/" has none.
+	segs := strings.FieldsFunc(name, func(r rune) bool { return r == '/' || r == '\\' })
+	if len(segs) == 0 {
+		return "", ErrInvalidName
+	}
+	name = strings.TrimSpace(segs[len(segs)-1])
+	if name == "" || name == "." || name == ".." || len(name) > maxNameLen {
+		return "", ErrInvalidName
+	}
+	if strings.HasSuffix(name, ".") || strings.HasPrefix(strings.ToLower(name), manifestName) {
 		return "", ErrInvalidName
 	}
 	for _, r := range name {
-		if unicode.IsControl(r) || r == '/' {
+		if unicode.IsControl(r) || r == ':' {
 			return "", ErrInvalidName
 		}
 	}
+	if isReservedDeviceName(name) {
+		return "", ErrInvalidName
+	}
 	return name, nil
+}
+
+// isReservedDeviceName reports whether Windows would resolve name, with or
+// without an extension and in any letter case, to a device, not a file.
+func isReservedDeviceName(name string) bool {
+	stem, _, _ := strings.Cut(name, ".")
+	stem = strings.ToUpper(strings.TrimSpace(stem))
+	switch stem {
+	case "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$":
+		return true
+	}
+	if len(stem) == 4 && (strings.HasPrefix(stem, "COM") || strings.HasPrefix(stem, "LPT")) {
+		return stem[3] >= '1' && stem[3] <= '9'
+	}
+	return false
 }
 
 func (s *Store) buildDir(buildID string) (string, error) {

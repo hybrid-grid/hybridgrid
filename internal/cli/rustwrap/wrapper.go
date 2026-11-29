@@ -85,8 +85,15 @@ func Main(ctx context.Context, deps Deps, args []string, stdin io.Reader, stdout
 				logf("%s %s in %.1fs (dep-info %.1fs, %d inputs %.1f MiB, remote %.1fs)",
 					inv.crateName, where, time.Since(start).Seconds(),
 					st.depInfo.Seconds(), st.inputs, float64(st.bytes)/(1<<20), st.remote.Seconds())
-				io.WriteString(stdout, resp.GetStdout())
-				io.WriteString(stderr, resp.GetStderr())
+				// The artifacts are already extracted, so a failure to relay
+				// rustc's diagnostics (e.g. cargo closed the pipe) must not
+				// fail or rerun the build; record it in verbose output only.
+				if _, err := io.WriteString(stdout, resp.GetStdout()); err != nil {
+					logf("%s: failed to relay rustc stdout: %v", inv.crateName, err)
+				}
+				if _, err := io.WriteString(stderr, resp.GetStderr()); err != nil {
+					logf("%s: failed to relay rustc stderr: %v", inv.crateName, err)
+				}
 				return 0
 			}
 		}
@@ -405,10 +412,24 @@ func archiveInputs(files []string) ([]byte, error) {
 // out dir) into outDir. Files are written to a temp name and renamed, so
 // cargo never sees a partial rlib.
 func extractOutputs(archive []byte, outDir string) error {
+	return extractOutputsLimit(archive, outDir, maxOutputBytes)
+}
+
+// maxOutputBytes caps the total size of the outputs extractOutputs
+// writes. It matches the 512 MiB gRPC message limit the archive travelled
+// in; the archive is uncompressed tar, so only sparse entries could
+// expand past it, and those would otherwise fill the disk.
+const maxOutputBytes = 512 << 20
+
+// ErrOutputTooLarge is returned when the worker's outputs exceed the limit.
+var ErrOutputTooLarge = errors.New("worker outputs exceed the size limit")
+
+func extractOutputsLimit(archive []byte, outDir string, limit int64) error {
 	if len(archive) == 0 {
 		return errors.New("worker returned no outputs")
 	}
 	tr := tar.NewReader(bytes.NewReader(archive))
+	budget := limit
 	for {
 		hdr, err := tr.Next()
 		if errors.Is(err, io.EOF) {
@@ -424,6 +445,10 @@ func extractOutputs(archive []byte, outDir string) error {
 		if !within(outDir, dest) || filepath.IsAbs(hdr.Name) {
 			return fmt.Errorf("output %q escapes the out dir", hdr.Name)
 		}
+		if hdr.Size > budget {
+			return fmt.Errorf("output %q: %w", hdr.Name, ErrOutputTooLarge)
+		}
+		budget -= hdr.Size
 		if err := os.MkdirAll(filepath.Dir(dest), 0o755); err != nil {
 			return err
 		}
@@ -431,7 +456,7 @@ func extractOutputs(archive []byte, outDir string) error {
 		if err != nil {
 			return err
 		}
-		_, err = io.Copy(tmp, tr)
+		_, err = io.CopyN(tmp, tr, hdr.Size)
 		if cerr := tmp.Close(); err == nil {
 			err = cerr
 		}

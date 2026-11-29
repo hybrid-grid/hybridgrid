@@ -5,6 +5,8 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"errors"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -59,6 +61,39 @@ func TestArchiveDigestIsByContent(t *testing.T) {
 		if d, _ := archiveDigest(a); d == base {
 			t.Errorf("change %d not reflected in the digest", i)
 		}
+	}
+}
+
+func TestArchiveDigestLimit(t *testing.T) {
+	plain := tarOfFiles(t, time.Unix(1, 0), 0o644, map[string]string{"a.rs": strings.Repeat("x", 4096)})
+	small := gzipped(tarOfFiles(t, time.Unix(1, 0), 0o644, map[string]string{"a": "1", "b": "2", "c": "3", "d": "4"}))
+	tests := []struct {
+		name    string
+		archive []byte
+		limit   int64
+		wantErr bool
+	}{
+		{"plain within limit", plain, 1 << 20, false},
+		{"gzip within limit", gzipped(plain), 1 << 20, false},
+		{"plain over declared-size budget", plain, 1024, true},
+		{"gzip over declared-size budget", gzipped(plain), 1024, true},
+		// Entry sizes sum to 4 bytes, so only the decompressed-stream cap
+		// (tar headers and padding) can trip here.
+		{"gzip stream over limit with tiny entries", small, 1024, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			_, err := archiveDigestLimit(tt.archive, tt.limit)
+			if tt.wantErr {
+				if !errors.Is(err, ErrArchiveTooLarge) {
+					t.Fatalf("err = %v, want ErrArchiveTooLarge", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
 	}
 }
 

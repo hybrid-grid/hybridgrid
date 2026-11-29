@@ -4,8 +4,10 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -26,7 +28,18 @@ func cargoLib(outDir string) []string {
 	}
 }
 
+// skipOnWindows skips tests of the remote path: Main only distributes
+// rustc on POSIX hosts (these tests use "/proj"-style client paths, which
+// are not absolute on Windows) and fake compilers are /bin/sh scripts.
+func skipOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("remote rustc is POSIX-only; uses POSIX paths and /bin/sh shims")
+	}
+}
+
 func TestParseDistributesOnlyLibraryCrates(t *testing.T) {
+	skipOnWindows(t)
 	inv, ok := parse(cargoLib("/proj/target/release/deps"), "/proj")
 	if !ok {
 		t.Fatal("library crate not distributable")
@@ -57,6 +70,7 @@ func TestParseDistributesOnlyLibraryCrates(t *testing.T) {
 }
 
 func TestRemoteArgsPlaceholdersPathsAndDropsIncremental(t *testing.T) {
+	skipOnWindows(t)
 	inv, _ := parse(cargoLib("target/release/deps"), "/proj")
 	got := strings.Join(inv.remoteArgs("/proj", "{R}"), " ")
 	for _, want := range []string{
@@ -110,6 +124,7 @@ src/my\ file.rs:
 		t.Fatalf("env deps %v", got.envDeps)
 	}
 
+	skipOnWindows(t) // inputs() resolves the POSIX client paths above
 	inv, _ := parse(cargoLib("/proj/target/release/deps"), "/proj")
 	inputs := inv.inputs(got.files, "/proj", "/sysroot")
 	want := "/proj/src/lib.rs|/proj/src/my file.rs|/proj/target/release/deps/liballoc-2.rlib|/proj/target/release/deps/libserde-1.rmeta"
@@ -148,6 +163,31 @@ func TestExtractOutputs(t *testing.T) {
 	}
 }
 
+func TestExtractOutputsLimit(t *testing.T) {
+	archive := outputsOf(t, map[string]string{"liba.rlib": "12345", "libb.rlib": "12345"})
+	tests := []struct {
+		name    string
+		limit   int64
+		wantErr bool
+	}{
+		{"within limit", 10, false},
+		{"total over limit", 9, true},
+		{"single file over limit", 4, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			err := extractOutputsLimit(archive, dir, tt.limit)
+			if tt.wantErr && !errors.Is(err, ErrOutputTooLarge) {
+				t.Fatalf("err = %v, want ErrOutputTooLarge", err)
+			}
+			if !tt.wantErr && err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+		})
+	}
+}
+
 // fakeRustc writes a script that records its arguments and succeeds,
 // or fails when FAKE_RUSTC_FAIL is set.
 func fakeRustc(t *testing.T) (path, record string) {
@@ -163,6 +203,7 @@ func fakeRustc(t *testing.T) (path, record string) {
 }
 
 func TestMainRunsLocallyWhenNotDistributable(t *testing.T) {
+	skipOnWindows(t)
 	rustc, record := fakeRustc(t)
 	var out, errOut bytes.Buffer
 	code := Main(context.Background(), Deps{}, []string{rustc, "-vV"}, nil, &out, &errOut)

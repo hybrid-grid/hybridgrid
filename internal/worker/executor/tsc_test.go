@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -36,6 +37,9 @@ func tarFiles(t *testing.T, files map[string]string) []byte {
 // contains "ERROR".
 func fakeTsc(t *testing.T) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("fake tsc is a /bin/sh shim")
+	}
 	path := filepath.Join(t.TempDir(), "tsc")
 	script := `#!/bin/sh
 project="$2"
