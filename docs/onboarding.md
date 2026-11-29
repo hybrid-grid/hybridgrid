@@ -111,7 +111,7 @@ Hệ thống gồm **3 thành phần** (3 chương trình riêng biệt):
 - Khi khởi động:
   1. Tự động tìm coordinator qua mDNS (zero-config) hoặc chỉ định thủ công
   2. Đăng ký bản thân: "tôi có 8 cores, 16GB RAM, hỗ trợ gcc/clang, kiến trúc x86_64"
-  3. Gửi heartbeat định kỳ (mỗi 30s) để coordinator biết mình còn sống
+  3. Gửi heartbeat gọn nhẹ định kỳ (mỗi 1/3 `--heartbeat-ttl`, mặc định khoảng 6s) để coordinator biết mình còn sống; dò lại toolchain mỗi `--capability-refresh` (mặc định 2 phút) và đăng ký lại khi có thay đổi
 - Khi nhận task:
   1. Compile source code bằng compiler trên máy mình
   2. Trả kết quả (.o file) về coordinator

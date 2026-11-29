@@ -10,6 +10,7 @@ import (
 	"github.com/rs/zerolog/log"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
@@ -49,6 +50,13 @@ func (s *Server) Handshake(ctx context.Context, req *pb.HandshakeRequest) (*pb.H
 		maxParallel = 4
 	}
 
+	// Workers that predate the Heartbeat RPC re-send this handshake as their
+	// heartbeat. Only a new worker, or one whose capabilities or address
+	// changed, counts as a (re-)registration.
+	existing, known := s.registry.Get(workerID)
+	changed := !known || existing.Address != workerAddr || existing.MaxParallel != maxParallel ||
+		!proto.Equal(existing.Capabilities, req.Capabilities)
+
 	// Register worker
 	worker := &registry.WorkerInfo{
 		ID:           workerID,
@@ -67,10 +75,23 @@ func (s *Server) Handshake(ctx context.Context, req *pb.HandshakeRequest) (*pb.H
 		s.signalDispatchCapacity()
 	}
 
-	// A worker that re-registers may have been fixed or upgraded: lift any
-	// compile quarantine and judge it afresh.
-	if s.quarantine != nil {
-		s.quarantine.release(workerID, "worker re-registered")
+	response := &pb.HandshakeResponse{
+		Accepted:                 true,
+		Message:                  "worker registered successfully",
+		AssignedWorkerId:         workerID,
+		HeartbeatIntervalSeconds: s.heartbeatIntervalSeconds(),
+	}
+	if !changed {
+		log.Debug().Str("worker_id", workerID).Msg("Worker heartbeat (handshake)")
+		return response, nil
+	}
+
+	// A worker that re-registers with different capabilities may have been
+	// fixed or upgraded: lift any compile quarantine and judge it afresh.
+	// A heartbeat must not: it would cut every quarantine short to one
+	// heartbeat interval.
+	if s.quarantine != nil && known {
+		s.quarantine.release(workerID, "worker re-registered with changed capabilities")
 	}
 	warnIfNoCompilerVersions(workerID, req.Capabilities)
 
@@ -92,14 +113,43 @@ func (s *Server) Handshake(ctx context.Context, req *pb.HandshakeRequest) (*pb.H
 		Strs("cpp_compilers", compilers).
 		Strs("compiler_versions", toolchains).
 		Bool("docker", req.Capabilities.DockerAvailable).
+		Bool("updated", known).
 		Msg("Worker registered")
 
-	return &pb.HandshakeResponse{
-		Accepted:                 true,
-		Message:                  "worker registered successfully",
-		AssignedWorkerId:         workerID,
-		HeartbeatIntervalSeconds: int32(s.config.HeartbeatTTL.Seconds() / 2),
-	}, nil
+	return response, nil
+}
+
+// Heartbeat records that a registered worker is alive. An unknown worker
+// (the coordinator restarted since it registered) is told to register again.
+func (s *Server) Heartbeat(ctx context.Context, req *pb.HeartbeatRequest) (*pb.HeartbeatResponse, error) {
+	if s.config.AuthToken != "" && req.GetAuthToken() != s.config.AuthToken {
+		return nil, status.Error(codes.Unauthenticated, "invalid auth token")
+	}
+	if req.GetWorkerId() == "" {
+		return nil, status.Error(codes.InvalidArgument, "worker_id required")
+	}
+	resp := &pb.HeartbeatResponse{HeartbeatIntervalSeconds: s.heartbeatIntervalSeconds()}
+	w, known := s.registry.Get(req.GetWorkerId())
+	if !known {
+		resp.Reregister = true
+		return resp, nil
+	}
+	wasUnhealthy := w.State == registry.WorkerStateUnhealthy
+	if err := s.registry.UpdateHeartbeat(req.GetWorkerId()); err != nil {
+		resp.Reregister = true
+		return resp, nil
+	}
+	if wasUnhealthy {
+		// A worker marked unreachable is back: its slots are usable again.
+		s.signalDispatchCapacity()
+	}
+	return resp, nil
+}
+
+// heartbeatIntervalSeconds is how often workers should report: a third of
+// the TTL, so two lost heartbeats in a row do not expire a live worker.
+func (s *Server) heartbeatIntervalSeconds() int32 {
+	return int32(max(1, s.config.HeartbeatTTL/3/time.Second))
 }
 
 // HealthCheck returns coordinator health status.

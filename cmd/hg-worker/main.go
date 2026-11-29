@@ -28,6 +28,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/tracing"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/builders"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/executor"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/heartbeat"
 	workerserver "github.com/h3nr1-d14z/hybridgrid/internal/worker/server"
 )
 
@@ -80,6 +81,7 @@ It executes build tasks received from the coordinator.`,
 			maxParallel, _ := cmd.Flags().GetInt("max-parallel")
 			workerID, _ := cmd.Flags().GetString("worker-id")
 			usageInterval, _ := cmd.Flags().GetDuration("usage-interval")
+			capabilityRefresh, _ := cmd.Flags().GetDuration("capability-refresh")
 			discoveryTimeout, _ := cmd.Flags().GetDuration("discovery-timeout")
 			advertiseAddr, _ := cmd.Flags().GetString("advertise-address")
 			tlsCert, _ := cmd.Flags().GetString("tls-cert")
@@ -364,27 +366,24 @@ It executes build tasks received from the coordinator.`,
 				}
 			}()
 
-			// Start heartbeat loop using Handshake to update registry
-			heartbeatInterval := time.Duration(resp.HeartbeatIntervalSeconds) * time.Second
+			// Keep the registration alive: small heartbeats, a fresh
+			// handshake when the coordinator lost the worker or its
+			// toolchains changed.
+			hbCtx, cancelHeartbeat := context.WithCancel(context.Background())
+			defer cancelHeartbeat()
 			go func() {
-				ticker := time.NewTicker(heartbeatInterval)
-				defer ticker.Stop()
-
-				for {
-					select {
-					case <-ticker.C:
-						// Re-send handshake to update heartbeat in coordinator registry
-						hResp, err := cli.Handshake(context.Background(), regReq)
-						if err != nil {
-							log.Warn().Err(err).Msg("Heartbeat failed")
-						} else {
-							log.Debug().Bool("accepted", hResp.Accepted).Msg("Heartbeat sent")
-						}
-					case <-stopHeartbeatCh:
-						return
-					}
-				}
+				<-stopHeartbeatCh
+				cancelHeartbeat()
 			}()
+			go heartbeat.Run(hbCtx, heartbeat.Config{
+				Coordinator:  cli,
+				Worker:       srv,
+				WorkerID:     resp.AssignedWorkerId,
+				AuthToken:    token,
+				Address:      workerAddr,
+				Interval:     time.Duration(resp.HeartbeatIntervalSeconds) * time.Second,
+				RefreshEvery: capabilityRefresh,
+			})
 
 			// Live CPU/memory for the dashboard's per-worker charts.
 			go runUsageReporter(cli, workerID, token, usageInterval, stopHeartbeatCh)
@@ -408,6 +407,7 @@ It executes build tasks received from the coordinator.`,
 	serveCmd.Flags().Int("port", 50052, "Worker gRPC port")
 	serveCmd.Flags().Int("http-port", 9090, "Worker HTTP/metrics port")
 	serveCmd.Flags().String("coordinator", "", "Coordinator address (empty for mDNS auto-discovery)")
+	serveCmd.Flags().Duration("capability-refresh", heartbeat.DefaultRefresh, "How often to re-detect installed toolchains (compilers, Rust, Node, Flutter, Unity) and re-register when they change (0 disables)")
 	serveCmd.Flags().Duration("usage-interval", defaultUsageInterval, "How often to report CPU/memory use to the coordinator (0 disables)")
 	serveCmd.Flags().String("worker-id", "", "Unique worker identity (default: worker-<hostname>; REQUIRED when several workers share a hostname)")
 	serveCmd.Flags().String("advertise-address", "", "Address to advertise to coordinator (default: hostname:port)")

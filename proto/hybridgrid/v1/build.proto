@@ -251,6 +251,21 @@ message HandshakeResponse {
   int32 heartbeat_interval_seconds = 4;
 }
 
+// A liveness ping from a registered worker. It carries no capabilities, so it
+// stays small however much the worker advertises; capability changes go
+// through a fresh Handshake.
+message HeartbeatRequest {
+  string worker_id = 1;
+  string auth_token = 2;
+}
+
+message HeartbeatResponse {
+  // The coordinator does not know the worker (it restarted and lost its
+  // registry): the worker must Handshake again.
+  bool reregister = 1;
+  int32 heartbeat_interval_seconds = 2;
+}
+
 // ============================================================
 // Build Request/Response (Generic Multi-Platform)
 // ============================================================
@@ -461,6 +476,9 @@ message WorkersForBuildResponse {
 service BuildService {
   // Worker registration (Worker → Coordinator)
   rpc Handshake(HandshakeRequest) returns (HandshakeResponse);
+
+  // Worker liveness ping between handshakes.
+  rpc Heartbeat(HeartbeatRequest) returns (HeartbeatResponse);
 
   // Generic build (Multi-Platform)
   rpc Build(BuildRequest) returns (BuildResponse);

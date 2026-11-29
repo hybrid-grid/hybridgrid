@@ -21,6 +21,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/client"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/heartbeat"
 	workerserver "github.com/h3nr1-d14z/hybridgrid/internal/worker/server"
 )
 
@@ -145,26 +146,22 @@ func (s *workerService) Execute(args []string, r <-chan svc.ChangeRequest, chang
 		}
 	}()
 
-	// Start heartbeat loop
-	heartbeatInterval := time.Duration(resp.HeartbeatIntervalSeconds) * time.Second
+	// Keep the registration alive (see heartbeat.Run).
+	hbCtx, cancelHeartbeat := context.WithCancel(context.Background())
+	defer cancelHeartbeat()
 	go func() {
-		ticker := time.NewTicker(heartbeatInterval)
-		defer ticker.Stop()
-
-		for {
-			select {
-			case <-ticker.C:
-				hResp, err := cli.Handshake(context.Background(), regReq)
-				if err != nil {
-					log.Warn().Err(err).Msg("Heartbeat failed")
-				} else {
-					log.Debug().Bool("accepted", hResp.Accepted).Msg("Heartbeat sent")
-				}
-			case <-stopHeartbeat:
-				return
-			}
-		}
+		<-stopHeartbeat
+		cancelHeartbeat()
 	}()
+	go heartbeat.Run(hbCtx, heartbeat.Config{
+		Coordinator:  cli,
+		Worker:       srv,
+		WorkerID:     resp.AssignedWorkerId,
+		AuthToken:    s.token,
+		Address:      workerAddr,
+		Interval:     time.Duration(resp.HeartbeatIntervalSeconds) * time.Second,
+		RefreshEvery: heartbeat.DefaultRefresh,
+	})
 
 	// Live CPU/memory for the dashboard's per-worker charts.
 	go runUsageReporter(cli, regReq.GetCapabilities().GetWorkerId(), s.token, defaultUsageInterval, stopHeartbeat)

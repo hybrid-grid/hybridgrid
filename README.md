@@ -406,7 +406,7 @@ See [Configuration Reference](docs/configuration.md) for all options.
 
 Workers may not be matching for C++ builds if:
 1. Worker hasn't registered C++ capabilities (check gcc/g++/clang in PATH on worker)
-2. Worker's heartbeat expired (coordinator TTL is 60s by default)
+2. Worker's heartbeat expired (coordinator `--heartbeat-ttl` is 20s by default)
 3. Architecture mismatch and Docker not available
 
 Check coordinator logs:

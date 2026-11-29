@@ -101,6 +101,13 @@ func (c *Client) Handshake(ctx context.Context, req *pb.HandshakeRequest) (*pb.H
 	return c.client.Handshake(ctx, req)
 }
 
+// Heartbeat tells the coordinator that workerID is alive.
+func (c *Client) Heartbeat(ctx context.Context, workerID string) (*pb.HeartbeatResponse, error) {
+	ctx, cancel := context.WithTimeout(ctx, c.config.Timeout)
+	defer cancel()
+	return c.client.Heartbeat(ctx, &pb.HeartbeatRequest{WorkerId: workerID, AuthToken: c.config.AuthToken})
+}
+
 // HandshakeWithCaps is a convenience method for simple handshakes.
 func (c *Client) HandshakeWithCaps(ctx context.Context, caps *pb.WorkerCapabilities) (*pb.HandshakeResponse, error) {
 	return c.Handshake(ctx, &pb.HandshakeRequest{
