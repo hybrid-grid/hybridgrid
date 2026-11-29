@@ -528,6 +528,21 @@ message UploadArtifactResponse {
 // Request to report client-side cache hit
 message ReportCacheHitRequest {
   int32 hits = 1;  // Number of cache hits to report
+
+  // Per-hit detail so the coordinator can record each hit as a
+  // from_cache task of the build. Optional: a client that predates these
+  // fields sends only `hits`, and a coordinator that predates them
+  // ignores them and still counts `hits`.
+  string build_id = 2;                    // build session the hits belong to (HG_BUILD_ID); empty = not part of a build
+  repeated CacheHitEntry entries = 3;     // at most one per hit; the coordinator bounds and validates them
+}
+
+// One local-cache hit served on the client.
+message CacheHitEntry {
+  string task_id = 1;          // client-generated task id (same charset as CompileRequest.task_id)
+  string source_filename = 2;  // base name of the translation unit
+  string command = 3;          // compiler invocation summary, as the compile path records it
+  int64 saved_ms = 4;          // original compile time of the cached object, 0 if unknown
 }
 
 // Response for cache hit report
