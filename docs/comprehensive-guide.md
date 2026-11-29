@@ -442,7 +442,7 @@ type WorkerInfo struct {
 }
 ```
 
-**TTL Cleanup:** Background goroutine removes workers without heartbeat after 60s.
+**Liveness:** Workers send a small `Heartbeat` every third of `--heartbeat-ttl` (default 20s, so about every 6s). A worker silent for the whole TTL is taken out of scheduling; one that drops a connection mid-task is taken out at once and returns with its next heartbeat. Workers re-detect their toolchains every `--capability-refresh` (default 2m) and re-register when they change.
 
 #### Scheduler
 
@@ -1100,7 +1100,7 @@ tls:
 
 **Causes:**
 1. Worker hasn't registered C++ capabilities
-2. Worker's heartbeat expired (default 60s)
+2. Worker's heartbeat expired (default `--heartbeat-ttl` 20s)
 3. Architecture mismatch
 
 **Solutions:**

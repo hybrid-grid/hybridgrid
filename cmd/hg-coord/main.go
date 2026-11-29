@@ -92,6 +92,10 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			resultCacheDir, _ := cmd.Flags().GetString("result-cache-dir")
 			resultCacheMaxMB, _ := cmd.Flags().GetInt64("result-cache-max-mb")
 			dispatchQueueTimeout, _ := cmd.Flags().GetDuration("dispatch-queue-timeout")
+			heartbeatTTL, _ := cmd.Flags().GetDuration("heartbeat-ttl")
+			if heartbeatTTL < 3*time.Second {
+				return fmt.Errorf("--heartbeat-ttl must be at least 3s, got %v", heartbeatTTL)
+			}
 			epsilonValue, _ := cmd.Flags().GetFloat64("epsilon")
 			alphaValue, _ := cmd.Flags().GetFloat64("alpha")
 			warmStart, _ := cmd.Flags().GetInt("warm-start")
@@ -220,7 +224,7 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			cfg := coordserver.DefaultConfig()
 			cfg.Port = grpcPort
 			cfg.AuthToken = token
-			cfg.HeartbeatTTL = 60 * time.Second
+			cfg.HeartbeatTTL = heartbeatTTL
 			cfg.RequestTimeout = requestTimeout
 			cfg.EnableRequestID = true
 			cfg.SchedulerType = schedulerType
@@ -494,6 +498,7 @@ func registerServeFlags(cmd *cobra.Command) {
 	cmd.Flags().String("features", "full", "LinUCB feature set: full or compact")
 	cmd.Flags().Float64("ewma-alpha", 0.2, "EWMA smoothing factor in (0, 1]; used only by --scheduler=ewma")
 	cmd.Flags().Bool("diag-candidates", false, "Record per-candidate score decomposition for LinUCB schedulers")
+	cmd.Flags().Duration("heartbeat-ttl", 20*time.Second, "A worker silent for this long is taken out of scheduling; workers report every third of it")
 	cmd.Flags().Duration("dispatch-queue-timeout", 30*time.Second, "How long an over-capacity compile waits in the dispatch queue before failing (0 disables queueing)")
 	cmd.Flags().String("tls-cert", "", "Path to TLS certificate file (PEM format)")
 	cmd.Flags().String("tls-key", "", "Path to TLS private key file (PEM format)")
