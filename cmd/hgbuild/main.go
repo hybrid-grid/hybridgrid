@@ -23,8 +23,10 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/build"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/flutter"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/output"
+	"github.com/h3nr1-d14z/hybridgrid/internal/cli/rustwrap"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/sourcearchive"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
+	"github.com/h3nr1-d14z/hybridgrid/internal/cli/tscbuild"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/unity"
 	"github.com/h3nr1-d14z/hybridgrid/internal/compiler"
 	"github.com/h3nr1-d14z/hybridgrid/internal/config"
@@ -58,12 +60,19 @@ const (
 	wrapperCCEnv  = "HG_WRAP_CC_MODE"
 	wrapperCXXEnv = "HG_WRAP_CXX_MODE"
 	noFallbackEnv = "HG_NO_FALLBACK"
+	// rustVerboseEnv makes the rustc wrapper print where each crate compiled.
+	rustVerboseEnv = "HG_RUST_VERBOSE"
 	// timeoutEnv sets the per-compile RPC deadline for compiler wrappers that
 	// a build system invokes without flags (hgcc/hgcxx under Ninja or Make).
 	timeoutEnv = "HG_TIMEOUT"
 )
 
 func main() {
+	// cargo runs RUSTC_WRAPPER as `hgbuild <rustc> <args>`.
+	if len(os.Args) > 1 && rustwrap.IsRustc(os.Args[1]) {
+		os.Exit(runRustcWrapper(os.Args[1:]))
+	}
+
 	injectWrappedCompilerMode()
 
 	cfg := config.DefaultConfig()
@@ -208,6 +217,8 @@ Environment:
 		newBuildCmd(),
 		newFlutterCmd(),
 		newUnityCmd(),
+		newTscCmd(),
+		newCargoCmd(),
 		newConfigCmd(),
 		newCacheCmd(),
 		newGraphCmd(),
@@ -302,6 +313,7 @@ func newWorkersCmd() *cobra.Command {
 					MemoryGB:     float64(w.MemoryBytes) / (1024 * 1024 * 1024),
 					ActiveTasks:  int(w.ActiveTasks),
 					CircuitState: w.CircuitState,
+					Unhealthy:    w.Healthy != nil && !*w.Healthy,
 				}
 			}
 
@@ -556,6 +568,100 @@ func newFlutterCmd() *cobra.Command {
 	}
 
 	return flutter.NewCommand(deps)
+}
+
+func newTscCmd() *cobra.Command {
+	return tscbuild.NewCommand(tscbuild.Dependencies{
+		CoordinatorAddr: getCoordinatorAddress,
+		NewClient: func(address string, requestTimeout time.Duration) (tscbuild.Client, error) {
+			return client.New(newClientConfig(address, requestTimeout))
+		},
+		RequestTimeout: 30 * time.Minute,
+		NoFallback:     func() bool { return !fallbackEnabled() },
+	})
+}
+
+// runRustcWrapper is hgbuild as cargo's RUSTC_WRAPPER: one rustc
+// invocation, compiled on a worker when it is a library crate and a
+// worker has the same rustc, locally otherwise.
+func runRustcWrapper(args []string) int {
+	// cargo starts the wrapper without hgbuild's flags; use their defaults.
+	insecure = true
+	deps := rustwrap.Deps{
+		CoordinatorAddr: getCoordinatorAddress,
+		NewClient: func(address string) (rustwrap.Client, error) {
+			return client.New(newClientConfig(address, 15*time.Minute))
+		},
+	}
+	if os.Getenv(rustVerboseEnv) != "" {
+		deps.Verbose = os.Stderr
+	}
+	return rustwrap.Main(context.Background(), deps, args, os.Stdin, os.Stdout, os.Stderr)
+}
+
+func newCargoCmd() *cobra.Command {
+	return &cobra.Command{
+		Use:   "cargo [cargo-args...]",
+		Short: "Run cargo with library crates compiled on the cluster",
+		Long: `Run cargo with hgbuild as RUSTC_WRAPPER: every library crate (including
+dependencies from crates.io) compiles on a worker whose rustc is exactly the
+local one (same rustc -vV); binaries, tests, proc-macros and build scripts
+compile locally, and so does any crate the cluster cannot take. A crate that
+fails remotely is compiled again locally, whose result is the one reported.
+
+cargo's -j limits how many crates are in flight; unless -j or
+CARGO_BUILD_JOBS is given it is raised to twice the local core count so the
+cluster can work on more crates than this machine has cores.
+
+Examples:
+  hgbuild cargo build --release
+  hgbuild cargo build -j 64
+  HG_RUST_VERBOSE=1 hgbuild cargo build   # print where each crate compiled`,
+		DisableFlagParsing: true,
+		SilenceUsage:       true,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return runCargo(filterHgbuildWrapperFlags(args))
+		},
+	}
+}
+
+func runCargo(args []string) error {
+	self, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("failed to find hgbuild executable: %w", err)
+	}
+	env := ensureBuildSession(os.Environ())
+	if prev := os.Getenv("RUSTC_WRAPPER"); prev != "" {
+		fmt.Fprintf(os.Stderr, "hgbuild: replacing RUSTC_WRAPPER=%s for this build\n", prev)
+	}
+	env = setEnv(env, "RUSTC_WRAPPER", self)
+	// Resolve the coordinator once instead of once per crate.
+	if addr := getCoordinatorAddress(); addr != "" {
+		env = setEnv(env, "HG_COORDINATOR", addr)
+	}
+	if verbose {
+		env = setEnv(env, rustVerboseEnv, "1")
+	}
+	if os.Getenv("CARGO_BUILD_JOBS") == "" && !hasJobsFlag(args) {
+		env = setEnv(env, "CARGO_BUILD_JOBS", strconv.Itoa(2*runtime.NumCPU()))
+	}
+	cmd := exec.Command("cargo", args...)
+	cmd.Env = env
+	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
+	return cmd.Run()
+}
+
+// hasJobsFlag reports whether cargo args set the job count.
+func hasJobsFlag(args []string) bool {
+	for _, a := range args {
+		if a == "--" {
+			return false
+		}
+		if a == "-j" || a == "--jobs" || strings.HasPrefix(a, "-j") || strings.HasPrefix(a, "--jobs=") {
+			return true
+		}
+	}
+	return false
 }
 
 func newUnityCmd() *cobra.Command {

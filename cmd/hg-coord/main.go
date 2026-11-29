@@ -14,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/h3nr1-d14z/hybridgrid/internal/artifacts"
+	"github.com/h3nr1-d14z/hybridgrid/internal/blobcache"
 	"github.com/h3nr1-d14z/hybridgrid/internal/config"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/opshttp"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/scheduler"
@@ -83,6 +84,13 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			artifactDir, _ := cmd.Flags().GetString("artifact-dir")
 			artifactMaxFileMB, _ := cmd.Flags().GetInt64("artifact-max-file-mb")
 			artifactMaxTotalMB, _ := cmd.Flags().GetInt64("artifact-max-total-mb")
+			gradleCacheDir, _ := cmd.Flags().GetString("gradle-cache-dir")
+			gradleCacheMaxEntryMB, _ := cmd.Flags().GetInt64("gradle-cache-max-entry-mb")
+			gradleCacheMaxTotalMB, _ := cmd.Flags().GetInt64("gradle-cache-max-total-mb")
+			depsCacheDir, _ := cmd.Flags().GetString("deps-cache-dir")
+			depsCacheMaxMB, _ := cmd.Flags().GetInt64("deps-cache-max-mb")
+			resultCacheDir, _ := cmd.Flags().GetString("result-cache-dir")
+			resultCacheMaxMB, _ := cmd.Flags().GetInt64("result-cache-max-mb")
 			dispatchQueueTimeout, _ := cmd.Flags().GetDuration("dispatch-queue-timeout")
 			epsilonValue, _ := cmd.Flags().GetFloat64("epsilon")
 			alphaValue, _ := cmd.Flags().GetFloat64("alpha")
@@ -310,6 +318,23 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 						Int64("max_total_mb", artifactMaxTotalMB).Msg("Artifact store enabled")
 				}
 			}
+			if depsCacheDir != "" {
+				store, err := blobcache.New(blobcache.Config{Dir: depsCacheDir, MaxTotalBytes: depsCacheMaxMB << 20})
+				if err != nil {
+					log.Warn().Err(err).Str("dir", depsCacheDir).Msg("Dependency layer store disabled; clients resend node_modules with every task")
+				} else {
+					srv.SetDepsStore(store)
+				}
+			}
+			if resultCacheDir != "" {
+				store, err := blobcache.New(blobcache.Config{Dir: resultCacheDir, MaxTotalBytes: resultCacheMaxMB << 20})
+				if err != nil {
+					log.Warn().Err(err).Str("dir", resultCacheDir).Msg("Result cache disabled")
+				} else {
+					srv.SetResultCache(store)
+					log.Info().Str("dir", resultCacheDir).Int64("max_mb", resultCacheMaxMB).Msg("Result cache enabled for rustc and tsc tasks")
+				}
+			}
 			if buildHistoryPath != "" {
 				if err := teleStore.EnablePersistence(statsCtx, buildHistoryPath); err != nil {
 					log.Warn().Err(err).Str("path", buildHistoryPath).
@@ -359,6 +384,22 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 
 			// Start ops HTTP server (health, metrics, log-level).
 			opsSrv := &opshttp.Server{Port: httpPort, AuthToken: token, EventSink: srv, DispatchCounter: srv}
+			if gradleCacheDir != "" {
+				gc, err := blobcache.New(blobcache.Config{
+					Dir:           gradleCacheDir,
+					MaxEntryBytes: gradleCacheMaxEntryMB << 20,
+					MaxTotalBytes: gradleCacheMaxTotalMB << 20,
+					Token:         token,
+				})
+				if err != nil {
+					log.Warn().Err(err).Str("dir", gradleCacheDir).Msg("Gradle build cache disabled")
+				} else {
+					opsSrv.GradleCache = gc
+					log.Info().Str("dir", gradleCacheDir).Int("http_port", httpPort).
+						Str("path", blobcache.GradlePrefix).Int64("max_total_mb", gradleCacheMaxTotalMB).
+						Msg("Gradle remote build cache enabled")
+				}
+			}
 			go func() {
 				if err := opsSrv.Start(); err != nil {
 					errCh <- fmt.Errorf("ops http server: %w", err)
@@ -435,6 +476,13 @@ func registerServeFlags(cmd *cobra.Command) {
 	cmd.Flags().String("artifact-dir", defaultArtifactDir(), "Keep build outputs here for download from the dashboard (empty disables)")
 	cmd.Flags().Int64("artifact-max-file-mb", 1024, "Largest single artifact accepted, in MiB")
 	cmd.Flags().Int64("artifact-max-total-mb", 10240, "Total artifact storage in MiB; the oldest builds' artifacts are evicted beyond it")
+	cmd.Flags().String("gradle-cache-dir", defaultCacheSubdir("gradle-cache"), "Serve a Gradle remote build cache from this directory at /cache/gradle/ on the HTTP port, shared by Flutter workers (empty disables)")
+	cmd.Flags().Int64("gradle-cache-max-entry-mb", 256, "Largest single Gradle cache entry accepted, in MiB")
+	cmd.Flags().Int64("gradle-cache-max-total-mb", 5120, "Total Gradle cache size in MiB; least recently used entries are evicted beyond it")
+	cmd.Flags().String("deps-cache-dir", defaultCacheSubdir("coord-deps"), "Keep dependency layers (node_modules) clients send for TypeScript builds, so each is uploaded once (empty disables)")
+	cmd.Flags().Int64("deps-cache-max-mb", 10240, "Dependency layer store size in MiB; least recently used layers are evicted beyond it")
+	cmd.Flags().String("result-cache-dir", defaultCacheSubdir("results"), "Content-addressed cache of rustc and tsc task results shared by every client (empty disables)")
+	cmd.Flags().Int64("result-cache-max-mb", 20480, "Result cache size in MiB; least recently used results are evicted beyond it")
 	cmd.Flags().String("builder-cache-dir", "", "Cache per-builder (plugin builder) build results in this directory, keyed by builder version + source hash (default: off)")
 	cmd.Flags().Float64("epsilon", 0.1, "Exploration rate for epsilon-greedy scheduler (in [0, 1]; ignored otherwise)")
 	cmd.Flags().Float64("alpha", 1.0, "LinUCB exploration coefficient α (in [0, 10]; ignored for other schedulers)")
@@ -574,9 +622,14 @@ func (f *fanoutNotifier) NotifyTaskCompleted(event *coordserver.TaskEvent) {
 // defaultArtifactDir is the per-user cache location for stored build
 // outputs (e.g. ~/Library/Caches/hybridgrid/artifacts on macOS).
 func defaultArtifactDir() string {
+	return defaultCacheSubdir("artifacts")
+}
+
+// defaultCacheSubdir is <user cache dir>/hybridgrid/<name>.
+func defaultCacheSubdir(name string) string {
 	base, err := os.UserCacheDir()
 	if err != nil {
 		base = os.TempDir()
 	}
-	return filepath.Join(base, "hybridgrid", "artifacts")
+	return filepath.Join(base, "hybridgrid", name)
 }

@@ -328,6 +328,15 @@ Flutter builds cache at the artifact level:
 2. **Second build**: If source archive hash matches, returns cached APK/AAB (cache hit)
 3. **Source change**: New source hash invalidates cache, rebuild required
 
+## TypeScript and Rust
+
+```bash
+hgbuild tsc -b                  # one tsc -p task per project-references project
+hgbuild cargo build --release   # library crates compile on workers with the same rustc
+```
+
+See [docs/typescript.md](docs/typescript.md) and [docs/rust.md](docs/rust.md).
+
 ## Installation
 
 ### Pre-built Binaries

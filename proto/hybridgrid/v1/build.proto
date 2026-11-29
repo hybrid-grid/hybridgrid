@@ -62,6 +62,11 @@ message FlutterConfig {
   string build_mode = 2;            // debug, profile, release
   string flavor = 3;
   map<string, string> dart_defines = 4;
+  // Flutter --target-platform values (android-arm, android-arm64,
+  // android-x64); empty builds Flutter's default set in one go.
+  repeated string target_platforms = 5;
+  // Build one APK per ABI (flutter build apk --split-per-abi).
+  bool split_per_abi = 6;
 }
 
 message UnityConfig {
@@ -83,6 +88,17 @@ message RustConfig {
   string target = 2;                // e.g., aarch64-linux-android
   repeated string features = 3;
   bool release = 4;
+
+  // One rustc invocation of a library crate, sent by `hgbuild cargo`
+  // (hgbuild as RUSTC_WRAPPER). The source archive holds every input
+  // file at its absolute client path; in args, absolute paths are
+  // prefixed with "{{HG_ROOT}}", which the worker replaces with the
+  // directory it extracted the archive into.
+  repeated string rustc_args = 5;
+  string cwd = 6;                   // client working directory (absolute)
+  map<string, string> env = 7;      // CARGO_* and env!-tracked variables
+  string rustc_version = 8;         // client `rustc -vV`; must match exactly
+  string out_dir = 9;               // --out-dir (absolute); outputs are relative to it
 }
 
 message GoConfig {
@@ -98,6 +114,10 @@ message NodeConfig {
   string package_manager = 2;       // npm, yarn, pnpm
   string build_script = 3;          // e.g., "build", "build:prod"
   map<string, string> env_vars = 4;
+  // TypeScript project to type-check and emit with `tsc -p`: the path of
+  // its tsconfig.json (or its directory) relative to the source archive
+  // root. Used by `hgbuild tsc -b`, which sends one task per project.
+  string tsc_project = 5;
 }
 
 // CustomConfig configures a plugin-builder build: everything the
@@ -143,6 +163,7 @@ message CocosCapability {
 message RustCapability {
   repeated string toolchains = 1;
   repeated string targets = 2;
+  string version_verbose = 3;       // `rustc -vV` of the rustc on PATH
 }
 
 message GoCapability {
@@ -258,6 +279,14 @@ message BuildRequest {
   string docker_image = 20;         // Override default image
   int32 timeout_seconds = 21;       // Override default timeout
   int32 priority = 22;              // Task priority (0-100)
+
+  // Dependency layer (see internal/depslayer): installed dependencies
+  // such as node_modules, gzip-compressed tar, shipped separately from
+  // the source so each machine receives it once. deps_hash names it;
+  // deps_archive carries it only when the receiver reported it missing
+  // (gRPC FailedPrecondition) or is known not to have it.
+  string deps_hash = 23;
+  bytes deps_archive = 24;
 }
 
 message ArtifactInfo {
@@ -271,7 +300,8 @@ message BuildResponse {
   // Result
   TaskStatus status = 1;
 
-  // Output artifacts (tar.zst compressed)
+  // Output artifacts as a tar archive: plain tar from the built-in
+  // executors; builder plugins may send zstd- or gzip-compressed tar.
   bytes artifacts = 2;
 
   // Artifact metadata
@@ -381,6 +411,9 @@ message WorkerStatusResponse {
     string circuit_state = 10;      // CLOSED, HALF_OPEN, OPEN
     string discovery_source = 11;   // LAN, WAN
     int64 last_heartbeat_unix = 12;
+    // Heartbeat within the coordinator's TTL and not marked unreachable.
+    // Unset when talking to an older coordinator.
+    optional bool healthy = 13;
   }
 
   repeated WorkerInfo workers = 1;

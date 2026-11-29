@@ -304,6 +304,11 @@ func detectRust() *pb.RustCapability {
 		Toolchains: make([]string, 0),
 		Targets:    make([]string, 0),
 	}
+	// The exact compiler identity: distributed rustc tasks only go to
+	// workers whose rustc -vV matches the client's byte for byte.
+	if vv, err := exec.Command("rustc", "-vV").Output(); err == nil {
+		cap.VersionVerbose = strings.TrimSpace(string(vv))
+	}
 
 	// Get installed toolchains
 	rustupCmd := exec.Command("rustup", "toolchain", "list")
