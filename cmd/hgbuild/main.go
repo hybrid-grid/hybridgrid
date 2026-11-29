@@ -390,8 +390,7 @@ Examples:
 			// Process each file
 			successCount := 0
 			failCount := 0
-			var cacheHits int32
-			var cachedTasks []*pb.CachedTask
+			var cacheHits []*pb.CacheHitEntry
 
 			for _, file := range args {
 				// Read source file
@@ -465,12 +464,12 @@ Examples:
 							continue
 						}
 						fmt.Printf(" OK (cached)\n")
-						cacheHits++
-						cachedTasks = append(cachedTasks, &pb.CachedTask{
+						// The cache does not store the original compile
+						// time, so the time saved is unknown (0).
+						cacheHits = append(cacheHits, &pb.CacheHitEntry{
 							TaskId:         taskID,
-							BuildId:        buildID,
 							SourceFilename: filepath.Base(file),
-							StartedAtMs:    time.Now().UnixMilli(),
+							Command:        strings.TrimSpace(comp + " " + strings.Join(compArgs, " ")),
 						})
 						successCount++
 						continue
@@ -545,9 +544,10 @@ Examples:
 			}
 
 			// One report per invocation: a per-file RPC costs a full RTT each
-			// and would defeat the point of a local cache hit.
-			if cacheHits > 0 {
-				_ = c.ReportCacheHit(context.Background(), cacheHits, cachedTasks...)
+			// and would defeat the point of a local cache hit. Best effort:
+			// a failed report never fails the build.
+			if len(cacheHits) > 0 {
+				_ = c.ReportCacheHits(context.Background(), buildID, cacheHits)
 			}
 
 			// Summary

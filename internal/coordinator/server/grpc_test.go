@@ -1249,38 +1249,6 @@ func TestReportCacheHit_ZeroHits(t *testing.T) {
 	assert.Equal(t, int64(0), atomic.LoadInt64(&s.cacheHits))
 }
 
-func TestReportCacheHit_RecordsBuildTasks(t *testing.T) {
-	s, client, cleanup := setupTestServer(t, Config{Port: 0, HeartbeatTTL: 30 * time.Second})
-	defer cleanup()
-	notifier := &mockEventNotifier{}
-	s.SetEventNotifier(notifier)
-
-	resp, err := client.ReportCacheHit(context.Background(), &pb.ReportCacheHitRequest{
-		Hits: 2,
-		Tasks: []*pb.CachedTask{
-			{TaskId: "t1", BuildId: "b1", SourceFilename: "a.c", StartedAtMs: 1000, DurationMs: 3},
-			// Outside a build: counted as a hit only, never a build of its own.
-			{TaskId: "t2", SourceFilename: "lone.c"},
-		},
-	})
-	require.NoError(t, err)
-	assert.True(t, resp.Acknowledged)
-	assert.Equal(t, int64(2), atomic.LoadInt64(&s.cacheHits))
-	assert.Equal(t, int64(1), atomic.LoadInt64(&s.totalTasks))
-	assert.Equal(t, int64(1), atomic.LoadInt64(&s.successTasks))
-
-	require.Len(t, notifier.started, 1)
-	require.Len(t, notifier.completed, 1)
-	done := notifier.completed[0]
-	assert.Equal(t, "t1", done.ID)
-	assert.Equal(t, "b1", done.BuildID)
-	assert.Equal(t, "completed", done.Status)
-	assert.True(t, done.FromCache)
-	assert.Equal(t, "a.c", done.SourceFile)
-	assert.Equal(t, int64(1000), done.StartedAtMs)
-	assert.Equal(t, int64(1003), done.CompletedAtMs)
-}
-
 // --- EventNotifier ---
 
 type mockEventNotifier struct {

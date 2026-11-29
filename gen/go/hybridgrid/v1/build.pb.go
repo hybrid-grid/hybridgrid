@@ -3281,10 +3281,12 @@ func (x *UploadArtifactResponse) GetSha256() string {
 type ReportCacheHitRequest struct {
 	state protoimpl.MessageState `protogen:"open.v1"`
 	Hits  int32                  `protobuf:"varint,1,opt,name=hits,proto3" json:"hits,omitempty"` // Number of cache hits to report
-	// The compiles behind the hits, when the client knows them. Each one with
-	// a build_id is recorded as a completed, cached task of that build, so the
-	// build's file count includes files served from the client's own cache.
-	Tasks         []*CachedTask `protobuf:"bytes,2,rep,name=tasks,proto3" json:"tasks,omitempty"`
+	// Per-hit detail so the coordinator can record each hit as a
+	// from_cache task of the build. Optional: a client that predates these
+	// fields sends only `hits`, and a coordinator that predates them
+	// ignores them and still counts `hits`.
+	BuildId       string           `protobuf:"bytes,2,opt,name=build_id,json=buildId,proto3" json:"build_id,omitempty"` // build session the hits belong to (HG_BUILD_ID); empty = not part of a build
+	Entries       []*CacheHitEntry `protobuf:"bytes,3,rep,name=entries,proto3" json:"entries,omitempty"`                // at most one per hit; the coordinator bounds and validates them
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -3326,39 +3328,45 @@ func (x *ReportCacheHitRequest) GetHits() int32 {
 	return 0
 }
 
-func (x *ReportCacheHitRequest) GetTasks() []*CachedTask {
+func (x *ReportCacheHitRequest) GetBuildId() string {
 	if x != nil {
-		return x.Tasks
+		return x.BuildId
+	}
+	return ""
+}
+
+func (x *ReportCacheHitRequest) GetEntries() []*CacheHitEntry {
+	if x != nil {
+		return x.Entries
 	}
 	return nil
 }
 
-// One compile served from the client's local cache.
-type CachedTask struct {
+// One local-cache hit served on the client.
+type CacheHitEntry struct {
 	state          protoimpl.MessageState `protogen:"open.v1"`
-	TaskId         string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`
-	BuildId        string                 `protobuf:"bytes,2,opt,name=build_id,json=buildId,proto3" json:"build_id,omitempty"`
-	SourceFilename string                 `protobuf:"bytes,3,opt,name=source_filename,json=sourceFilename,proto3" json:"source_filename,omitempty"`
-	StartedAtMs    int64                  `protobuf:"varint,4,opt,name=started_at_ms,json=startedAtMs,proto3" json:"started_at_ms,omitempty"`
-	DurationMs     int64                  `protobuf:"varint,5,opt,name=duration_ms,json=durationMs,proto3" json:"duration_ms,omitempty"`
+	TaskId         string                 `protobuf:"bytes,1,opt,name=task_id,json=taskId,proto3" json:"task_id,omitempty"`                         // client-generated task id (same charset as CompileRequest.task_id)
+	SourceFilename string                 `protobuf:"bytes,2,opt,name=source_filename,json=sourceFilename,proto3" json:"source_filename,omitempty"` // base name of the translation unit
+	Command        string                 `protobuf:"bytes,3,opt,name=command,proto3" json:"command,omitempty"`                                     // compiler invocation summary, as the compile path records it
+	SavedMs        int64                  `protobuf:"varint,4,opt,name=saved_ms,json=savedMs,proto3" json:"saved_ms,omitempty"`                     // original compile time of the cached object, 0 if unknown
 	unknownFields  protoimpl.UnknownFields
 	sizeCache      protoimpl.SizeCache
 }
 
-func (x *CachedTask) Reset() {
-	*x = CachedTask{}
+func (x *CacheHitEntry) Reset() {
+	*x = CacheHitEntry{}
 	mi := &file_hybridgrid_v1_build_proto_msgTypes[37]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
 
-func (x *CachedTask) String() string {
+func (x *CacheHitEntry) String() string {
 	return protoimpl.X.MessageStringOf(x)
 }
 
-func (*CachedTask) ProtoMessage() {}
+func (*CacheHitEntry) ProtoMessage() {}
 
-func (x *CachedTask) ProtoReflect() protoreflect.Message {
+func (x *CacheHitEntry) ProtoReflect() protoreflect.Message {
 	mi := &file_hybridgrid_v1_build_proto_msgTypes[37]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
@@ -3370,42 +3378,35 @@ func (x *CachedTask) ProtoReflect() protoreflect.Message {
 	return mi.MessageOf(x)
 }
 
-// Deprecated: Use CachedTask.ProtoReflect.Descriptor instead.
-func (*CachedTask) Descriptor() ([]byte, []int) {
+// Deprecated: Use CacheHitEntry.ProtoReflect.Descriptor instead.
+func (*CacheHitEntry) Descriptor() ([]byte, []int) {
 	return file_hybridgrid_v1_build_proto_rawDescGZIP(), []int{37}
 }
 
-func (x *CachedTask) GetTaskId() string {
+func (x *CacheHitEntry) GetTaskId() string {
 	if x != nil {
 		return x.TaskId
 	}
 	return ""
 }
 
-func (x *CachedTask) GetBuildId() string {
-	if x != nil {
-		return x.BuildId
-	}
-	return ""
-}
-
-func (x *CachedTask) GetSourceFilename() string {
+func (x *CacheHitEntry) GetSourceFilename() string {
 	if x != nil {
 		return x.SourceFilename
 	}
 	return ""
 }
 
-func (x *CachedTask) GetStartedAtMs() int64 {
+func (x *CacheHitEntry) GetCommand() string {
 	if x != nil {
-		return x.StartedAtMs
+		return x.Command
 	}
-	return 0
+	return ""
 }
 
-func (x *CachedTask) GetDurationMs() int64 {
+func (x *CacheHitEntry) GetSavedMs() int64 {
 	if x != nil {
-		return x.DurationMs
+		return x.SavedMs
 	}
 	return 0
 }
@@ -3937,18 +3938,16 @@ const file_hybridgrid_v1_build_proto_rawDesc = "" +
 	"\x04name\x18\x01 \x01(\tR\x04name\x12\x1d\n" +
 	"\n" +
 	"size_bytes\x18\x02 \x01(\x03R\tsizeBytes\x12\x16\n" +
-	"\x06sha256\x18\x03 \x01(\tR\x06sha256\"\\\n" +
+	"\x06sha256\x18\x03 \x01(\tR\x06sha256\"~\n" +
 	"\x15ReportCacheHitRequest\x12\x12\n" +
-	"\x04hits\x18\x01 \x01(\x05R\x04hits\x12/\n" +
-	"\x05tasks\x18\x02 \x03(\v2\x19.hybridgrid.v1.CachedTaskR\x05tasks\"\xae\x01\n" +
-	"\n" +
-	"CachedTask\x12\x17\n" +
-	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12\x19\n" +
-	"\bbuild_id\x18\x02 \x01(\tR\abuildId\x12'\n" +
-	"\x0fsource_filename\x18\x03 \x01(\tR\x0esourceFilename\x12\"\n" +
-	"\rstarted_at_ms\x18\x04 \x01(\x03R\vstartedAtMs\x12\x1f\n" +
-	"\vduration_ms\x18\x05 \x01(\x03R\n" +
-	"durationMs\"<\n" +
+	"\x04hits\x18\x01 \x01(\x05R\x04hits\x12\x19\n" +
+	"\bbuild_id\x18\x02 \x01(\tR\abuildId\x126\n" +
+	"\aentries\x18\x03 \x03(\v2\x1c.hybridgrid.v1.CacheHitEntryR\aentries\"\x86\x01\n" +
+	"\rCacheHitEntry\x12\x17\n" +
+	"\atask_id\x18\x01 \x01(\tR\x06taskId\x12'\n" +
+	"\x0fsource_filename\x18\x02 \x01(\tR\x0esourceFilename\x12\x18\n" +
+	"\acommand\x18\x03 \x01(\tR\acommand\x12\x19\n" +
+	"\bsaved_ms\x18\x04 \x01(\x03R\asavedMs\"<\n" +
 	"\x16ReportCacheHitResponse\x12\"\n" +
 	"\facknowledged\x18\x01 \x01(\bR\facknowledged*U\n" +
 	"\fArchitecture\x12\x14\n" +
@@ -4052,7 +4051,7 @@ var file_hybridgrid_v1_build_proto_goTypes = []any{
 	(*ArtifactChunk)(nil),                   // 38: hybridgrid.v1.ArtifactChunk
 	(*UploadArtifactResponse)(nil),          // 39: hybridgrid.v1.UploadArtifactResponse
 	(*ReportCacheHitRequest)(nil),           // 40: hybridgrid.v1.ReportCacheHitRequest
-	(*CachedTask)(nil),                      // 41: hybridgrid.v1.CachedTask
+	(*CacheHitEntry)(nil),                   // 41: hybridgrid.v1.CacheHitEntry
 	(*ReportCacheHitResponse)(nil),          // 42: hybridgrid.v1.ReportCacheHitResponse
 	nil,                                     // 43: hybridgrid.v1.FlutterConfig.DartDefinesEntry
 	nil,                                     // 44: hybridgrid.v1.UnityConfig.ExtraArgsEntry
@@ -4111,7 +4110,7 @@ var file_hybridgrid_v1_build_proto_depIdxs = []int32{
 	52, // 42: hybridgrid.v1.WorkerStatusResponse.workers:type_name -> hybridgrid.v1.WorkerStatusResponse.WorkerInfo
 	1,  // 43: hybridgrid.v1.WorkersForBuildRequest.build_type:type_name -> hybridgrid.v1.BuildType
 	2,  // 44: hybridgrid.v1.WorkersForBuildRequest.target_platform:type_name -> hybridgrid.v1.TargetPlatform
-	41, // 45: hybridgrid.v1.ReportCacheHitRequest.tasks:type_name -> hybridgrid.v1.CachedTask
+	41, // 45: hybridgrid.v1.ReportCacheHitRequest.entries:type_name -> hybridgrid.v1.CacheHitEntry
 	0,  // 46: hybridgrid.v1.WorkerStatusResponse.WorkerInfo.native_arch:type_name -> hybridgrid.v1.Architecture
 	21, // 47: hybridgrid.v1.BuildService.Handshake:input_type -> hybridgrid.v1.HandshakeRequest
 	23, // 48: hybridgrid.v1.BuildService.Build:input_type -> hybridgrid.v1.BuildRequest

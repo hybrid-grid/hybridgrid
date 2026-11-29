@@ -188,14 +188,44 @@ func (c *Client) GetWorkersForBuild(ctx context.Context, buildType pb.BuildType,
 	})
 }
 
-// ReportCacheHit reports client-side cache hits to the coordinator for stats tracking.
-// tasks, when given, name the compiles behind the hits so the coordinator
-// counts them as cached files of their builds.
-func (c *Client) ReportCacheHit(ctx context.Context, hits int32, tasks ...*pb.CachedTask) error {
+// maxCacheHitEntriesPerReport is how many per-hit entries one report carries;
+// it matches the coordinator's per-report bound, so nothing is dropped.
+const maxCacheHitEntriesPerReport = 512
+
+// ReportCacheHits reports client-side cache hits to the coordinator: one
+// entry per hit (task id, source name, command, time saved), grouped under
+// buildID so the coordinator can record each as a from_cache task. Hits is
+// set to the entry count, so a coordinator that predates the entries
+// (and ignores them) still counts them. Batches larger than the
+// coordinator's per-report bound are split across several RPCs.
+//
+// It is best effort with a short timeout per RPC; callers should ignore the
+// error so a failed report never fails a build.
+func (c *Client) ReportCacheHits(ctx context.Context, buildID string, entries []*pb.CacheHitEntry) error {
+	for len(entries) > 0 {
+		n := len(entries)
+		if n > maxCacheHitEntriesPerReport {
+			n = maxCacheHitEntriesPerReport
+		}
+		// Stop at the first failure: do not stack 500ms timeouts when the
+		// coordinator is away.
+		if err := c.reportCacheHitChunk(ctx, buildID, entries[:n]); err != nil {
+			return err
+		}
+		entries = entries[n:]
+	}
+	return nil
+}
+
+func (c *Client) reportCacheHitChunk(ctx context.Context, buildID string, entries []*pb.CacheHitEntry) error {
 	ctx, cancel := context.WithTimeout(ctx, 500*time.Millisecond) // Quick timeout - best effort
 	defer cancel()
 
-	_, err := c.client.ReportCacheHit(ctx, &pb.ReportCacheHitRequest{Hits: hits, Tasks: tasks})
+	_, err := c.client.ReportCacheHit(ctx, &pb.ReportCacheHitRequest{
+		Hits:    int32(len(entries)),
+		BuildId: buildID,
+		Entries: entries,
+	})
 	return err
 }
 
