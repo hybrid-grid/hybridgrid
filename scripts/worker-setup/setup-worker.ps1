@@ -828,7 +828,7 @@ function Main {
     # ----------------------------------------------------- summary
     Write-Host ''
     Write-Host '================================================================' -ForegroundColor Green
-    Write-Host ' Hybrid-Grid worker ready' -ForegroundColor Green
+    if ($DryRun) { Write-Host ' Dry run complete - nothing was changed' -ForegroundColor Green } else { Write-Host ' Hybrid-Grid worker ready' -ForegroundColor Green }
     Write-Host '================================================================' -ForegroundColor Green
     Write-Host " worker id     : $WorkerId"
     Write-Host " coordinator   : $Coordinator"

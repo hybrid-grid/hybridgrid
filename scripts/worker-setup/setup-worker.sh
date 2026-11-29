@@ -124,6 +124,10 @@ while [ $# -gt 0 ]; do
   esac
 done
 
+if [ "$UNINSTALL" = 0 ] && [ "$TOOLCHAIN_ONLY" = 0 ] && ! command -v curl >/dev/null 2>&1; then
+  die "curl is required (health checks and release download). Install it with your package manager and re-run."
+fi
+
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 INSTALL_DIR="${INSTALL_DIR/#\~/$HOME}"
 case "$INSTALL_DIR" in /*) ;; *) INSTALL_DIR="$PWD/$INSTALL_DIR" ;; esac
@@ -282,7 +286,7 @@ if [ "$TOOLCHAIN_ONLY" = 0 ]; then
   [ "$PORT" != "$HTTP_PORT" ] || die "--port and --http-port must differ"
   case "$TOKEN" in *'"'*|*$'\n'*|*"'"*) die "--token must not contain quotes or line breaks" ;; esac
   if [ -z "$WORKER_ID" ]; then
-    WORKER_ID="worker-$(hostname | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9._\n-' '-' | sed 's/-*$//')"
+    WORKER_ID="worker-$(uname -n | cut -d. -f1 | tr '[:upper:]' '[:lower:]' | tr -c 'a-z0-9._\n-' '-' | sed 's/-*$//')"
   fi
   case "$WORKER_ID" in *[!A-Za-z0-9._-]*|'') die "--worker-id may only contain letters, digits, '.', '_' and '-' (got '$WORKER_ID')" ;; esac
 fi
@@ -374,7 +378,10 @@ install_compiler() {
       fi ;;
     pacman)
       if ! { command -v gcc && command -v g++ && command -v make; } >/dev/null 2>&1; then
-        as_root pacman -S --needed --noconfirm gcc make
+        as_root pacman -S --needed --noconfirm gcc make || {
+          warn "pacman could not find the packages (stale sync databases?); refreshing them and retrying"
+          as_root pacman -Sy --needed --noconfirm gcc make
+        }
       fi ;;
     xcode)
       if ! xcode-select -p >/dev/null 2>&1 || ! command -v clang >/dev/null 2>&1; then

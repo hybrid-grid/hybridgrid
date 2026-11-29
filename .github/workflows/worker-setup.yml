@@ -292,3 +292,94 @@ jobs:
             ${{ runner.temp }}/hg/logs
           if-no-files-found: ignore
           retention-days: 7
+
+  # Fresh distro images start with NO compiler: proves the apt / dnf / pacman
+  # install paths of setup-worker.sh and the end-to-end remote compile.
+  build-linux-binaries:
+    name: build linux binaries
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: ${{ env.GO_VERSION }}
+          cache: true
+
+      - name: Build static binaries
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          mkdir -p hgbin
+          go build -o hgbin/ ./cmd/hg-coord ./cmd/hg-worker ./cmd/hgbuild
+
+      - name: Upload binaries
+        uses: actions/upload-artifact@v4
+        with:
+          name: hgbin-linux
+          path: hgbin
+          retention-days: 1
+
+  distros:
+    name: distro ${{ matrix.image }}
+    needs: build-linux-binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container:
+      image: ${{ matrix.image }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - image: "debian:12"
+            prereq: "apt-get update -qq && apt-get install -y -qq curl ca-certificates git procps iproute2"
+          - image: "fedora:latest"
+            prereq: "dnf install -y curl git procps-ng iproute findutils"
+          - image: "archlinux:latest"
+            prereq: "pacman -Sy --noconfirm curl git procps-ng iproute2"
+    steps:
+      - name: Install prerequisites (no compiler on purpose)
+        run: |
+          ${{ matrix.prereq }}
+          if command -v gcc >/dev/null 2>&1; then echo "image unexpectedly has gcc"; exit 1; fi
+
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Download binaries
+        uses: actions/download-artifact@v4
+        with:
+          name: hgbin-linux
+          path: hgbin
+
+      - name: Start coordinator
+        run: |
+          chmod +x hgbin/*
+          nohup ./hgbin/hg-coord serve --grpc-port 9000 --http-port 8080 --no-mdns > /tmp/coord.log 2>&1 &
+          for _ in $(seq 1 40); do curl -fsS http://127.0.0.1:8080/health >/dev/null 2>&1 && exit 0; sleep 0.5; done
+          cat /tmp/coord.log; exit 1
+
+      - name: Run setup (installs gcc/g++/make from the distro)
+        run: |
+          scripts/worker-setup/setup-worker.sh --coordinator "$COORD_ADDR" --worker-id hg-ci-distro \
+            --install-dir /opt/hg --binary "$PWD/hgbin/hg-worker"
+
+      - name: Remote compile through the worker
+        run: |
+          mkdir /tmp/w && cd /tmp/w
+          printf '#include <stdio.h>\nint main(void){ puts("hi"); return 0; }\n' > hello.c
+          out="$("$GITHUB_WORKSPACE/hgbin/hgbuild" -C "$COORD_ADDR" -v --no-fallback cc -c hello.c -o hello.o 2>&1)"; echo "$out"
+          echo "$out" | grep -F '[remote]'
+
+      - name: Uninstall
+        run: |
+          scripts/worker-setup/setup-worker.sh --uninstall --install-dir /opt/hg
+          [ ! -e /opt/hg ]
+
+      - name: Show logs
+        if: always()
+        run: |
+          tail -n 60 /tmp/coord.log || true
+          tail -n 60 /opt/hg/logs/worker.log || true
