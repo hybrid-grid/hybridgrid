@@ -241,7 +241,7 @@ func newVersionCmd() *cobra.Command {
 		Use:   "version",
 		Short: "Print version information",
 		Run: func(cmd *cobra.Command, args []string) {
-			fmt.Printf("hgbuild %s\n", version)
+			fmt.Printf("hgbuild %s\n", versionString())
 		},
 	}
 }
