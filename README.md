@@ -372,6 +372,37 @@ go build -o bin/ ./cmd/...
 
 ## Configuration
 
+### Project integration (`hgbuild.yaml`)
+
+An application integrates with one file and one command. `hgbuild init` detects
+the project's build systems and writes `hgbuild.yaml`. That file sets every
+`hgbuild` option (coordinator, token, timeouts, direct mode, fallback, TLS, cache)
+and declares targets whose outputs are gathered into a directory and, optionally,
+published to the dashboard:
+
+```yaml
+version: 1
+client:
+  coordinator: ${HG_COORDINATOR:-auto}
+  token: ${HG_TOKEN:-}
+default: app
+targets:
+  app:
+    type: make              # make | ninja | cmake | wrap | cargo | tsc | flutter | unity | plugin
+    args: ["-j32"]
+    output: dist
+    artifacts: ["app"]
+    publish: true
+```
+
+```json
+"scripts": { "build": "hgbuild run" }
+```
+
+Flags and `HG_*` variables override the file. See [docs/project-config.md](docs/project-config.md).
+
+### Cluster configuration
+
 Create `~/.hybridgrid/config.yaml`:
 
 ```yaml
@@ -453,6 +484,7 @@ hgbuild cache clear
 - **[Feature Guide](docs/feature-guide.md)** - Comprehensive feature documentation with testing
 - [System Architecture](docs/system-architecture.md) - Design and components
 - [Configuration Reference](docs/configuration.md) - All config options
+- [Project Configuration](docs/project-config.md) - `hgbuild.yaml`, `hgbuild run`, integrating an app
 - [API Documentation](docs/api.md) - gRPC and REST APIs
 - [Troubleshooting](docs/troubleshooting.md) - Common issues and solutions
 

@@ -82,6 +82,7 @@ It executes build tasks received from the coordinator.`,
 			workerID, _ := cmd.Flags().GetString("worker-id")
 			usageInterval, _ := cmd.Flags().GetDuration("usage-interval")
 			capabilityRefresh, _ := cmd.Flags().GetDuration("capability-refresh")
+			requireLease, _ := cmd.Flags().GetBool("require-lease")
 			discoveryTimeout, _ := cmd.Flags().GetDuration("discovery-timeout")
 			advertiseAddr, _ := cmd.Flags().GetString("advertise-address")
 			tlsCert, _ := cmd.Flags().GetString("tls-cert")
@@ -177,6 +178,10 @@ It executes build tasks received from the coordinator.`,
 			cfg.CoordinatorAddr = coordinator
 			cfg.Port = port
 			cfg.MaxConcurrent = maxParallel
+			if requireLease && token == "" {
+				return fmt.Errorf("--require-lease needs --token: leases are signed with the cluster token")
+			}
+			cfg.LeaseKey, cfg.RequireLease = token, requireLease
 			cfg.EnableRequestID = true
 			cfg.Tracing.Enable = tracingEnable
 			cfg.Tracing.Endpoint = tracingEndpoint
@@ -407,6 +412,7 @@ It executes build tasks received from the coordinator.`,
 	serveCmd.Flags().Int("port", 50052, "Worker gRPC port")
 	serveCmd.Flags().Int("http-port", 9090, "Worker HTTP/metrics port")
 	serveCmd.Flags().String("coordinator", "", "Coordinator address (empty for mDNS auto-discovery)")
+	serveCmd.Flags().Bool("require-lease", false, "Only run compiles the coordinator scheduled on this worker (a lease signed with --token); needs --token")
 	serveCmd.Flags().Duration("capability-refresh", heartbeat.DefaultRefresh, "How often to re-detect installed toolchains (compilers, Rust, Node, Flutter, Unity) and re-register when they change (0 disables)")
 	serveCmd.Flags().Duration("usage-interval", defaultUsageInterval, "How often to report CPU/memory use to the coordinator (0 disables)")
 	serveCmd.Flags().String("worker-id", "", "Unique worker identity (default: worker-<hostname>; REQUIRED when several workers share a hostname)")

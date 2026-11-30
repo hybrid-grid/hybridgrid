@@ -8,7 +8,9 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/tracing"
@@ -29,13 +31,18 @@ type Config struct {
 	Insecure      bool
 	EnableTracing bool
 	TLS           hgtls.Config
+	// DisableDirect sends compile sources through the coordinator
+	// (proxied mode) instead of straight to the scheduled worker.
+	DisableDirect bool
 }
 
 // Client wraps the BuildService gRPC client.
 type Client struct {
-	config Config
-	conn   *grpc.ClientConn
-	client pb.BuildServiceClient
+	config   Config
+	conn     *grpc.ClientConn
+	client   pb.BuildServiceClient
+	dialOpts []grpc.DialOption
+	direct   directState
 }
 
 // New creates a new gRPC client connected to the specified address.
@@ -74,14 +81,16 @@ func New(cfg Config) (*Client, error) {
 	}
 
 	return &Client{
-		config: cfg,
-		conn:   conn,
-		client: pb.NewBuildServiceClient(conn),
+		config:   cfg,
+		conn:     conn,
+		client:   pb.NewBuildServiceClient(conn),
+		dialOpts: opts,
 	}, nil
 }
 
 // Close closes the gRPC connection.
 func (c *Client) Close() error {
+	c.direct.closeWorkers()
 	if c.conn != nil {
 		return c.conn.Close()
 	}
@@ -161,10 +170,21 @@ func (c *Client) StreamBuild(ctx context.Context, metadata *pb.BuildMetadata, so
 }
 
 // Compile sends a legacy C/C++ compilation request.
+//
+// By default the source goes straight to the worker the coordinator
+// schedules (CompileDirect); against a coordinator without that RPC, or
+// with Config.DisableDirect, it goes through the coordinator.
 func (c *Client) Compile(ctx context.Context, req *pb.CompileRequest) (*pb.CompileResponse, error) {
 	ctx, cancel := context.WithTimeout(ctx, c.config.Timeout)
 	defer cancel()
 
+	if !c.config.DisableDirect && !c.direct.unsupported.Load() {
+		resp, err := c.compileDirect(ctx, req)
+		if status.Code(err) != codes.Unimplemented {
+			return resp, err
+		}
+		c.direct.unsupported.Store(true)
+	}
 	return c.client.Compile(ctx, req)
 }
 

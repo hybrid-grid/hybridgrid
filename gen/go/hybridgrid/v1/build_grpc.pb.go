@@ -24,6 +24,7 @@ const (
 	BuildService_Build_FullMethodName              = "/hybridgrid.v1.BuildService/Build"
 	BuildService_StreamBuild_FullMethodName        = "/hybridgrid.v1.BuildService/StreamBuild"
 	BuildService_Compile_FullMethodName            = "/hybridgrid.v1.BuildService/Compile"
+	BuildService_CompileDirect_FullMethodName      = "/hybridgrid.v1.BuildService/CompileDirect"
 	BuildService_HealthCheck_FullMethodName        = "/hybridgrid.v1.BuildService/HealthCheck"
 	BuildService_GetWorkerStatus_FullMethodName    = "/hybridgrid.v1.BuildService/GetWorkerStatus"
 	BuildService_GetWorkersForBuild_FullMethodName = "/hybridgrid.v1.BuildService/GetWorkersForBuild"
@@ -46,6 +47,9 @@ type BuildServiceClient interface {
 	StreamBuild(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[BuildChunk, BuildResponse], error)
 	// Legacy C/C++ compilation (backward compatibility)
 	Compile(ctx context.Context, in *CompileRequest, opts ...grpc.CallOption) (*CompileResponse, error)
+	// Compile with the source sent straight to the worker: the coordinator
+	// assigns attempts on the stream, the client runs them and reports back.
+	CompileDirect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[DirectCompileMessage, DirectCompileDirective], error)
 	// Health check
 	HealthCheck(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
 	// Worker status (Client → Coordinator)
@@ -124,6 +128,19 @@ func (c *buildServiceClient) Compile(ctx context.Context, in *CompileRequest, op
 	return out, nil
 }
 
+func (c *buildServiceClient) CompileDirect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[DirectCompileMessage, DirectCompileDirective], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &BuildService_ServiceDesc.Streams[1], BuildService_CompileDirect_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[DirectCompileMessage, DirectCompileDirective]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BuildService_CompileDirectClient = grpc.BidiStreamingClient[DirectCompileMessage, DirectCompileDirective]
+
 func (c *buildServiceClient) HealthCheck(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(HealthResponse)
@@ -166,7 +183,7 @@ func (c *buildServiceClient) ReportCacheHit(ctx context.Context, in *ReportCache
 
 func (c *buildServiceClient) UploadArtifact(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[ArtifactChunk, UploadArtifactResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &BuildService_ServiceDesc.Streams[1], BuildService_UploadArtifact_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &BuildService_ServiceDesc.Streams[2], BuildService_UploadArtifact_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -201,6 +218,9 @@ type BuildServiceServer interface {
 	StreamBuild(grpc.ClientStreamingServer[BuildChunk, BuildResponse]) error
 	// Legacy C/C++ compilation (backward compatibility)
 	Compile(context.Context, *CompileRequest) (*CompileResponse, error)
+	// Compile with the source sent straight to the worker: the coordinator
+	// assigns attempts on the stream, the client runs them and reports back.
+	CompileDirect(grpc.BidiStreamingServer[DirectCompileMessage, DirectCompileDirective]) error
 	// Health check
 	HealthCheck(context.Context, *HealthRequest) (*HealthResponse, error)
 	// Worker status (Client → Coordinator)
@@ -240,6 +260,9 @@ func (UnimplementedBuildServiceServer) StreamBuild(grpc.ClientStreamingServer[Bu
 }
 func (UnimplementedBuildServiceServer) Compile(context.Context, *CompileRequest) (*CompileResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Compile not implemented")
+}
+func (UnimplementedBuildServiceServer) CompileDirect(grpc.BidiStreamingServer[DirectCompileMessage, DirectCompileDirective]) error {
+	return status.Error(codes.Unimplemented, "method CompileDirect not implemented")
 }
 func (UnimplementedBuildServiceServer) HealthCheck(context.Context, *HealthRequest) (*HealthResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method HealthCheck not implemented")
@@ -358,6 +381,13 @@ func _BuildService_Compile_Handler(srv interface{}, ctx context.Context, dec fun
 	}
 	return interceptor(ctx, in, info, handler)
 }
+
+func _BuildService_CompileDirect_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(BuildServiceServer).CompileDirect(&grpc.GenericServerStream[DirectCompileMessage, DirectCompileDirective]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BuildService_CompileDirectServer = grpc.BidiStreamingServer[DirectCompileMessage, DirectCompileDirective]
 
 func _BuildService_HealthCheck_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(HealthRequest)
@@ -504,6 +534,12 @@ var BuildService_ServiceDesc = grpc.ServiceDesc{
 		{
 			StreamName:    "StreamBuild",
 			Handler:       _BuildService_StreamBuild_Handler,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "CompileDirect",
+			Handler:       _BuildService_CompileDirect_Handler,
+			ServerStreams: true,
 			ClientStreams: true,
 		},
 		{

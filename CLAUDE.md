@@ -69,7 +69,7 @@ Compilation flow (`hgbuild make`/`cc`/`c++`):
 | `blobcache` | Size-bounded LRU blob store on disk; serves the Gradle remote cache, stores dependency layers |
 | `cache` | Content-addressable compile cache (xxhash) |
 | `capability` | Hardware/software/compiler capability detection on workers |
-| `cli` | `hgbuild` subcommands (build, fallback, output formatting); `cli/tscbuild` (`hgbuild tsc -b`), `cli/rustwrap` (`hgbuild cargo`, RUSTC_WRAPPER mode) |
+| `cli` | `hgbuild` subcommands (build, fallback, output formatting); `cli/tscbuild` (`hgbuild tsc -b`), `cli/rustwrap` (`hgbuild cargo`, RUSTC_WRAPPER mode), `cli/project` (`hgbuild.yaml`, `hgbuild run`/`init`) |
 | `compiler` | Compiler argument parsing/preprocessing, MSVC flag translation |
 | `config` | Viper-based configuration (`XxxConfig` structs) |
 | `coordinator/registry` | Worker registration/heartbeats |

@@ -400,6 +400,11 @@ message CompileRequest {
   string source_filename = 21;      // Original filename with extension (e.g., "main.cpp")
   map<string, bytes> include_files = 22;  // Bundled project headers (path -> content)
   repeated string include_paths = 23;     // -I paths for headers
+
+  // Coordinator-signed permission for one worker to run this task (see
+  // internal/security/lease). Workers started with --require-lease refuse
+  // compiles without a valid one, so only scheduled work reaches them.
+  string lease = 24;
 }
 
 message CompileResponse {
@@ -412,6 +417,70 @@ message CompileResponse {
   int64 queue_time_ms = 7;
   string worker_id = 8;
   bool from_cache = 9;
+}
+
+// ============================================================
+// Direct compile: the coordinator schedules, the source goes straight
+// from the client to the chosen worker.
+// ============================================================
+
+// Client -> coordinator on a CompileDirect stream.
+message DirectCompileMessage {
+  oneof msg {
+    DirectCompileStart start = 1;
+    DirectAttemptResult result = 2;
+    DirectAttemptRelay relay = 3;
+  }
+}
+
+// Opens a direct compile. The request carries everything except the
+// source (preprocessed_source, raw_source and include_files stay empty);
+// the sizes stand in for it in scheduling and the task log.
+message DirectCompileStart {
+  CompileRequest request = 1;
+  int64 preprocessed_bytes = 2;
+  int64 raw_source_bytes = 3;
+}
+
+// The outcome of an assignment the client ran on the worker itself.
+message DirectAttemptResult {
+  int32 attempt = 1;
+  // The worker's response without object_file; unset when the call failed.
+  CompileResponse response = 2;
+  // gRPC status of the worker call when it failed (0 when it returned).
+  int32 error_code = 3;
+  string error_message = 4;
+}
+
+// The client cannot reach the assigned worker: it sends the full request
+// (with source) for the coordinator to forward, as in proxied mode.
+message DirectAttemptRelay {
+  int32 attempt = 1;
+  CompileRequest request = 2;
+}
+
+// Coordinator -> client on a CompileDirect stream.
+message DirectCompileDirective {
+  oneof msg {
+    DirectAssignment assign = 1;
+    DirectCompileFinal final = 2;
+  }
+}
+
+// Run attempt `attempt` on this worker and report back.
+message DirectAssignment {
+  int32 attempt = 1;
+  string worker_id = 2;
+  string worker_address = 3;
+  string lease = 4;
+}
+
+// The compile is settled. attempt names the attempt whose object file the
+// client keeps (0: none, e.g. no worker was found). response is the final
+// metadata; it carries object_file only when that attempt was relayed.
+message DirectCompileFinal {
+  int32 attempt = 1;
+  CompileResponse response = 2;
 }
 
 // ============================================================
@@ -488,6 +557,10 @@ service BuildService {
 
   // Legacy C/C++ compilation (backward compatibility)
   rpc Compile(CompileRequest) returns (CompileResponse);
+
+  // Compile with the source sent straight to the worker: the coordinator
+  // assigns attempts on the stream, the client runs them and reports back.
+  rpc CompileDirect(stream DirectCompileMessage) returns (stream DirectCompileDirective);
 
   // Health check
   rpc HealthCheck(HealthRequest) returns (HealthResponse);

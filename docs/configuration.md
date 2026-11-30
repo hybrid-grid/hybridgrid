@@ -264,7 +264,13 @@ hg-worker serve \
   --http-port=9090 \
   --coordinator=localhost:9000 \
   --max-tasks=4 \
-  --capability-refresh=2m   # re-detect toolchains; 0 disables
+  --capability-refresh=2m \
+  --token=$TOKEN --require-lease
+# --capability-refresh re-detects toolchains (0 disables); --require-lease only
+# runs compiles the coordinator scheduled on this worker (needs --token)
+
+# Client: sources go straight to the scheduled worker by default
+hgbuild --direct=false make -j8   # route them through the coordinator instead
 
 # hg-dashboard (standalone web UI)
 hg-dashboard serve \

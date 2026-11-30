@@ -58,7 +58,7 @@ func toolchainRequest(task string, client *toolchain.Identity) *pb.CompileReques
 }
 
 func selectFor(s *Server, req *pb.CompileRequest) dispatchResult {
-	st := newCompileRun(context.Background(), req, "", time.Now())
+	st := newCompileRun(context.Background(), req, sizesOf(req), "", time.Now())
 	return s.dispatchCompile(pb.BuildType_BUILD_TYPE_CPP, req.TargetArch, st.clientOSFilter, st.taskCtx, st.selectionFilter())
 }
 

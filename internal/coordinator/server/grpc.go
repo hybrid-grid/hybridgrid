@@ -347,7 +347,11 @@ type Server struct {
 	// history (nil unless enabled) persists console output and counters.
 	history *historyPersistence
 	// admin is the dashboard's data management (data_admin.go).
-	admin               dataAdmin
+	admin dataAdmin
+	// directAttempts and relayedAttempts count CompileDirect attempts whose
+	// source went straight to the worker or had to be relayed.
+	directAttempts      int64
+	relayedAttempts     int64
 	flutterBuilds       int64
 	flutterCacheHits    int64
 	flutterCacheMisses  int64

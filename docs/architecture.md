@@ -117,6 +117,37 @@ service BuildService {
    Coordinator ──► CLI: CompileResponse
 ```
 
+### Direct Compile (control plane / data plane split)
+
+Since direct compile was added, the coordinator schedules C/C++ compiles but
+the source no longer passes through it. `hgbuild` opens a `CompileDirect`
+stream that carries only metadata; the coordinator runs its usual dispatch
+loop (selection, failover, the compile error retry, quarantine, scheduler
+rewards, task log) and, for each attempt, tells the client which worker to
+use. The client sends the preprocessed source to that worker itself and
+reports the outcome back without the object file:
+
+```
+hgbuild ──start (no source)──────────────► hg-coord
+        ◄──assign {attempt, worker, lease}──
+hgbuild ──Compile (.i + lease)───────────► hg-worker      (data plane)
+hgbuild ──result (no object)─────────────► hg-coord
+        ◄──final {attempt to keep}──────────
+```
+
+- A client that cannot reach the assigned worker (NAT, firewall) relays that
+  attempt's request over the stream and the coordinator forwards it as before.
+- A coordinator without `CompileDirect` is detected once; the client then uses
+  the proxied `Compile` RPC.
+- `hgbuild --direct=false` (or `HG_NO_DIRECT=1`) forces proxied mode.
+- The coordinator signs a lease per attempt (HMAC with `--token`).
+  `hg-worker --require-lease` refuses compiles without a valid lease, so only
+  work the coordinator scheduled runs on the worker. It needs `--token` on
+  both sides.
+- The task log records each compile's `transport`: `direct`, `relay` or `proxy`.
+
+Archive builds (Flutter, Unity, tsc, custom builders) are still proxied.
+
 ## Scheduling Algorithm
 
 ### Power of Two Choices (P2C)

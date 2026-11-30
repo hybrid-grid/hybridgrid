@@ -110,6 +110,31 @@ type compileRun struct {
 	// dispatchErr, when set by dispatchAndForward alongside its failure
 	// response, is returned to the client as the RPC error instead.
 	dispatchErr error
+
+	// sizes of the source the request carries, or, for a direct compile
+	// whose source never reaches the coordinator, the sizes the client
+	// declared.
+	sizes sourceSizes
+	// forward runs one attempt on st.worker. Nil forwards the request
+	// through the coordinator (proxied mode); a direct compile hands the
+	// attempt to the client instead (see grpc_compile_direct.go).
+	forward func(ctx context.Context, st *compileRun) (*pb.CompileResponse, error)
+	// transport is how the last attempt's source reached the worker:
+	// "proxy", "direct" or "relay".
+	transport string
+}
+
+// sourceSizes are the byte sizes of a compile's source.
+type sourceSizes struct {
+	preprocessed int
+	raw          int
+}
+
+func (z sourceSizes) total() int { return z.preprocessed + z.raw }
+
+// sizesOf measures the source a proxied request carries.
+func sizesOf(req *pb.CompileRequest) sourceSizes {
+	return sourceSizes{preprocessed: len(req.PreprocessedSource), raw: len(req.RawSource)}
 }
 
 // excludedWorkers are the workers later dispatches of this request must not
@@ -124,13 +149,13 @@ func (st *compileRun) excludedWorkers() []string {
 
 // newCompileRun builds the request-scoped state, records the upload size
 // metric and opens the scheduler-selection trace event.
-func newCompileRun(ctx context.Context, req *pb.CompileRequest, buildID string, start time.Time) *compileRun {
+func newCompileRun(ctx context.Context, req *pb.CompileRequest, sizes sourceSizes, buildID string, start time.Time) *compileRun {
 	// Determine OS filtering strategy:
 	// - Raw source mode: no OS filter needed, workers with Docker can cross-compile
 	//   using dockcross images. Workers with matching OS use native compiler.
 	// - Preprocessed mode: must match OS since headers are already expanded.
 	clientOSFilter := ""
-	preprocessed := len(req.RawSource) == 0 && len(req.PreprocessedSource) > 0
+	preprocessed := sizes.raw == 0 && sizes.preprocessed > 0
 	var clientToolchain toolchain.Identity
 	if preprocessed {
 		clientOSFilter = req.ClientOs
@@ -140,18 +165,13 @@ func newCompileRun(ctx context.Context, req *pb.CompileRequest, buildID string, 
 	// Select worker with tracing
 	tracing.AddEvent(ctx, "scheduler.select.start")
 	taskCtx := scheduler.TaskContext{
-		SourceSizeBytes:    len(req.PreprocessedSource) + len(req.RawSource),
-		RawSourceSizeBytes: len(req.RawSource),
+		SourceSizeBytes:    sizes.total(),
+		RawSourceSizeBytes: sizes.raw,
 		SourceFilename:     req.SourceFilename,
 		Compiler:           req.Compiler,
 		TaskID:             req.TaskId,
 	}
 	m := metrics.Default()
-	uploadBytes := len(req.PreprocessedSource)
-	if len(req.RawSource) > 0 {
-		uploadBytes = len(req.RawSource)
-	}
-	m.RecordTransfer("upload", float64(uploadBytes))
 
 	return &compileRun{
 		req:            req,
@@ -160,6 +180,7 @@ func newCompileRun(ctx context.Context, req *pb.CompileRequest, buildID string, 
 		m:              m,
 		clientOSFilter: clientOSFilter,
 		taskCtx:        taskCtx,
+		sizes:          sizes,
 
 		preprocessed:    preprocessed,
 		clientToolchain: clientToolchain,
@@ -331,7 +352,14 @@ func (s *Server) bookAndAnnounce(ctx context.Context, span trace.Span, st *compi
 func (s *Server) forwardAttempt(ctx context.Context, st *compileRun) {
 	tracing.AddEvent(ctx, "forward.start")
 	workerCallStart := time.Now()
-	st.resp, st.err = s.forwardCompile(ctx, st.worker, st.req)
+	if st.forward != nil {
+		st.resp, st.err = st.forward(ctx, st)
+	} else {
+		st.transport = "proxy"
+		st.req.Lease = s.signLease(st.req, st.worker)
+		st.m.RecordTransfer("upload", float64(uploadBytes(st.req)))
+		st.resp, st.err = s.forwardCompile(ctx, st.worker, st.req)
+	}
 	st.workerLatency = time.Since(workerCallStart)
 	st.m.RecordWorkerLatency(st.worker.ID, float64(st.workerLatency.Milliseconds()))
 	tracing.AddEvent(ctx, "forward.done")
@@ -450,7 +478,7 @@ func (s *Server) handleNoWorker(ctx context.Context, span trace.Span, st *compil
 		log.Error().Err(err).
 			Str("task_id", req.TaskId).
 			Str("client_os", req.ClientOs).
-			Bool("cross_compile", len(req.RawSource) > 0).
+			Bool("cross_compile", st.sizes.raw > 0).
 			Msg("Dispatch queue timeout exceeded; no worker capacity became available")
 		return loopReturn, s.queueTimeoutResponse(err)
 	}
@@ -459,7 +487,7 @@ func (s *Server) handleNoWorker(ctx context.Context, span trace.Span, st *compil
 	log.Error().Err(err).
 		Str("task_id", req.TaskId).
 		Str("client_os", req.ClientOs).
-		Bool("cross_compile", len(req.RawSource) > 0).
+		Bool("cross_compile", st.sizes.raw > 0).
 		Msg("No worker available")
 	return loopReturn, &pb.CompileResponse{
 		Status:   pb.TaskStatus_STATUS_FAILED,
