@@ -22,7 +22,7 @@ func (s *Server) handleFlutterBuild(ctx context.Context, req *pb.BuildRequest, b
 	flutterVersion := flutterConfig.GetFlutterVersion()
 	cacheKey := cache.FlutterCacheKey(flutterConfig, req.SourceHash, flutterVersion)
 
-	if cached := s.getFlutterCache(cacheKey); cached != nil {
+	if cached := s.getFlutterCache(cacheKey); cached != nil && s.cachedUsable(ctx, cached.response()) {
 		s.recordCacheServed(meta, start, cached.buildTimeMs, &s.flutterCacheHits, &s.flutterBuilds)
 		return cached.response(), nil
 	}
@@ -51,7 +51,7 @@ func (s *Server) handleFlutterBuild(ctx context.Context, req *pb.BuildRequest, b
 	s.countBuild(&s.flutterBuilds)
 	worker, buildResp, err := s.runBuildWithFailover(ctx, buildRun{
 		meta: meta, queueWait: queueWait, filter: filter, label: "flutter",
-		run: forwardArchiveBuild(archiveForwardRequest(req)),
+		run: s.forwardArchiveBuild(archiveForwardRequest(req)),
 	}, worker, conn)
 
 	if err != nil {
@@ -60,7 +60,7 @@ func (s *Server) handleFlutterBuild(ctx context.Context, req *pb.BuildRequest, b
 		return workerErrorResponse(err), nil
 	}
 
-	if buildResp != nil && len(buildResp.Artifacts) > 0 {
+	if buildResp != nil && hasOutputs(buildResp) {
 		s.setFlutterCache(cacheKey, buildResp)
 	}
 

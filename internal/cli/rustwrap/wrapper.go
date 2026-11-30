@@ -4,10 +4,7 @@ import (
 	"archive/tar"
 	"bufio"
 	"bytes"
-	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -21,16 +18,18 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
+	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 	"github.com/h3nr1-d14z/hybridgrid/internal/rustdist"
 )
 
-// maxInputBytes bounds what one crate ships; bigger crates compile
-// locally rather than tie up the network.
-const maxInputBytes = 256 << 20
+// maxInputBytes bounds what one crate's inputs may add up to; bigger
+// crates compile locally. Workers keep inputs by content, so only the
+// ones they lack (usually the crate's own sources) cross the network.
+const maxInputBytes = 1 << 30
 
 // Client sends one rustc task to the coordinator.
 type Client interface {
-	Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResponse, error)
+	BuildProject(ctx context.Context, req *pb.BuildRequest, proj *projectsync.Project) (*projectsync.Result, error)
 	Close() error
 }
 
@@ -162,12 +161,19 @@ func remoteCompile(ctx context.Context, deps Deps, rustc string, inv *invocation
 			}
 		}
 	}
-	archive, err := archiveInputs(inputs)
+	names := make(map[string]string, len(inputs))
+	for _, p := range inputs {
+		names[strings.TrimPrefix(filepath.ToSlash(p), "/")] = p
+	}
+	proj, err := projectsync.FromPaths(names)
 	if err != nil {
 		return nil, "", err
 	}
-	st.inputs, st.bytes = len(inputs), len(archive)
-	sum := sha256.Sum256(archive)
+	if proj.Bytes() > maxInputBytes {
+		return nil, "", fmt.Errorf("inputs exceed %d MiB", maxInputBytes>>20)
+	}
+	proj.Gzip = true
+	st.inputs, st.bytes = len(proj.Files), int(proj.Bytes())
 
 	client, err := deps.NewClient(addr)
 	if err != nil {
@@ -176,12 +182,10 @@ func remoteCompile(ctx context.Context, deps Deps, rustc string, inv *invocation
 	defer client.Close()
 	t = time.Now()
 	defer func() { st.remote = time.Since(t) }()
-	resp, err := client.Build(ctx, &pb.BuildRequest{
+	res, err := client.BuildProject(ctx, &pb.BuildRequest{
 		TaskId:         taskid.NewTaskID(),
 		BuildId:        os.Getenv(taskid.BuildIDEnvVar),
 		BuildType:      pb.BuildType_BUILD_TYPE_RUST,
-		SourceHash:     hex.EncodeToString(sum[:]),
-		SourceArchive:  archive,
 		TimeoutSeconds: 900,
 		Config: &pb.BuildRequest_RustConfig{RustConfig: &pb.RustConfig{
 			RustcArgs:    inv.remoteArgs(cwd, rustdist.RootPlaceholder),
@@ -190,8 +194,13 @@ func remoteCompile(ctx context.Context, deps Deps, rustc string, inv *invocation
 			RustcVersion: version,
 			OutDir:       inv.outDir,
 		}},
-	})
+	}, proj)
 	if err != nil {
+		return nil, "", err
+	}
+	defer res.Remove()
+	resp := res.Response
+	if resp.Artifacts, err = res.ReadOutputs(maxOutputBytes); err != nil {
 		return nil, "", err
 	}
 	return resp, resp.GetWorkerId(), nil
@@ -359,53 +368,6 @@ func rustcEnv(envDeps []string) map[string]string {
 		}
 	}
 	return env
-}
-
-// archiveInputs packs files as gzip tar entries named by their absolute
-// path without the leading separator.
-func archiveInputs(files []string) ([]byte, error) {
-	var buf bytes.Buffer
-	gz, _ := gzip.NewWriterLevel(&buf, gzip.BestSpeed)
-	tw := tar.NewWriter(gz)
-	var total int64
-	for _, p := range files {
-		info, err := os.Stat(p)
-		if err != nil {
-			return nil, fmt.Errorf("input %s: %w", p, err)
-		}
-		if !info.Mode().IsRegular() {
-			continue
-		}
-		if total += info.Size(); total > maxInputBytes {
-			return nil, fmt.Errorf("inputs exceed %d MiB", maxInputBytes>>20)
-		}
-		hdr := &tar.Header{
-			Name:     strings.TrimPrefix(filepath.ToSlash(p), "/"),
-			Mode:     int64(info.Mode().Perm()),
-			Size:     info.Size(),
-			ModTime:  info.ModTime(),
-			Typeflag: tar.TypeReg,
-		}
-		if err := tw.WriteHeader(hdr); err != nil {
-			return nil, err
-		}
-		f, err := os.Open(p)
-		if err != nil {
-			return nil, err
-		}
-		_, err = io.Copy(tw, f)
-		f.Close()
-		if err != nil {
-			return nil, err
-		}
-	}
-	if err := tw.Close(); err != nil {
-		return nil, err
-	}
-	if err := gz.Close(); err != nil {
-		return nil, err
-	}
-	return buf.Bytes(), nil
 }
 
 // extractOutputs writes the worker's outputs (paths relative to the

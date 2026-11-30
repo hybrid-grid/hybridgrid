@@ -4,6 +4,7 @@ package unpack
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"errors"
@@ -26,16 +27,32 @@ var ErrTooLarge = errors.New("build outputs exceed the size limit")
 // goes through an os.Root opened on dir, so no entry can land outside it,
 // neither through ".." nor through a symlink already inside dir.
 func Outputs(archive []byte, dir string) ([]string, error) {
-	return extract(archive, dir, MaxBytes)
+	return extract(bytes.NewReader(archive), dir, MaxBytes)
 }
 
-func extract(archive []byte, dir string, limit int64) ([]string, error) {
-	if len(archive) == 0 {
+// File is Outputs for an archive in a file (a direct build's outputs),
+// streamed from disk.
+func File(path, dir string) ([]string, error) {
+	if path == "" {
 		return nil, nil
 	}
-	var r io.Reader = bytes.NewReader(archive)
-	if bytes.HasPrefix(archive, []byte{0x1f, 0x8b}) {
-		gz, err := gzip.NewReader(r)
+	f, err := os.Open(path) // #nosec G304 -- the outputs file this client spooled
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return extract(f, dir, MaxBytes)
+}
+
+func extract(src io.Reader, dir string, limit int64) ([]string, error) {
+	br := bufio.NewReader(src)
+	magic, _ := br.Peek(2)
+	if len(magic) == 0 {
+		return nil, nil
+	}
+	var r io.Reader = br
+	if bytes.HasPrefix(magic, []byte{0x1f, 0x8b}) {
+		gz, err := gzip.NewReader(br)
 		if err != nil {
 			return nil, fmt.Errorf("failed to open build outputs: %w", err)
 		}

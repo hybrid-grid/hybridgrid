@@ -53,7 +53,7 @@ func TestCollectFlutterArtifactsDropsDuplicateCopies(t *testing.T) {
 	write("build/app/outputs/flutter-apk/app-release.apk", "universal")
 	write("build/app/outputs/flutter-apk/app-arm64-v8a-release.apk", "arm64")
 
-	list, archive, err := collectFlutterArtifacts(workDir, flutterOutputAPK)
+	list, archive, err := collectFlutterArtifacts("", workDir, flutterOutputAPK)
 	if err != nil {
 		t.Fatal(err)
 	}

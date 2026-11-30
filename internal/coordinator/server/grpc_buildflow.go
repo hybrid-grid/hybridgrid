@@ -29,7 +29,10 @@ type buildTaskMeta struct {
 // archiveCacheEntry is the coordinator-side in-memory result of a
 // flutter or unity build.
 type archiveCacheEntry struct {
-	artifacts    []byte
+	artifacts []byte
+	// outputsRef names outputs a worker keeps (a direct build), in place
+	// of artifacts.
+	outputsRef   *pb.OutputsRef
 	artifactList []*pb.ArtifactInfo
 	stdout       string
 	stderr       string
@@ -41,6 +44,7 @@ func newArchiveCacheEntry(resp *pb.BuildResponse) *archiveCacheEntry {
 		stdout:       resp.Stdout,
 		stderr:       resp.Stderr,
 		artifacts:    resp.Artifacts,
+		outputsRef:   cloneOutputsRef(resp.GetOutputsRef()),
 		artifactList: cloneArtifactList(resp.ArtifactList),
 		buildTimeMs:  resp.BuildTimeMs,
 	}
@@ -55,10 +59,18 @@ func (e *archiveCacheEntry) response() *pb.BuildResponse {
 		Stdout:       e.stdout,
 		Stderr:       e.stderr,
 		Artifacts:    append([]byte(nil), e.artifacts...),
+		OutputsRef:   cloneOutputsRef(e.outputsRef),
 		ArtifactList: cloneArtifactList(e.artifactList),
 		BuildTimeMs:  e.buildTimeMs,
 		FromCache:    true,
 	}
+}
+
+func cloneOutputsRef(r *pb.OutputsRef) *pb.OutputsRef {
+	if r == nil {
+		return nil
+	}
+	return &pb.OutputsRef{WorkerId: r.GetWorkerId(), Sha256: r.GetSha256(), Size: r.GetSize()}
 }
 
 // recordCacheServed accounts for a build answered from a coordinator

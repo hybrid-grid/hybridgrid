@@ -30,6 +30,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/security/lease"
 	hgtls "github.com/h3nr1-d14z/hybridgrid/internal/security/tls"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/builders"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/cas"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/executor"
 )
 
@@ -77,6 +78,16 @@ type Config struct {
 	// DepsCacheMaxBytes bounds DepsCacheDir; the least recently used
 	// layers are evicted beyond it (<= 0: unlimited).
 	DepsCacheMaxBytes int64
+
+	// ProjectStoreDir holds the content store of direct project builds
+	// (blobs/) and their build directories (builds/). Empty disables
+	// direct project builds: clients then send whole archives through
+	// the coordinator.
+	ProjectStoreDir string
+	// ProjectStoreMaxBytes bounds the content store (<= 0: unlimited).
+	ProjectStoreMaxBytes int64
+	// MaxProjectBytes bounds one direct build's files (<= 0: unlimited).
+	MaxProjectBytes int64
 }
 
 // maxGRPCMessageSize matches the coordinator's limit: build requests
@@ -113,6 +124,11 @@ type Server struct {
 	capsMu   sync.Mutex
 	builders *builders.Registry
 	deps     *blobcache.Cache
+	// projects is the content store of direct project builds (nil:
+	// disabled); buildsDir holds their build directories.
+	projects  *cas.Store
+	buildsDir string
+	storeLock *os.File
 
 	activeTasks  int64
 	totalTasks   int64
@@ -129,13 +145,15 @@ func New(cfg Config) *Server {
 
 	mgr := executor.NewManager(caps.NativeArch, caps.DockerAvailable, cfg.DockerImages, cfg.DockerToolchains)
 	mgr.SetFlutterGradleCache(cfg.GradleCache)
-	return &Server{
+	srv := &Server{
 		config:       cfg,
 		capabilities: caps,
 		executor:     mgr,
 		builders:     cfg.Builders,
 		deps:         newDepsCache(cfg),
 	}
+	srv.enableProjectStore()
+	return srv
 }
 
 func newDepsCache(cfg Config) *blobcache.Cache {
@@ -425,6 +443,18 @@ func (s *Server) Compile(ctx context.Context, req *pb.CompileRequest) (*pb.Compi
 }
 
 func (s *Server) Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResponse, error) {
+	return s.build(ctx, req, buildInput{})
+}
+
+// buildInput is where a direct project build's sources are and where its
+// outputs go; the zero value means the request's source archive in and
+// the response's artifacts out.
+type buildInput struct {
+	sourceDir   string
+	outputsFile string
+}
+
+func (s *Server) build(ctx context.Context, req *pb.BuildRequest, in buildInput) (*pb.BuildResponse, error) {
 	if req == nil {
 		return nil, status.Error(codes.InvalidArgument, "build request required")
 	}
@@ -432,7 +462,7 @@ func (s *Server) Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResp
 		return nil, status.Error(codes.InvalidArgument, "task_id required")
 	}
 	if req.CustomBuilder != "" {
-		return s.handleCustomBuild(ctx, req)
+		return s.handleCustomBuild(ctx, req, in)
 	}
 
 	var flutterConfig *pb.FlutterConfig
@@ -499,6 +529,8 @@ func (s *Server) Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResp
 		RustConfig:      rustConfig,
 		OpenDeps:        openDeps,
 		SourceArchive:   req.SourceArchive,
+		SourceDir:       in.sourceDir,
+		OutputsFile:     in.outputsFile,
 		TimeoutSeconds:  req.TimeoutSeconds,
 		Timeout:         timeout,
 	})
@@ -548,7 +580,7 @@ func (s *Server) Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResp
 // with the task JSON on stdin, and archive the plugin's declared
 // outputs back as the response artifacts. The plugin's stderr is the
 // console text; its stdout carries the structured result JSON.
-func (s *Server) handleCustomBuild(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResponse, error) {
+func (s *Server) handleCustomBuild(ctx context.Context, req *pb.BuildRequest, in buildInput) (*pb.BuildResponse, error) {
 	if s.builders == nil {
 		return nil, status.Error(codes.Unimplemented, fmt.Sprintf("worker has no plugin builders configured (requested %q)", req.CustomBuilder))
 	}
@@ -574,16 +606,20 @@ func (s *Server) handleCustomBuild(ctx context.Context, req *pb.BuildRequest) (*
 	execCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 
-	workDir, err := os.MkdirTemp("", "hg-builder-")
-	if err != nil {
-		atomic.AddInt64(&s.failedTasks, 1)
-		return &pb.BuildResponse{
-			Status:   pb.TaskStatus_STATUS_FAILED,
-			ExitCode: 1,
-			Stderr:   fmt.Sprintf("failed to create work directory: %v", err),
-		}, nil
+	workDir := in.sourceDir
+	if workDir == "" {
+		var err error
+		workDir, err = os.MkdirTemp("", "hg-builder-")
+		if err != nil {
+			atomic.AddInt64(&s.failedTasks, 1)
+			return &pb.BuildResponse{
+				Status:   pb.TaskStatus_STATUS_FAILED,
+				ExitCode: 1,
+				Stderr:   fmt.Sprintf("failed to create work directory: %v", err),
+			}, nil
+		}
+		defer os.RemoveAll(workDir)
 	}
-	defer os.RemoveAll(workDir)
 
 	if err := executor.ExtractSourceArchive(workDir, req.SourceArchive); err != nil {
 		atomic.AddInt64(&s.failedTasks, 1)
@@ -639,7 +675,7 @@ func (s *Server) handleCustomBuild(ctx context.Context, req *pb.BuildRequest) (*
 	}
 
 	if len(result.Outputs) > 0 {
-		archiveBytes, artifactList, err := executor.ArchivePaths(workDir, result.Outputs)
+		archiveBytes, artifactList, err := archiveBuilderOutputs(in.outputsFile, workDir, result.Outputs)
 		if err != nil {
 			atomic.AddInt64(&s.failedTasks, 1)
 			resp.Stderr = fmt.Sprintf("failed to collect builder outputs: %v", err)
@@ -707,11 +743,19 @@ func (s *Server) GetWorkersForBuild(ctx context.Context, req *pb.WorkersForBuild
 // checkLease enforces RequireLease: the request must carry a lease the
 // coordinator signed for this task on this worker.
 func (s *Server) checkLease(req *pb.CompileRequest) error {
+	return s.checkTaskLease(req.GetTaskId(), req.GetLease())
+}
+
+// checkTaskLease enforces RequireLease for any call naming a task.
+func (s *Server) checkTaskLease(taskID, signed string) error {
 	if !s.config.RequireLease {
 		return nil
 	}
+	return lease.Verify([]byte(s.config.LeaseKey), signed, taskID, s.workerID(), time.Now())
+}
+
+func (s *Server) workerID() string {
 	s.capsMu.Lock()
-	workerID := s.capabilities.GetWorkerId()
-	s.capsMu.Unlock()
-	return lease.Verify([]byte(s.config.LeaseKey), req.GetLease(), req.GetTaskId(), workerID, time.Now())
+	defer s.capsMu.Unlock()
+	return s.capabilities.GetWorkerId()
 }

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
 
 type fakeClient struct {
@@ -19,6 +20,10 @@ type fakeClient struct {
 func (f *fakeClient) Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResponse, error) {
 	f.lastRequest = req
 	return &pb.BuildResponse{Status: pb.TaskStatus_STATUS_COMPLETED}, nil
+}
+
+func (f *fakeClient) BuildProject(ctx context.Context, req *pb.BuildRequest, proj *projectsync.Project) (*projectsync.Result, error) {
+	return projectsync.BuildViaArchive(ctx, req, proj, f.Build)
 }
 
 func (f *fakeClient) Close() error {
@@ -239,14 +244,14 @@ func TestRunBuild_UsesBuildClient(t *testing.T) {
 	}
 
 	req := &pb.BuildRequest{TaskId: "task-123"}
-	resp, err := runBuild(context.Background(), deps, req)
+	res, err := runBuild(context.Background(), deps, req, &projectsync.Project{})
 	if err != nil {
 		t.Fatalf("runBuild failed: %v", err)
 	}
-	if resp == nil {
+	if res == nil || res.Response == nil {
 		t.Fatal("expected response")
 	}
-	if client.lastRequest != req {
+	if client.lastRequest.GetTaskId() != "task-123" {
 		t.Fatal("expected request to be passed to client")
 	}
 }

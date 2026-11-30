@@ -11,8 +11,8 @@ import (
 	"github.com/spf13/cobra"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
-	"github.com/h3nr1-d14z/hybridgrid/internal/cli/sourcearchive"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
+	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
 
 const (
@@ -22,8 +22,9 @@ const (
 	defaultBuildMode = "release"
 )
 
+// BuildClient runs project builds (internal/grpc/client.Client).
 type BuildClient interface {
-	Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResponse, error)
+	BuildProject(ctx context.Context, req *pb.BuildRequest, proj *projectsync.Project) (*projectsync.Result, error)
 	Close() error
 }
 
@@ -96,7 +97,7 @@ func newBuildTargetCmd(outputType string, deps Dependencies) *cobra.Command {
 				return err
 			}
 
-			req, err := buildRequest(projectPath, outputType, mode, strings.TrimSpace(flavor), deps.BuildTimeout)
+			req, proj, err := buildRequest(projectPath, outputType, mode, strings.TrimSpace(flavor), deps.BuildTimeout, outputDir)
 			if err != nil {
 				return err
 			}
@@ -109,18 +110,19 @@ func newBuildTargetCmd(outputType string, deps Dependencies) *cobra.Command {
 				if err != nil {
 					return err
 				}
-				return runDistributedBuild(cmd, deps, req, abiList, outputDir)
+				return runDistributedBuild(cmd, deps, req, proj, abiList, outputDir)
 			}
 
-			resp, err := runBuild(cmd.Context(), deps, req)
+			res, err := runBuild(cmd.Context(), deps, req, proj)
 			if err != nil {
 				return err
 			}
+			defer res.Remove()
 
-			if err := printBuildResult(cmd, resp); err != nil {
+			if err := printBuildResult(cmd, res.Response); err != nil {
 				return err
 			}
-			return saveOutputs(cmd, outputDir, resp)
+			return saveOutputs(cmd, outputDir, res)
 		},
 	}
 
@@ -151,24 +153,25 @@ func normalizeBuildMode(value string) (string, error) {
 	}
 }
 
-func buildRequest(projectPath, outputType, buildMode, flavor string, buildTimeout time.Duration) (*pb.BuildRequest, error) {
-	archive, hash, err := sourcearchive.Create(projectPath, shouldExclude)
-	if err != nil {
-		return nil, err
-	}
-
+// buildRequest describes the build and lists the project's files. The
+// output directory and the local compile cache are left out when they lie
+// inside the project: they hold earlier builds' results, not sources.
+func buildRequest(projectPath, outputType, buildMode, flavor string, buildTimeout time.Duration, outputDir string) (*pb.BuildRequest, *projectsync.Project, error) {
 	mode, err := formatBuildMode(outputType, buildMode)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
+	}
+
+	proj, err := projectsync.FromDir(projectPath, projectsync.Excluding(shouldExclude, projectPath, outputDir, os.Getenv("HG_CACHE_DIR")))
+	if err != nil {
+		return nil, nil, err
 	}
 
 	req := &pb.BuildRequest{
 		TaskId:         taskid.NewTaskID(),
 		BuildId:        taskid.BuildSessionID(),
-		SourceHash:     hash,
 		BuildType:      pb.BuildType_BUILD_TYPE_FLUTTER,
 		TargetPlatform: pb.TargetPlatform_PLATFORM_ANDROID,
-		SourceArchive:  archive,
 		Config: &pb.BuildRequest_FlutterConfig{
 			FlutterConfig: &pb.FlutterConfig{
 				BuildMode: mode,
@@ -181,7 +184,7 @@ func buildRequest(projectPath, outputType, buildMode, flavor string, buildTimeou
 		req.TimeoutSeconds = int32(buildTimeout.Seconds())
 	}
 
-	return req, nil
+	return req, proj, nil
 }
 
 func formatBuildMode(outputType, buildMode string) (string, error) {
@@ -220,7 +223,7 @@ func connect(deps Dependencies) (BuildClient, error) {
 	return c, nil
 }
 
-func runBuild(ctx context.Context, deps Dependencies, req *pb.BuildRequest) (*pb.BuildResponse, error) {
+func runBuild(ctx context.Context, deps Dependencies, req *pb.BuildRequest, proj *projectsync.Project) (*projectsync.Result, error) {
 	c, err := connect(deps)
 	if err != nil {
 		return nil, err
@@ -231,12 +234,12 @@ func runBuild(ctx context.Context, deps Dependencies, req *pb.BuildRequest) (*pb
 		ctx = context.Background()
 	}
 
-	resp, err := c.Build(ctx, req)
+	res, err := c.BuildProject(ctx, req, proj)
 	if err != nil {
 		return nil, fmt.Errorf("build failed: %w", err)
 	}
 
-	return resp, nil
+	return res, nil
 }
 
 func printBuildResult(cmd *cobra.Command, resp *pb.BuildResponse) error {
@@ -268,13 +271,18 @@ func printBuildResult(cmd *cobra.Command, resp *pb.BuildResponse) error {
 	return nil
 }
 
-// saveOutputs writes the response's APK/AAB files into dir when --output
+// saveOutputs writes the build's APK/AAB files into dir when --output
 // was given. Without it the files stay downloadable from the dashboard.
-func saveOutputs(cmd *cobra.Command, dir string, resp *pb.BuildResponse) error {
-	if dir == "" || resp == nil {
+func saveOutputs(cmd *cobra.Command, dir string, res *projectsync.Result) error {
+	if dir == "" || res == nil || res.OutputsPath == "" {
 		return nil
 	}
-	paths, err := extractOutputs(resp.GetArtifacts(), dir)
+	f, err := os.Open(res.OutputsPath)
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	paths, err := extractOutputsFrom(f, dir)
 	if err != nil {
 		return err
 	}
@@ -286,7 +294,7 @@ func saveOutputs(cmd *cobra.Command, dir string, resp *pb.BuildResponse) error {
 
 // runDistributedBuild builds one APK per ABI as parallel tasks of one
 // build and reports each, the wall time, and the serial time it saved.
-func runDistributedBuild(cmd *cobra.Command, deps Dependencies, base *pb.BuildRequest, abis []string, outputDir string) error {
+func runDistributedBuild(cmd *cobra.Command, deps Dependencies, base *pb.BuildRequest, proj *projectsync.Project, abis []string, outputDir string) error {
 	c, err := connect(deps)
 	if err != nil {
 		return err
@@ -299,7 +307,12 @@ func runDistributedBuild(cmd *cobra.Command, deps Dependencies, base *pb.BuildRe
 	}
 	cmd.Printf("Building %d ABIs in parallel (build %s): %s\n", len(abis), base.GetBuildId(), strings.Join(abis, ", "))
 	start := time.Now()
-	results := runDistributed(ctx, c, abiRequests(base, abis))
+	results := runDistributed(ctx, c, abiRequests(base, abis), proj)
+	defer func() {
+		for _, r := range results {
+			r.Res.Remove()
+		}
+	}()
 	wall := time.Since(start)
 
 	var serial time.Duration
@@ -322,7 +335,7 @@ func runDistributedBuild(cmd *cobra.Command, deps Dependencies, base *pb.BuildRe
 			for _, a := range r.Resp.GetArtifactList() {
 				cmd.Printf("      %s (%d bytes)\n", a.GetPath(), a.GetSizeBytes())
 			}
-			if err := saveOutputs(cmd, outputDir, r.Resp); err != nil {
+			if err := saveOutputs(cmd, outputDir, r.Res); err != nil {
 				return err
 			}
 		}

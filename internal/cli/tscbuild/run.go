@@ -13,18 +13,15 @@ import (
 	"sync"
 	"time"
 
-	"google.golang.org/grpc/codes"
-	"google.golang.org/grpc/status"
-
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
-	"github.com/h3nr1-d14z/hybridgrid/internal/cli/sourcearchive"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
 	"github.com/h3nr1-d14z/hybridgrid/internal/depslayer"
+	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
 
-// BuildClient is the coordinator API the build needs.
+// BuildClient runs project builds (internal/grpc/client.Client).
 type BuildClient interface {
-	Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResponse, error)
+	BuildProject(ctx context.Context, req *pb.BuildRequest, proj *projectsync.Project) (*projectsync.Result, error)
 }
 
 // Result is the outcome of one project.
@@ -68,10 +65,13 @@ func (d *deps) archive() ([]byte, error) {
 // built, and writes their outputs back under g.Root. Results come back
 // in g.Projects order.
 func Run(ctx context.Context, client BuildClient, g *Graph, opts Options) ([]Result, error) {
-	var layer *deps
+	// The dependency layer (node_modules) goes by hash, and is archived
+	// only when a receiver lacks it.
+	var layer *projectsync.Deps
 	switch l, err := depslayer.Scan(g.Root); {
 	case err == nil:
-		layer = &deps{layer: l}
+		d := &deps{layer: l}
+		layer = &projectsync.Deps{Hash: l.Hash, Archive: d.archive}
 	case !errors.Is(err, depslayer.ErrNoDeps):
 		return nil, err
 	}
@@ -115,26 +115,27 @@ func Run(ctx context.Context, client BuildClient, g *Graph, opts Options) ([]Res
 			}
 			start := time.Now()
 			rootMu.RLock()
-			archive, hash, err := sourcearchive.Create(g.Root, g.excludeFor(p))
+			proj, err := projectsync.FromDir(g.Root, g.excludeFor(p))
 			rootMu.RUnlock()
 			if err != nil {
 				res.Err = err
 				return
 			}
-			resp, err := buildOne(ctx, client, layer, &pb.BuildRequest{
+			proj.Deps = layer
+			built, err := client.BuildProject(ctx, &pb.BuildRequest{
 				TaskId:         taskid.NewTaskID(),
 				BuildId:        opts.BuildID,
 				BuildType:      pb.BuildType_BUILD_TYPE_NODEJS,
-				SourceHash:     hash,
-				SourceArchive:  archive,
 				Config:         &pb.BuildRequest_NodeConfig{NodeConfig: &pb.NodeConfig{TscProject: p.Config}},
 				TimeoutSeconds: opts.TimeoutSeconds,
-			})
+			}, proj)
 			res.Took = time.Since(start)
 			if err != nil {
 				res.Err = err
 				return
 			}
+			defer built.Remove()
+			resp := built.Response
 			res.Worker = resp.GetWorkerId()
 			res.FromCache = resp.GetFromCache()
 			res.Output = strings.TrimSpace(resp.GetStdout() + "\n" + resp.GetStderr())
@@ -142,8 +143,13 @@ func Run(ctx context.Context, client BuildClient, g *Graph, opts Options) ([]Res
 				res.Err = fmt.Errorf("tsc failed for %s (exit %d)", p.Config, resp.GetExitCode())
 				return
 			}
+			archive, err := built.ReadOutputs(maxOutputBytes)
+			if err != nil {
+				res.Err = err
+				return
+			}
 			rootMu.Lock()
-			res.Files, err = extract(resp.GetArtifacts(), g.Root)
+			res.Files, err = extract(archive, g.Root)
 			rootMu.Unlock()
 			if err != nil {
 				res.Err = err
@@ -159,33 +165,10 @@ func Run(ctx context.Context, client BuildClient, g *Graph, opts Options) ([]Res
 	return out, nil
 }
 
-// buildOne sends the request naming the dependency layer by hash, and
-// resends it with the layer attached if the coordinator lacks it.
-func buildOne(ctx context.Context, client BuildClient, layer *deps, req *pb.BuildRequest) (*pb.BuildResponse, error) {
-	if layer != nil {
-		req.DepsHash = layer.layer.Hash
-	}
-	resp, err := client.Build(ctx, req)
-	if layer == nil || !isMissingDeps(err) {
-		return resp, err
-	}
-	data, aerr := layer.archive()
-	if aerr != nil {
-		return nil, fmt.Errorf("failed to archive node_modules: %w", aerr)
-	}
-	req.DepsArchive = data
-	return client.Build(ctx, req)
-}
-
-func isMissingDeps(err error) bool {
-	st, ok := status.FromError(err)
-	return ok && st.Code() == codes.FailedPrecondition && st.Message() == depslayer.MissingMessage
-}
-
 // excludeFor keeps everything a `tsc -p` of p can read: the whole tree
 // except VCS data, node_modules (sent as the dependency layer) and the
 // directories of projects p does not reference.
-func (g *Graph) excludeFor(p *Project) sourcearchive.ExcludeFunc {
+func (g *Graph) excludeFor(p *Project) projectsync.ExcludeFunc {
 	closure := g.Closure(p)
 	dirs := g.projectDirs(closure)
 	var needed []string

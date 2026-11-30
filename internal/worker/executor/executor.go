@@ -64,6 +64,15 @@ type Request struct {
 	// OpenDeps opens the request's dependency layer (node_modules), or
 	// is nil when the request has none.
 	OpenDeps func() (io.ReadCloser, error)
+
+	// SourceDir is the project already assembled by the server (a direct
+	// project build): executors build in it instead of extracting
+	// SourceArchive, and leave removing it to the server.
+	SourceDir string
+	// OutputsFile, when set, receives the outputs archive, which is then
+	// not returned in Result.ArtifactArchive: outputs of any size never
+	// sit whole in memory.
+	OutputsFile string
 }
 
 // Executor defines the interface for compilation executors.

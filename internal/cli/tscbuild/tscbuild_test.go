@@ -18,6 +18,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/depslayer"
+	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
 
 func write(t *testing.T, root string, files map[string]string) {
@@ -216,6 +217,10 @@ func (c *fakeClient) Build(ctx context.Context, req *pb.BuildRequest) (*pb.Build
 		WorkerId:  "w-" + filepath.Base(dir),
 		Artifacts: outputs(nil, map[string]string{dir + "/dist/index.js": "built " + dir}),
 	}, nil
+}
+
+func (c *fakeClient) BuildProject(ctx context.Context, req *pb.BuildRequest, proj *projectsync.Project) (*projectsync.Result, error) {
+	return projectsync.BuildViaArchive(ctx, req, proj, c.Build)
 }
 
 func indexOf(list []string, s string) int {

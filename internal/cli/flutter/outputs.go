@@ -2,6 +2,7 @@ package flutter
 
 import (
 	"archive/tar"
+	"bufio"
 	"bytes"
 	"compress/gzip"
 	"errors"
@@ -17,23 +18,31 @@ import (
 var outputExts = map[string]bool{".apk": true, ".aab": true}
 
 // extractOutputs writes the APK/AAB files of a worker's artifact archive
-// into dir and returns their paths. The archive is a plain tar (what
-// workers send), or gzip-compressed tar. Entries are written by base name
-// only, so a hostile archive cannot escape dir.
+// into dir and returns their paths; see extractOutputsFrom.
 func extractOutputs(archive []byte, dir string) ([]string, error) {
-	if len(archive) == 0 {
+	return extractOutputsFrom(bytes.NewReader(archive), dir)
+}
+
+// extractOutputsFrom streams the APK/AAB files of an artifact archive into
+// dir and returns their paths. The archive is a plain tar (what workers
+// send), or gzip-compressed tar. Entries are written by base name only, so
+// a hostile archive cannot escape dir.
+func extractOutputsFrom(src io.Reader, dir string) ([]string, error) {
+	br := bufio.NewReader(src)
+	magic, _ := br.Peek(4)
+	if len(magic) == 0 {
 		return nil, nil
 	}
-	var r io.Reader = bytes.NewReader(archive)
+	var r io.Reader = br
 	switch {
-	case bytes.HasPrefix(archive, []byte{0x1f, 0x8b}):
-		gz, err := gzip.NewReader(r)
+	case bytes.HasPrefix(magic, []byte{0x1f, 0x8b}):
+		gz, err := gzip.NewReader(br)
 		if err != nil {
 			return nil, fmt.Errorf("failed to open gzip artifacts: %w", err)
 		}
 		defer gz.Close()
 		r = gz
-	case bytes.HasPrefix(archive, []byte{0x28, 0xb5, 0x2f, 0xfd}):
+	case bytes.HasPrefix(magic, []byte{0x28, 0xb5, 0x2f, 0xfd}):
 		return nil, errors.New("zstd-compressed artifacts are not supported; download them from the dashboard")
 	}
 

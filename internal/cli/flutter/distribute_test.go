@@ -14,6 +14,7 @@ import (
 	"time"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
 
 // tarOf builds a plain tar of name→content entries.
@@ -101,12 +102,16 @@ func (c *concurrencyClient) Build(ctx context.Context, req *pb.BuildRequest) (*p
 	}, nil
 }
 
+func (c *concurrencyClient) BuildProject(ctx context.Context, req *pb.BuildRequest, proj *projectsync.Project) (*projectsync.Result, error) {
+	return projectsync.BuildViaArchive(ctx, req, proj, c.Build)
+}
+
 func (c *concurrencyClient) Close() error { return nil }
 
 func TestRunDistributedRunsInParallelAndKeepsOrder(t *testing.T) {
 	base := &pb.BuildRequest{Config: &pb.BuildRequest_FlutterConfig{FlutterConfig: &pb.FlutterConfig{}}}
 	client := &concurrencyClient{}
-	results := runDistributed(context.Background(), client, abiRequests(base, []string{"android-x64", "android-arm64", "android-arm"}))
+	results := runDistributed(context.Background(), client, abiRequests(base, []string{"android-x64", "android-arm64", "android-arm"}), &projectsync.Project{})
 	if client.peak != 3 {
 		t.Fatalf("peak concurrency = %d, want 3", client.peak)
 	}
@@ -174,6 +179,10 @@ func (c *outputClient) Build(ctx context.Context, req *pb.BuildRequest) (*pb.Bui
 		Artifacts:    tarOf(c.t, map[string]string{"build/" + name: abi}),
 		ArtifactList: []*pb.ArtifactInfo{{Name: name, Path: "build/" + name, SizeBytes: int64(len(abi))}},
 	}, nil
+}
+
+func (c *outputClient) BuildProject(ctx context.Context, req *pb.BuildRequest, proj *projectsync.Project) (*projectsync.Result, error) {
+	return projectsync.BuildViaArchive(ctx, req, proj, c.Build)
 }
 
 func (c *outputClient) Close() error { return nil }

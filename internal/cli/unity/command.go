@@ -11,12 +11,13 @@ import (
 	"github.com/spf13/cobra"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
-	"github.com/h3nr1-d14z/hybridgrid/internal/cli/sourcearchive"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
+	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
 
+// BuildClient runs project builds (internal/grpc/client.Client).
 type BuildClient interface {
-	Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResponse, error)
+	BuildProject(ctx context.Context, req *pb.BuildRequest, proj *projectsync.Project) (*projectsync.Result, error)
 	Close() error
 }
 
@@ -84,22 +85,23 @@ func NewCommand(deps Dependencies) *cobra.Command {
 				backend = "il2cpp"
 			}
 
-			req, err := buildRequest(projectPath, platform, strings.TrimSpace(unityVersion), buildMethod, backend, deps.BuildTimeout)
+			outputDir, _ := cmd.Flags().GetString("output")
+			req, proj, err := buildRequest(projectPath, platform, strings.TrimSpace(unityVersion), buildMethod, backend, deps.BuildTimeout, outputDir)
 			if err != nil {
 				return err
 			}
 
 			req.GetUnityConfig().DistributedIl2Cpp = distributed
-			resp, err := runBuild(cmd.Context(), deps, req)
+			res, err := runBuild(cmd.Context(), deps, req, proj)
 			if err != nil {
 				return err
 			}
+			defer res.Remove()
 
-			if err := printBuildResult(cmd, resp); err != nil {
+			if err := printBuildResult(cmd, res.Response); err != nil {
 				return err
 			}
-			outputDir, _ := cmd.Flags().GetString("output")
-			return saveOutputs(cmd, outputDir, resp)
+			return saveOutputs(cmd, outputDir, res)
 		},
 	}
 
@@ -151,19 +153,20 @@ func normalizeScriptingBackend(value string) (string, error) {
 	}
 }
 
-func buildRequest(projectPath string, platform pb.TargetPlatform, unityVersion, buildMethod, scriptingBackend string, buildTimeout time.Duration) (*pb.BuildRequest, error) {
-	archive, hash, err := sourcearchive.Create(projectPath, shouldExclude)
+// buildRequest describes the build and lists the project's files, leaving
+// out the output directory and the local compile cache when they lie
+// inside the project.
+func buildRequest(projectPath string, platform pb.TargetPlatform, unityVersion, buildMethod, scriptingBackend string, buildTimeout time.Duration, outputDir string) (*pb.BuildRequest, *projectsync.Project, error) {
+	proj, err := projectsync.FromDir(projectPath, projectsync.Excluding(shouldExclude, projectPath, outputDir, os.Getenv("HG_CACHE_DIR")))
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 
 	req := &pb.BuildRequest{
 		TaskId:         taskid.NewTaskID(),
 		BuildId:        taskid.BuildSessionID(),
-		SourceHash:     hash,
 		BuildType:      pb.BuildType_BUILD_TYPE_UNITY,
 		TargetPlatform: platform,
-		SourceArchive:  archive,
 		Config: &pb.BuildRequest_UnityConfig{
 			UnityConfig: &pb.UnityConfig{
 				UnityVersion:     unityVersion,
@@ -178,10 +181,10 @@ func buildRequest(projectPath string, platform pb.TargetPlatform, unityVersion, 
 		req.TimeoutSeconds = int32(buildTimeout.Seconds())
 	}
 
-	return req, nil
+	return req, proj, nil
 }
 
-func runBuild(ctx context.Context, deps Dependencies, req *pb.BuildRequest) (*pb.BuildResponse, error) {
+func runBuild(ctx context.Context, deps Dependencies, req *pb.BuildRequest, proj *projectsync.Project) (*projectsync.Result, error) {
 	if deps.CoordinatorAddr == nil {
 		return nil, fmt.Errorf("coordinator resolver not configured")
 	}
@@ -204,12 +207,12 @@ func runBuild(ctx context.Context, deps Dependencies, req *pb.BuildRequest) (*pb
 		ctx = context.Background()
 	}
 
-	resp, err := c.Build(ctx, req)
+	res, err := c.BuildProject(ctx, req, proj)
 	if err != nil {
 		return nil, fmt.Errorf("build failed: %w", err)
 	}
 
-	return resp, nil
+	return res, nil
 }
 
 func printBuildResult(cmd *cobra.Command, resp *pb.BuildResponse) error {

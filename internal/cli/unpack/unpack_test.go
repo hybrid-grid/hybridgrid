@@ -142,10 +142,28 @@ func TestOutputs_DoesNotFollowSymlinkOutOfDir(t *testing.T) {
 func TestOutputs_SizeLimit(t *testing.T) {
 	archive := tarOf(t, true, entry{name: "a", data: strings.Repeat("x", 600)}, entry{name: "b", data: strings.Repeat("y", 600)})
 
-	if _, err := extract(archive, t.TempDir(), 1000); !errors.Is(err, ErrTooLarge) {
+	if _, err := extract(bytes.NewReader(archive), t.TempDir(), 1000); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("err = %v, want ErrTooLarge", err)
 	}
-	if _, err := extract(archive, t.TempDir(), 1200); err != nil {
+	if _, err := extract(bytes.NewReader(archive), t.TempDir(), 1200); err != nil {
 		t.Fatalf("archive exactly at the limit: %v", err)
+	}
+}
+
+func TestFile_StreamsFromDisk(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "outputs")
+	if err := os.WriteFile(path, tarOf(t, true, entry{name: "Player/game.bin", data: "GAME"}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	files, err := File(path, dir)
+	if err != nil || len(files) != 1 {
+		t.Fatalf("files=%v err=%v", files, err)
+	}
+	if data, _ := os.ReadFile(filepath.Join(dir, "Player", "game.bin")); string(data) != "GAME" {
+		t.Fatalf("content %q", data)
+	}
+	if files, err := File("", dir); files != nil || err != nil {
+		t.Fatal("no outputs file must be a no-op")
 	}
 }

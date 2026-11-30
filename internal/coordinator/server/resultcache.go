@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"compress/gzip"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
@@ -32,8 +33,8 @@ func (s *Server) SetResultCache(store *blobcache.Cache) {
 }
 
 // resultCacheGet returns the stored response for key, marked as served
-// from cache.
-func (s *Server) resultCacheGet(key string) *pb.BuildResponse {
+// from cache, if it can answer this request (see cachedUsable).
+func (s *Server) resultCacheGet(ctx context.Context, key string) *pb.BuildResponse {
 	if s.results == nil || key == "" {
 		return nil
 	}
@@ -49,6 +50,9 @@ func (s *Server) resultCacheGet(key string) *pb.BuildResponse {
 	resp := &pb.BuildResponse{}
 	if err := proto.Unmarshal(data, resp); err != nil {
 		log.Warn().Err(err).Str("key", key).Msg("Corrupt result cache entry ignored")
+		return nil
+	}
+	if !s.cachedUsable(ctx, resp) {
 		return nil
 	}
 	resp.FromCache = true
@@ -74,9 +78,9 @@ func (s *Server) resultCachePut(key string, resp *pb.BuildResponse) {
 // absolute paths, also embedded in the output), the working and output
 // directories, the environment the crate can read, and the content of
 // every input file.
-func rustResultKey(req *pb.BuildRequest) (string, error) {
+func (s *Server) rustResultKey(ctx context.Context, req *pb.BuildRequest) (string, error) {
 	cfg := req.GetRustConfig()
-	digest, err := archiveDigest(req.GetSourceArchive())
+	digest, err := s.sourceDigest(ctx, req)
 	if err != nil {
 		return "", err
 	}
@@ -91,11 +95,11 @@ func rustResultKey(req *pb.BuildRequest) (string, error) {
 // tscResultKey covers a tsc -p task. It is only cacheable with a
 // dependency layer: the layer carries the project's pinned TypeScript,
 // while without one each worker would use whatever tsc it has.
-func tscResultKey(req *pb.BuildRequest) (string, error) {
+func (s *Server) tscResultKey(ctx context.Context, req *pb.BuildRequest) (string, error) {
 	if req.GetDepsHash() == "" {
 		return "", nil
 	}
-	digest, err := archiveDigest(req.GetSourceArchive())
+	digest, err := s.sourceDigest(ctx, req)
 	if err != nil {
 		return "", err
 	}

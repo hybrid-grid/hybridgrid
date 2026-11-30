@@ -70,17 +70,11 @@ func (e *UnityExecutor) Execute(ctx context.Context, req *Request) (*Result, err
 		defer cancel()
 	}
 
-	workDir, err := os.MkdirTemp("", fmt.Sprintf("hg-unity-%s-", req.TaskID))
+	workDir, cleanup, err := prepareWorkDir(req, "unity")
 	if err != nil {
-		return nil, fmt.Errorf("failed to create temp dir: %w", err)
+		return nil, err
 	}
-	defer os.RemoveAll(workDir)
-
-	if len(req.SourceArchive) > 0 {
-		if err := extractSourceArchive(workDir, req.SourceArchive); err != nil {
-			return nil, fmt.Errorf("failed to extract source archive: %w", err)
-		}
-	}
+	defer cleanup()
 
 	logPath := filepath.Join(workDir, "unity-build.log")
 	args, err := buildUnityArgs(req, unityConfig, workDir, logPath)
@@ -176,10 +170,10 @@ func (e *UnityExecutor) Execute(ctx context.Context, req *Request) (*Result, err
 		if err == nil {
 			info := &pb.ArtifactInfo{Name: filepath.Base(path), Path: rel, SizeBytes: size, Checksum: hash}
 			artifacts = []*pb.ArtifactInfo{info}
-			archive, err = archiveArtifacts(workDir, []flutterArtifact{{info: info, absPath: path}})
+			archive, err = archiveArtifacts(req.OutputsFile, workDir, []flutterArtifact{{info: info, absPath: path}})
 		}
 	} else {
-		artifacts, archive, err = collectUnityArtifacts(workDir, req.TargetPlatform)
+		artifacts, archive, err = collectUnityArtifacts(req.OutputsFile, workDir, req.TargetPlatform)
 	}
 	if err != nil {
 		result.Success = false
@@ -258,7 +252,7 @@ func buildTargetToUnityString(target pb.TargetPlatform) (string, error) {
 	}
 }
 
-func collectUnityArtifacts(workDir string, target pb.TargetPlatform) ([]*pb.ArtifactInfo, []byte, error) {
+func collectUnityArtifacts(dst, workDir string, target pb.TargetPlatform) ([]*pb.ArtifactInfo, []byte, error) {
 	searchRoot := filepath.Join(workDir, "Build")
 	if _, err := os.Stat(searchRoot); err != nil {
 		searchRoot = workDir
@@ -312,7 +306,7 @@ func collectUnityArtifacts(workDir string, target pb.TargetPlatform) ([]*pb.Arti
 		return entries[i].info.Path < entries[j].info.Path
 	})
 
-	archive, err := archiveArtifacts(workDir, entries)
+	archive, err := archiveArtifacts(dst, workDir, entries)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to archive artifacts: %w", err)
 	}
@@ -414,8 +408,9 @@ func unityEditorPathPatterns() []string {
 }
 
 // readUnityLog reads the editor log. path is always <workDir>/unity-build.log
-// with workDir a fresh MkdirTemp directory (the tar extractor skips
-// symlinks, so the archive cannot redirect it), never request data.
+// with workDir a fresh MkdirTemp directory or one the worker assembled from
+// regular files (neither the tar extractor nor the content store creates
+// symlinks, so the sources cannot redirect it), never request data.
 func readUnityLog(path string) string {
 	// #nosec G703 -- false positive: path is built by this package from a private temp dir and a constant file name; it is not derived from the request.
 	data, err := os.ReadFile(path)

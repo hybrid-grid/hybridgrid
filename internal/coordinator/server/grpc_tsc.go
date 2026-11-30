@@ -107,17 +107,20 @@ func workerSupportsNode(w *registry.WorkerInfo) bool {
 // forwarded request only for workers not known to hold it, and resent
 // once if the worker reports it missing (e.g. its cache was evicted).
 func (s *Server) handleTscBuild(ctx context.Context, req *pb.BuildRequest, buildID string) (*pb.BuildResponse, error) {
-	if err := s.deps.accept(req); err != nil {
-		return nil, err
+	// A direct build's client sends the layer to the worker itself.
+	if directBuildFrom(ctx) == nil {
+		if err := s.deps.accept(req); err != nil {
+			return nil, err
+		}
 	}
 	start := time.Now()
 	meta := buildTaskMeta{taskID: req.TaskId, buildID: buildID, buildType: "tsc"}
 
-	key, err := tscResultKey(req)
+	key, err := s.tscResultKey(ctx, req)
 	if err != nil {
 		log.Warn().Err(err).Str("task_id", req.TaskId).Msg("tsc task not cacheable")
 	}
-	if cached := s.resultCacheGet(key); cached != nil {
+	if cached := s.resultCacheGet(ctx, key); cached != nil {
 		s.recordCacheServed(meta, start, cached.GetBuildTimeMs())
 		return cached, nil
 	}
@@ -159,6 +162,9 @@ func (s *Server) tscAttempt(req *pb.BuildRequest) workerBuildFunc {
 	return func(ctx context.Context, worker *registry.WorkerInfo, conn *grpc.ClientConn) (*pb.BuildResponse, error) {
 		fwd := archiveForwardRequest(req)
 		fwd.DepsHash = req.GetDepsHash()
+		if directBuildFrom(ctx) != nil {
+			return s.runWorkerBuild(ctx, worker, conn, fwd)
+		}
 		client := pb.NewBuildServiceClient(conn)
 		attach := func() error {
 			data, err := s.deps.layer(req)
