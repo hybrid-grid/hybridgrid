@@ -445,6 +445,13 @@ $\hat\theta_w=A_w^{-1}b_w$ is recomputed when a worker is scored. Because the di
 \section{Evaluation}
 \label{sec:eval}
 
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{fig/hgd/out/thiet-lap-en.pdf}
+\caption{Experimental setup. \textbf{(a)} The five workers are five containers on one host; each block's width is proportional to its CPU quota, and the small squares are slots. In each scenario, two workers (hatched) run \texttt{stress-ng --cpu 3} inside their containers until the session ends; their CPU quota, slot limit and registration are unchanged. \textbf{(b)} A cell is one session of two builds on the same coordinator; learner state carries over from build~1 to build~2, and only build~2 is measured. The background load is triggered at dispatch 101 (S1) or 131 (S2) and confirmed running at dispatches 105--108 or 134--139; for $\gamma=0.80$, 44--46 (S1) or 13--16 (S2) dispatches had taken place after the confirmed onset when build~2 began. The warm-start window 1--100 applies only to HG-LinUCB-D.}
+\label{fig:setup}
+\end{figure*}
+
 \subsection{Setup and protocol}
 \label{sec:setup}
 
@@ -458,7 +465,7 @@ $\hat\theta_w=A_w^{-1}b_w$ is recomputed when a worker is scored. Because the di
 \item \textbf{S2 (partially held-out, 10 blocks):} worker-3 (0.8 CPU) and worker-5 (1.1 CPU) degrade from dispatch 131.
 \end{itemize}
 
-\textbf{Sessions.} Each cell is a session of two consecutive builds on one coordinator. The learner's state carries over from build~1 to build~2: build~1 is a learning build, during which the warm start completes and the degradation begins, and \textbf{build~2 is the measured build}. The coordinator restarts for every cell, so every scheduler starts each session cold. The onset is logged when the background load is confirmed running, at dispatches 105--108 in S1 and 134--139 in S2 across schedulers. For the $\gamma=0.80$ treatment, 44--46 (S1) and 13--16 (S2) dispatches had taken place after the confirmed onset when build~2 began.
+\textbf{Sessions.} Each cell is a session of two consecutive builds on one coordinator. The learner's state carries over from build~1 to build~2: build~1 is a learning build, during which the warm start completes and the degradation begins, and \textbf{build~2 is the measured build}. The coordinator restarts for every cell, so every scheduler starts each session cold. The onset is logged when the background load is confirmed running, at dispatches 105--108 in S1 and 134--139 in S2 across schedulers. For the $\gamma=0.80$ treatment, 44--46 (S1) and 13--16 (S2) dispatches had taken place after the confirmed onset when build~2 began. Figure~\ref{fig:setup} summarises the cluster, the two scenarios and the timeline of one cell.
 
 \textbf{Design and analysis.} Each block ran all five registered schedulers once in a randomised $5\times5$ Latin-square order (each occupies each position exactly once per group of five blocks); the main comparison reports four of them, with the omission explained in Section~\ref{sec:limitations}. A discarded warm-up cell opens each scenario. The primary metric is build-2 elapsed time. For each scenario we compare HG-LinUCB-D ($\gamma=0.80$) against LeastLoaded, SED and $\gamma=0.98$ with \textbf{two-sided} Wilcoxon signed-rank tests~\cite{wilcoxon1945}, with Holm correction~\cite{holm1979} applied separately within each scenario to the original four-comparison family, including the baseline omitted from the main comparison (Section~\ref{sec:limitations}), matched-pairs rank-biserial correlation $r_{\text{rb}}$, and the median per-block difference with a 95\% bootstrap confidence interval (10{,}000 resamples of paired block differences; marginal intervals, not simultaneous Holm-adjusted ones). Percentages are the median paired difference relative to the baseline's median. Cell validity and rerun rules were fixed in the pre-registration; every reported cell completed without failure, rerun or interruption.
 
@@ -534,7 +541,21 @@ S2 & HG-LinUCB-D 0.80 & 19.6 & 29.0 & \textbf{1.8} & 47.6 & \textbf{1.9} & \text
 \end{tabular}
 \end{table*}
 
-\textbf{Where the tasks went.} The allocations differed across policies. \textbf{LeastLoaded} sends about a quarter of the measured build to the degraded pair, because their slots are often free. \textbf{SED} sends more than a third: in S1 the degraded workers are the two with the most advertised CPU, so its capacity weighting points it toward them, and in both scenarios it never uses the two smallest workers. \textbf{$\gamma=0.98$} sends about a third less than LeastLoaded --- \textbf{$\gamma=0.80$} directs nearly the whole measured build to the three healthy workers, including the two smallest workers that SED does not use.
+\textbf{Where the tasks went.} The allocations differed across policies. \textbf{LeastLoaded} sends about a quarter of the measured build to the degraded pair, because their slots are often free. \textbf{SED} sends more than a third: in S1 the degraded workers are the two with the most advertised CPU, so its capacity weighting points it toward them, and in both scenarios it never uses the two smallest workers. \textbf{$\gamma=0.98$} sends about a third less than LeastLoaded --- \textbf{$\gamma=0.80$} directs nearly the whole measured build to the three healthy workers, including the two smallest workers that SED does not use. Figure~\ref{fig:alloc} shows the same data as stacked bars.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{fig/hgd/out/phan-bo-en.pdf}
+\caption{Mean share of the 152 build-2 tasks received by each worker (data from Table~\ref{tab:alloc}). Each bar is one scheduler, split by worker from light (0.5 CPU) to dark (1.1 CPU); hatched segments are degraded workers. The pooled median share sent to the degraded workers is in the last column of Table~\ref{tab:alloc}. D-0.80 and D-0.98 are HG-LinUCB-D with $\gamma=0.80$ and $0.98$; LL is LeastLoaded.}
+\label{fig:alloc}
+\end{figure}
+
+\begin{figure}[!tb]
+\centering
+\includegraphics[width=\columnwidth]{fig/hgd/out/theo-cua-so-en.pdf}
+\caption{Share of dispatches sent to degraded workers in 20-dispatch windows after the confirmed onset: the data of Table~\ref{tab:timeline} drawn as lines. Each point is the median across blocks for one window, not the trajectory of any single block; points are offset slightly along the x-axis so they do not overlap. The grey band marks the window in which build~2 starts. D-0.80 and D-0.98 are HG-LinUCB-D with $\gamma=0.80$ and $0.98$; LL is LeastLoaded.}
+\label{fig:timeline-share}
+\end{figure}
 
 \begin{table*}[t]
 \centering
@@ -558,7 +579,7 @@ S2 & HG-LinUCB-D 0.80 & 15 & \textbf{5} & 0 & 2.5 & 0 & 0 & 0 & 0 \\
 \end{tabular}
 \end{table*}
 
-\textbf{How the allocation changes after the onset.} By dispatches 21--40 after the confirmed onset, the median share under $\gamma=0.80$ was 5\% in both scenarios; later windows ranged from 0--10\% in S1 and 0--2.5\% in S2 (Table~\ref{tab:timeline}). The $\gamma=0.98$ allocation declined more gradually, while LeastLoaded and SED continued to send roughly a quarter or more of their work to the degraded pair. The axis is dispatches, not seconds, and the windows are coarse: the table describes allocation changes, not a formally measured adaptation time.
+\textbf{How the allocation changes after the onset.} By dispatches 21--40 after the confirmed onset, the median share under $\gamma=0.80$ was 5\% in both scenarios; later windows ranged from 0--10\% in S1 and 0--2.5\% in S2 (Table~\ref{tab:timeline}). The $\gamma=0.98$ allocation declined more gradually, while LeastLoaded and SED continued to send roughly a quarter or more of their work to the degraded pair. The axis is dispatches, not seconds, and the windows are coarse: the table describes allocation changes, not a formally measured adaptation time. Figure~\ref{fig:timeline-share} replots Table~\ref{tab:timeline} to show the trend over time.
 
 \textbf{What the learner estimated.} The diagnostic log records each candidate's learned value $\mu_{t,w}=\hat\theta_w^\top x_{t,w}$ at every decision, indexed by its task $t$. For each decision at which both a healthy and a degraded worker were idle, we take the gap between the best healthy and the best degraded learned value:
 \begin{equation}

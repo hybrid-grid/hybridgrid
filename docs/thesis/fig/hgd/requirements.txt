@@ -1,0 +1,4 @@
+# Môi trường sinh hình cho paper HG-LinUCB-D (Python 3.11).
+# python -m venv .venv && .venv/Scripts/pip install -r requirements.txt && python make_figures.py --lang all
+matplotlib==3.9.2
+numpy==2.4.6

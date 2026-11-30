@@ -1,0 +1,11 @@
+# Nguồn: paper-hg-d-vi.md, Mục 8.4. gap = trung vị G_t; n_gap = số quyết định build 2 dùng để tính G_t;
+# flip_pct = % quyết định mà số hạng khám phá đổi người thắng; last_k/last_n = số khối mà tác vụ hoàn tất cuối cùng nằm ở worker suy giảm.
+scenario,scheduler,gap,n_gap,flip_pct,last_k,last_n
+S1,D80,0.0645,2280,2.0,1,15
+S1,D98,0.0196,2166,18.4,12,15
+S1,LL,,,,9,15
+S1,SED,,,,15,15
+S2,D80,0.0600,1513,1.6,3,10
+S2,D98,0.0262,1386,19.7,8,10
+S2,LL,,,,9,10
+S2,SED,,,,10,10

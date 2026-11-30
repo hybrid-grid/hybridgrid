@@ -344,7 +344,11 @@ $\hat\theta_w = A_w^{-1} b_w$ được tính lại khi worker được chấm đ
 - **S1 (chính, 15 khối):** worker-4 (1,0 CPU) và worker-5 (1,1 CPU) — hai worker mạnh nhất, giữ 2,1 trong 4,0 lõi và 5 trong 10 slot của cụm — suy giảm từ dispatch 101.
 - **S2 (giữ lại một phần, 10 khối):** worker-3 (0,8 CPU) và worker-5 (1,1 CPU) suy giảm từ dispatch 131.
 
-**Phiên.** Mỗi ô là một phiên hai build liên tiếp trên cùng coordinator. Trạng thái của bộ học được giữ từ build 1 sang build 2: build 1 là build học, trong đó warm-start kết thúc và sự suy giảm bắt đầu, còn **build 2 là build được đo**. Coordinator khởi động lại cho mỗi ô, nên mọi bộ lập lịch bắt đầu mỗi phiên từ trạng thái lạnh. Thời điểm bắt đầu được ghi khi tải nền được xác nhận đang chạy, tại dispatch 105–108 ở S1 và 134–139 ở S2 trên các bộ lập lịch. Với γ = 0,80, đã có 44–46 (S1) và 13–16 (S2) lần dispatch diễn ra sau thời điểm xác nhận khi build 2 bắt đầu.
+**Phiên.** Mỗi ô là một phiên hai build liên tiếp trên cùng coordinator. Trạng thái của bộ học được giữ từ build 1 sang build 2: build 1 là build học, trong đó warm-start kết thúc và sự suy giảm bắt đầu, còn **build 2 là build được đo**. Coordinator khởi động lại cho mỗi ô, nên mọi bộ lập lịch bắt đầu mỗi phiên từ trạng thái lạnh. Thời điểm bắt đầu được ghi khi tải nền được xác nhận đang chạy, tại dispatch 105–108 ở S1 và 134–139 ở S2 trên các bộ lập lịch. Với γ = 0,80, đã có 44–46 (S1) và 13–16 (S2) lần dispatch diễn ra sau thời điểm xác nhận khi build 2 bắt đầu. Hình 3 tóm tắt cụm, hai kịch bản và dòng thời gian của một ô.
+
+<img src="fig/hgd/out/thiet-lap-vi.svg" width="100%" alt="Hình 3. Thiết lập thí nghiệm: năm worker trên một host, hai kịch bản suy giảm, và dòng thời gian của một ô">
+
+**Hình 3.** Thiết lập thí nghiệm. **(a)** Năm worker là năm container trên cùng một host; chiều rộng mỗi khối tỉ lệ với hạn mức CPU, các ô vuông là slot. Ở mỗi kịch bản, hai worker (ô gạch chéo) chạy `stress-ng --cpu 3` bên trong container tới hết phiên; hạn mức CPU, số slot và thông tin đăng ký của chúng không đổi. **(b)** Một ô thí nghiệm là một phiên hai build trên cùng coordinator; trạng thái học được giữ từ build 1 sang build 2, và chỉ build 2 được đo. Tải nền được kích hoạt tại dispatch 101 (S1) hoặc 131 (S2) và được xác nhận đang chạy tại dispatch 105–108 hoặc 134–139; với γ = 0,80, đã có 44–46 (S1) hoặc 13–16 (S2) dispatch diễn ra sau thời điểm xác nhận khi build 2 bắt đầu. Warm-start 1–100 chỉ áp dụng cho HG-LinUCB-D.
 
 **Thiết kế và phân tích.** Mỗi khối chạy cả năm bộ lập lịch đã đăng ký, mỗi bộ đúng một lần, theo thứ tự hình vuông Latin ngẫu nhiên 5 × 5 (mỗi bộ đứng ở mỗi vị trí đúng một lần trong mỗi nhóm năm khối); phần so sánh chính trình bày bốn bộ, với lý do lược bỏ được giải thích ở Mục 9.3. Mỗi kịch bản mở đầu bằng một ô làm nóng bị loại. Số đo chính là thời gian build 2. Với mỗi kịch bản, chúng tôi so HG-LinUCB-D (γ = 0,80) với LeastLoaded, SED và γ = 0,98 bằng kiểm định Wilcoxon dấu-hạng **hai phía** [18], hiệu chỉnh Holm [19] được áp dụng riêng cho từng kịch bản trên họ bốn so sánh ban đầu, gồm cả baseline được lược khỏi phần so sánh chính (Mục 9.3), hệ số tương quan rank-biserial ghép cặp $r_{\text{rb}}$, và trung vị hiệu theo khối kèm khoảng tin cậy bootstrap 95% (10.000 lần lấy mẫu lại các hiệu ghép cặp theo khối; khoảng biên, không phải khoảng đồng thời đã hiệu chỉnh Holm). Phần trăm là trung vị hiệu ghép cặp chia cho trung vị của baseline. Quy tắc hợp lệ của ô và chạy lại được cố định trong bản đăng ký trước; mọi ô được báo cáo đều hoàn tất mà không có lỗi, chạy lại hay gián đoạn.
 
@@ -401,7 +405,11 @@ Cả hai cấu hình HG-LinUCB-D dùng $\alpha = 0{,}5$, $N = 100$ và $\lambda 
 | | LeastLoaded | 24,3 | 23,3 | **11,7** | 28,0 | **12,6** | 23,7% |
 | | SED | 0,0 | 0,0 | **14,5** | 66,1 | **19,4** | 34,2% |
 
-Cách phân bổ khác nhau giữa các chính sách. **LeastLoaded** gửi khoảng một phần tư build được đo tới cặp worker suy giảm, vì slot của chúng thường trống. **SED** gửi hơn một phần ba: ở S1, hai worker suy giảm là hai worker có nhiều CPU khai báo nhất, nên cách cân theo năng lực hướng nó về phía chúng, và ở cả hai kịch bản nó không bao giờ dùng hai worker nhỏ nhất. **γ = 0,98** gửi ít hơn LeastLoaded khoảng một phần ba. **γ = 0,80** dồn gần như toàn bộ build được đo về ba worker khỏe, kể cả hai worker nhỏ nhất mà SED không dùng.
+Cách phân bổ khác nhau giữa các chính sách. **LeastLoaded** gửi khoảng một phần tư build được đo tới cặp worker suy giảm, vì slot của chúng thường trống. **SED** gửi hơn một phần ba: ở S1, hai worker suy giảm là hai worker có nhiều CPU khai báo nhất, nên cách cân theo năng lực hướng nó về phía chúng, và ở cả hai kịch bản nó không bao giờ dùng hai worker nhỏ nhất. **γ = 0,98** gửi ít hơn LeastLoaded khoảng một phần ba. **γ = 0,80** dồn gần như toàn bộ build được đo về ba worker khỏe, kể cả hai worker nhỏ nhất mà SED không dùng. Hình 4 trình bày cùng số liệu dưới dạng thanh xếp chồng.
+
+<img src="fig/hgd/out/phan-bo-vi.svg" width="640" alt="Hình 4. Tỉ lệ tác vụ build 2 mà mỗi worker nhận, theo bộ lập lịch và kịch bản">
+
+**Hình 4.** Tỉ lệ trung bình của 152 tác vụ build 2 mà mỗi worker nhận (số liệu Bảng 6). Mỗi thanh là một bộ lập lịch, chia theo worker từ nhạt (0,5 CPU) đến đậm (1,1 CPU); đoạn gạch chéo là worker suy giảm. Tỉ lệ trung vị gộp tới worker suy giảm nằm ở cột cuối của Bảng 6. D-0,80 và D-0,98 là HG-LinUCB-D với γ = 0,80 và 0,98; LL là LeastLoaded.
 
 **Phân bổ thay đổi thế nào sau thời điểm bắt đầu.** Bảng 7 theo dõi tỉ lệ gửi tới worker suy giảm theo các cửa sổ 20 dispatch, đếm từ thời điểm xác nhận ($k$ = số thứ tự dispatch trừ dispatch tại thời điểm bắt đầu, tính riêng cho từng ô).
 
@@ -418,7 +426,11 @@ Cách phân bổ khác nhau giữa các chính sách. **LeastLoaded** gửi kho�
 | | LeastLoaded | 25 | 25 | 22,5 | 27,5 | 25 | 25 | 22,5 | 25 |
 | | SED | 45 | 45 | 30 | 32,5 | 32,5 | 25 | 37,5 | 30 |
 
-Tới các dispatch 21–40 sau thời điểm xác nhận, tỉ lệ trung vị của γ = 0,80 là 5% ở cả hai kịch bản; các cửa sổ sau dao động 0–10% ở S1 và 0–2,5% ở S2. Phân bổ của γ = 0,98 giảm từ từ hơn, trong khi LeastLoaded và SED tiếp tục gửi khoảng một phần tư công việc trở lên tới cặp worker suy giảm. Trục là số dispatch chứ không phải giây, và các cửa sổ khá thô: bảng mô tả sự thay đổi phân bổ, không phải một thời gian thích nghi được đo chính thức.
+Tới các dispatch 21–40 sau thời điểm xác nhận, tỉ lệ trung vị của γ = 0,80 là 5% ở cả hai kịch bản; các cửa sổ sau dao động 0–10% ở S1 và 0–2,5% ở S2. Phân bổ của γ = 0,98 giảm từ từ hơn, trong khi LeastLoaded và SED tiếp tục gửi khoảng một phần tư công việc trở lên tới cặp worker suy giảm. Trục là số dispatch chứ không phải giây, và các cửa sổ khá thô: bảng mô tả sự thay đổi phân bổ, không phải một thời gian thích nghi được đo chính thức. Hình 5 vẽ lại Bảng 7 để thấy xu hướng theo thời gian.
+
+<img src="fig/hgd/out/theo-cua-so-vi.svg" width="640" alt="Hình 5. Tỉ lệ dispatch gửi tới worker suy giảm theo các cửa sổ 20 dispatch sau thời điểm xác nhận">
+
+**Hình 5.** Tỉ lệ dispatch gửi tới worker suy giảm theo các cửa sổ 20 dispatch sau thời điểm xác nhận: số liệu của Bảng 7 vẽ thành đường. Mỗi điểm là trung vị qua các khối của một cửa sổ, không phải quỹ đạo của một khối; các điểm được dịch ngang nhẹ để không chồng lên nhau. Nền xám là cửa sổ chứa lúc build 2 bắt đầu. D-0,80 và D-0,98 là HG-LinUCB-D với γ = 0,80 và 0,98; LL là LeastLoaded.
 
 **Bộ học đã ước lượng gì.** Nhật ký chẩn đoán ghi giá trị học được $\mu_{t,w} = \hat\theta_w^\top x_{t,w}$ của từng ứng viên tại mỗi quyết định, đánh chỉ số theo tác vụ $t$. Với mỗi quyết định có cả một worker khỏe và một worker suy giảm cùng rảnh, chúng tôi lấy khoảng cách giữa giá trị học được tốt nhất của nhóm khỏe và của nhóm suy giảm:
 
