@@ -52,8 +52,9 @@ hgbuild (CLI) --gRPC--> hg-coord (Coordinator) --gRPC--> hg-worker (Node 1..N)
 
 Compilation flow (`hgbuild make`/`cc`/`c++`):
 1. Parse compiler args (`internal/compiler`)
-2. Check local content-addressable cache (`internal/cache`, xxhash-keyed) — hit returns immediately
-3. Preprocess locally (`gcc -E`)
+2. Preprocess locally (`gcc -E`)
+3. Check local content-addressable cache (`internal/cache`, xxhash-keyed) — hit returns immediately. The key
+   (`build.CacheKey`) covers the preprocessed source, so header edits miss, plus compiler identity, flags and arch
 4. Send task to coordinator, which schedules it to a worker via P2C (Power of Two Choices) scoring
    (`internal/coordinator/scheduler`) based on registered capabilities (`internal/capability`)
 5. Worker compiles natively or in Docker (`internal/worker/executor`) and returns the artifact

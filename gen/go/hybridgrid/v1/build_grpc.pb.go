@@ -20,6 +20,7 @@ const _ = grpc.SupportPackageIsVersion9
 
 const (
 	BuildService_Handshake_FullMethodName          = "/hybridgrid.v1.BuildService/Handshake"
+	BuildService_Heartbeat_FullMethodName          = "/hybridgrid.v1.BuildService/Heartbeat"
 	BuildService_Build_FullMethodName              = "/hybridgrid.v1.BuildService/Build"
 	BuildService_StreamBuild_FullMethodName        = "/hybridgrid.v1.BuildService/StreamBuild"
 	BuildService_Compile_FullMethodName            = "/hybridgrid.v1.BuildService/Compile"
@@ -37,6 +38,8 @@ const (
 type BuildServiceClient interface {
 	// Worker registration (Worker → Coordinator)
 	Handshake(ctx context.Context, in *HandshakeRequest, opts ...grpc.CallOption) (*HandshakeResponse, error)
+	// Worker liveness ping between handshakes.
+	Heartbeat(ctx context.Context, in *HeartbeatRequest, opts ...grpc.CallOption) (*HeartbeatResponse, error)
 	// Generic build (Multi-Platform)
 	Build(ctx context.Context, in *BuildRequest, opts ...grpc.CallOption) (*BuildResponse, error)
 	// Streaming build for large projects (>10MB)
@@ -72,6 +75,16 @@ func (c *buildServiceClient) Handshake(ctx context.Context, in *HandshakeRequest
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(HandshakeResponse)
 	err := c.cc.Invoke(ctx, BuildService_Handshake_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *buildServiceClient) Heartbeat(ctx context.Context, in *HeartbeatRequest, opts ...grpc.CallOption) (*HeartbeatResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(HeartbeatResponse)
+	err := c.cc.Invoke(ctx, BuildService_Heartbeat_FullMethodName, in, out, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -180,6 +193,8 @@ func (c *buildServiceClient) ReportUsage(ctx context.Context, in *WorkerUsageRep
 type BuildServiceServer interface {
 	// Worker registration (Worker → Coordinator)
 	Handshake(context.Context, *HandshakeRequest) (*HandshakeResponse, error)
+	// Worker liveness ping between handshakes.
+	Heartbeat(context.Context, *HeartbeatRequest) (*HeartbeatResponse, error)
 	// Generic build (Multi-Platform)
 	Build(context.Context, *BuildRequest) (*BuildResponse, error)
 	// Streaming build for large projects (>10MB)
@@ -213,6 +228,9 @@ type UnimplementedBuildServiceServer struct{}
 
 func (UnimplementedBuildServiceServer) Handshake(context.Context, *HandshakeRequest) (*HandshakeResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Handshake not implemented")
+}
+func (UnimplementedBuildServiceServer) Heartbeat(context.Context, *HeartbeatRequest) (*HeartbeatResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method Heartbeat not implemented")
 }
 func (UnimplementedBuildServiceServer) Build(context.Context, *BuildRequest) (*BuildResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method Build not implemented")
@@ -276,6 +294,24 @@ func _BuildService_Handshake_Handler(srv interface{}, ctx context.Context, dec f
 	}
 	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
 		return srv.(BuildServiceServer).Handshake(ctx, req.(*HandshakeRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _BuildService_Heartbeat_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(HeartbeatRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(BuildServiceServer).Heartbeat(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: BuildService_Heartbeat_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(BuildServiceServer).Heartbeat(ctx, req.(*HeartbeatRequest))
 	}
 	return interceptor(ctx, in, info, handler)
 }
@@ -430,6 +466,10 @@ var BuildService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "Handshake",
 			Handler:    _BuildService_Handshake_Handler,
+		},
+		{
+			MethodName: "Heartbeat",
+			Handler:    _BuildService_Heartbeat_Handler,
 		},
 		{
 			MethodName: "Build",

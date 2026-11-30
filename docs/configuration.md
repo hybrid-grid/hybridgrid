@@ -254,7 +254,8 @@ hg-worker serve \
   --grpc-port=50052 \
   --http-port=9090 \
   --coordinator=localhost:9000 \
-  --max-tasks=4
+  --max-tasks=4 \
+  --capability-refresh=2m   # re-detect toolchains; 0 disables
 
 # hg-dashboard (standalone web UI)
 hg-dashboard serve \

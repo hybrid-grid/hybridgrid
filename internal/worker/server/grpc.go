@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -18,6 +19,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/blobcache"
@@ -99,8 +101,10 @@ type Server struct {
 	server       *grpc.Server
 	executor     *executor.Manager
 	capabilities *pb.WorkerCapabilities
-	builders     *builders.Registry
-	deps         *blobcache.Cache
+	// capsMu guards capabilities once the worker runs (RefreshCapabilities).
+	capsMu   sync.Mutex
+	builders *builders.Registry
+	deps     *blobcache.Cache
 
 	activeTasks  int64
 	totalTasks   int64
@@ -164,9 +168,51 @@ func (s *Server) resolveDeps(req *pb.BuildRequest) (func() (io.ReadCloser, error
 	}, nil
 }
 
-// Capabilities returns the worker's capabilities.
+// Capabilities returns the worker's capabilities. Callers may set the
+// identity fields (WorkerId, Version, ...) before the server starts; once
+// it runs, read them through CapabilitiesSnapshot.
 func (s *Server) Capabilities() *pb.WorkerCapabilities {
 	return s.capabilities
+}
+
+// CapabilitiesSnapshot returns a copy of the capabilities to advertise,
+// safe to use while RefreshCapabilities runs.
+func (s *Server) CapabilitiesSnapshot() *pb.WorkerCapabilities {
+	s.capsMu.Lock()
+	defer s.capsMu.Unlock()
+	return proto.Clone(s.capabilities).(*pb.WorkerCapabilities)
+}
+
+// RefreshCapabilities re-detects the installed toolchains (C/C++, Go,
+// Rust, Node.js, Flutter, Unity) and reports whether any changed, e.g. an
+// SDK was installed or a compiler upgraded since the worker started.
+// Hardware, architecture and Docker availability are kept from startup:
+// the executors were built for them.
+func (s *Server) RefreshCapabilities() bool {
+	return s.refreshCapabilities(capability.Detect())
+}
+
+func (s *Server) refreshCapabilities(fresh *pb.WorkerCapabilities) bool {
+	s.capsMu.Lock()
+	defer s.capsMu.Unlock()
+	next := proto.Clone(s.capabilities).(*pb.WorkerCapabilities)
+	next.Cpp = fresh.Cpp
+	next.Go = fresh.Go
+	next.Rust = fresh.Rust
+	next.Nodejs = fresh.Nodejs
+	next.Flutter = fresh.Flutter
+	next.Unity = fresh.Unity
+	if proto.Equal(next, s.capabilities) {
+		return false
+	}
+	// Update in place: callers hold the pointer from Capabilities().
+	s.capabilities.Cpp = next.Cpp
+	s.capabilities.Go = next.Go
+	s.capabilities.Rust = next.Rust
+	s.capabilities.Nodejs = next.Nodejs
+	s.capabilities.Flutter = next.Flutter
+	s.capabilities.Unity = next.Unity
+	return true
 }
 
 // BuilderVersions returns the per-builder content hash map for

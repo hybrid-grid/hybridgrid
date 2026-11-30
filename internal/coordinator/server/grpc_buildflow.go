@@ -220,14 +220,26 @@ func (s *Server) connectFailedResponse(meta buildTaskMeta, start time.Time, work
 // per-type counters in extra. The returned release func undoes the
 // active accounting and must be deferred by the caller.
 func (s *Server) beginWorkerTask(workerID string, extra ...*int64) (release func()) {
-	m := metrics.Default()
+	s.countBuild(extra...)
+	return s.beginWorkerAttempt(workerID)
+}
 
-	atomic.AddInt64(&s.activeTasks, 1)
+// countBuild counts one build in the totals and the per-type counters in
+// extra, once however many workers it runs on.
+func (s *Server) countBuild(extra ...*int64) {
 	atomic.AddInt64(&s.totalTasks, 1)
 	for _, c := range extra {
 		atomic.AddInt64(c, 1)
 	}
+}
 
+// beginWorkerAttempt marks one attempt of a build as running on workerID:
+// the global and per-worker active counters and the active-task gauge. The
+// returned release func undoes them.
+func (s *Server) beginWorkerAttempt(workerID string) (release func()) {
+	m := metrics.Default()
+
+	atomic.AddInt64(&s.activeTasks, 1)
 	val, _ := s.activeTasksByWorker.LoadOrStore(workerID, new(int64))
 	count := atomic.AddInt64(val.(*int64), 1)
 	m.SetActiveTaskCount(workerID, float64(count))
@@ -304,13 +316,18 @@ func buildCompletionEvent(meta buildTaskMeta, workerID string, startedAt, comple
 // success/failure counters, stores console output, and emits the
 // completion event (which carries meta.buildID as given).
 func (s *Server) finishWorkerBuild(meta buildTaskMeta, workerID string, startedAt time.Time, queueWait time.Duration, resp *pb.BuildResponse, err error) {
-	success := buildSucceeded(resp, err)
-
-	s.registry.DecrementTasks(workerID, success, time.Duration(0))
+	s.registry.DecrementTasks(workerID, buildSucceeded(resp, err), time.Duration(0))
 	// A slot just freed — queued cpp Compile() waiters can use it
 	// (ActiveTasks accounting is shared across build types).
 	s.signalDispatchCapacity()
+	s.settleWorkerBuild(meta, workerID, startedAt, queueWait, resp, err)
+}
 
+// settleWorkerBuild is finishWorkerBuild for a build whose registry slot
+// was already released: the success/failure counters, console output and
+// completion event.
+func (s *Server) settleWorkerBuild(meta buildTaskMeta, workerID string, startedAt time.Time, queueWait time.Duration, resp *pb.BuildResponse, err error) {
+	success := buildSucceeded(resp, err)
 	completedAt := time.Now()
 
 	if success {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/rs/zerolog/log"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -135,41 +136,11 @@ func (s *Server) handleTscBuild(ctx context.Context, req *pb.BuildRequest, build
 		return failed, nil
 	}
 
-	release := s.beginWorkerTask(worker.ID)
-	defer release()
-	taskStartTime := time.Now()
-	s.notifyBuildStarted(meta, worker.ID, taskStartTime)
-
-	fwd := archiveForwardRequest(req)
-	fwd.DepsHash = req.GetDepsHash()
-	client := pb.NewBuildServiceClient(conn)
-	attach := func() error {
-		data, err := s.deps.layer(req)
-		if err != nil {
-			return fmt.Errorf("failed to load dependency layer: %w", err)
-		}
-		fwd.DepsArchive = data
-		return nil
-	}
-
-	var buildResp *pb.BuildResponse
-	if fwd.DepsHash != "" && !s.deps.workerHolds(worker.ID, fwd.DepsHash) {
-		err = attach()
-	}
-	if err == nil {
-		buildResp, err = client.Build(ctx, fwd)
-		if isMissingDeps(err) && len(fwd.DepsArchive) == 0 {
-			s.deps.markHeld(worker.ID, fwd.DepsHash, false)
-			if err = attach(); err == nil {
-				buildResp, err = client.Build(ctx, fwd)
-			}
-		}
-	}
-	if err == nil && fwd.DepsHash != "" {
-		s.deps.markHeld(worker.ID, fwd.DepsHash, true)
-	}
-
-	s.finishWorkerBuild(meta, worker.ID, taskStartTime, queueWait, buildResp, err)
+	s.countBuild()
+	worker, buildResp, err := s.runBuildWithFailover(ctx, buildRun{
+		meta: meta, queueWait: queueWait, filter: workerSupportsNode, label: "tsc",
+		run: s.tscAttempt(req),
+	}, worker, conn)
 	if err != nil {
 		log.Error().Err(err).Str("task_id", req.TaskId).Str("worker", worker.ID).Msg("Worker tsc build failed")
 		return workerErrorResponse(err), nil
@@ -179,4 +150,42 @@ func (s *Server) handleTscBuild(ctx context.Context, req *pb.BuildRequest, build
 	}
 	s.resultCachePut(key, buildResp)
 	return buildResp, nil
+}
+
+// tscAttempt runs one tsc build attempt on a worker. The dependency layer
+// is attached only for a worker not known to hold it, and resent once if
+// the worker reports it missing (e.g. its cache was evicted).
+func (s *Server) tscAttempt(req *pb.BuildRequest) workerBuildFunc {
+	return func(ctx context.Context, worker *registry.WorkerInfo, conn *grpc.ClientConn) (*pb.BuildResponse, error) {
+		fwd := archiveForwardRequest(req)
+		fwd.DepsHash = req.GetDepsHash()
+		client := pb.NewBuildServiceClient(conn)
+		attach := func() error {
+			data, err := s.deps.layer(req)
+			if err != nil {
+				return fmt.Errorf("failed to load dependency layer: %w", err)
+			}
+			fwd.DepsArchive = data
+			return nil
+		}
+
+		var err error
+		if fwd.DepsHash != "" && !s.deps.workerHolds(worker.ID, fwd.DepsHash) {
+			if err = attach(); err != nil {
+				return nil, err
+			}
+		}
+		resp, err := client.Build(ctx, fwd)
+		if isMissingDeps(err) && len(fwd.DepsArchive) == 0 {
+			s.deps.markHeld(worker.ID, fwd.DepsHash, false)
+			if err = attach(); err != nil {
+				return nil, err
+			}
+			resp, err = client.Build(ctx, fwd)
+		}
+		if err == nil && fwd.DepsHash != "" {
+			s.deps.markHeld(worker.ID, fwd.DepsHash, true)
+		}
+		return resp, err
+	}
 }

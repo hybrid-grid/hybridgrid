@@ -170,8 +170,8 @@ hgbuild make
     └─► make invokes hgbuild cc/c++ for each file
             │
             ├─► 1. Parse compiler args
-            ├─► 2. Check local cache → hit? return immediately
-            ├─► 3. Preprocess locally (gcc -E)
+            ├─► 2. Preprocess locally (gcc -E)
+            ├─► 3. Check local cache (key = preprocessed source + compiler + flags) → hit? return immediately
             ├─► 4. Send to coordinator → worker compiles
             ├─► 5. If coordinator down → compile locally (fallback)
             └─► 6. Store result in cache
@@ -406,7 +406,7 @@ See [Configuration Reference](docs/configuration.md) for all options.
 
 Workers may not be matching for C++ builds if:
 1. Worker hasn't registered C++ capabilities (check gcc/g++/clang in PATH on worker)
-2. Worker's heartbeat expired (coordinator TTL is 60s by default)
+2. Worker's heartbeat expired (coordinator `--heartbeat-ttl` is 20s by default)
 3. Architecture mismatch and Docker not available
 
 Check coordinator logs:

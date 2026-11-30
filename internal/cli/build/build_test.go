@@ -422,9 +422,9 @@ func TestGenerateCacheKey(t *testing.T) {
 		TargetArch: pb.Architecture_ARCH_X86_64,
 	}
 
-	key1 := svc.generateCacheKey(req, []byte("source code 1"))
-	key2 := svc.generateCacheKey(req, []byte("source code 2"))
-	key3 := svc.generateCacheKey(req, []byte("source code 1"))
+	key1 := CacheKey(req.Args, req.TargetArch, "", []byte("source code 1"), nil)
+	key2 := CacheKey(req.Args, req.TargetArch, "", []byte("source code 2"), nil)
+	key3 := CacheKey(req.Args, req.TargetArch, "", []byte("source code 1"), nil)
 
 	// Different source should produce different keys
 	if key1 == key2 {
@@ -790,7 +790,7 @@ func TestCollectIncludeFiles(t *testing.T) {
 	}
 }
 
-func TestGenerateCacheKeyRaw(t *testing.T) {
+func TestCacheKey_SourceAndPreprocessingOrder(t *testing.T) {
 	tmpDir := t.TempDir()
 	cfg := DefaultConfig()
 	cfg.CacheDir = tmpDir
@@ -812,8 +812,8 @@ func TestGenerateCacheKeyRaw(t *testing.T) {
 		TargetArch: pb.Architecture_ARCH_X86_64,
 	}
 
-	key1 := svc.generateCacheKeyRaw(req, []byte("int main() { return 0; }"))
-	key2 := svc.generateCacheKeyRaw(req, []byte("int main() { return 1; }"))
+	key1 := CacheKey(req.Args, req.TargetArch, "", []byte("int main() { return 0; }"), nil)
+	key2 := CacheKey(req.Args, req.TargetArch, "", []byte("int main() { return 1; }"), nil)
 
 	if key1 == key2 {
 		t.Error("different source should produce different cache keys")
@@ -826,9 +826,9 @@ func TestGenerateCacheKeyRaw(t *testing.T) {
 	first := compiler.Parse([]string{"gcc", "-c", "-D", "FOO", "-U", "FOO", "source.c"})
 	second := compiler.Parse([]string{"gcc", "-c", "-U", "FOO", "-D", "FOO", "source.c"})
 	req.Args = first
-	firstKey := svc.generateCacheKeyRaw(req, []byte("int result;"))
+	firstKey := CacheKey(req.Args, req.TargetArch, "", []byte("int result;"), nil)
 	req.Args = second
-	if firstKey == svc.generateCacheKeyRaw(req, []byte("int result;")) {
+	if firstKey == CacheKey(req.Args, req.TargetArch, "", []byte("int result;"), nil) {
 		t.Error("different preprocessing order must produce different cache keys")
 	}
 }
@@ -1147,30 +1147,46 @@ func TestRemoteCompileRequests_CarryBuildID(t *testing.T) {
 	}
 }
 
-func TestCacheKeyRaw_DistinguishesInputs(t *testing.T) {
+func TestCacheKey_DistinguishesInputs(t *testing.T) {
 	args := &compiler.ParsedArgs{Compiler: "gcc", Flags: []string{"-O2"}, Defines: []string{"A=1"}}
 	src := []byte("int f(void){return 1;}")
+	const gcc13 = "gnu 13.2.0 x86_64-linux-gnu"
+	key := func(a *compiler.ParsedArgs, arch pb.Architecture, id string, unit []byte, inc map[string][]byte) string {
+		return CacheKey(a, arch, id, unit, inc)
+	}
 
-	base := CacheKeyRaw(args, pb.Architecture_ARCH_X86_64, src)
+	base := key(args, pb.Architecture_ARCH_X86_64, gcc13, src, nil)
 	if base == "" {
 		t.Fatal("empty cache key")
 	}
-	if again := CacheKeyRaw(args, pb.Architecture_ARCH_X86_64, src); again != base {
+	if again := key(args, pb.Architecture_ARCH_X86_64, gcc13, src, nil); again != base {
 		t.Fatalf("key not deterministic: %q != %q", base, again)
 	}
 
-	// A wrong-arch or wrong-source hit would silently deliver a bad object,
-	// so neither may collide with the base key.
-	if arm := CacheKeyRaw(args, pb.Architecture_ARCH_ARM64, src); arm == base {
-		t.Fatal("cache key must differ by target arch")
-	}
-	other := []byte("int f(void){return 2;}")
-	if k := CacheKeyRaw(args, pb.Architecture_ARCH_X86_64, other); k == base {
-		t.Fatal("cache key must differ by source")
-	}
+	// Any of these hitting the base key would silently deliver a wrong object.
 	flags := &compiler.ParsedArgs{Compiler: "gcc", Flags: []string{"-O0"}, Defines: []string{"A=1"}}
-	if k := CacheKeyRaw(flags, pb.Architecture_ARCH_X86_64, src); k == base {
-		t.Fatal("cache key must differ by flags")
+	for name, k := range map[string]string{
+		"target arch":      key(args, pb.Architecture_ARCH_ARM64, gcc13, src, nil),
+		"translation unit": key(args, pb.Architecture_ARCH_X86_64, gcc13, []byte("int f(void){return 2;}"), nil),
+		"flags":            key(flags, pb.Architecture_ARCH_X86_64, gcc13, src, nil),
+		"compiler version": key(args, pb.Architecture_ARCH_X86_64, "gnu 14.1.0 x86_64-linux-gnu", src, nil),
+		"include files":    key(args, pb.Architecture_ARCH_X86_64, gcc13, src, map[string][]byte{"inc/v.h": []byte("#define V 1")}),
+	} {
+		if k == base {
+			t.Errorf("cache key must differ by %s", name)
+		}
+	}
+
+	// Raw cross-arch compiles key the project headers by path and content.
+	incA := map[string][]byte{"inc/v.h": []byte("#define V 1"), "inc/w.h": []byte("int w;")}
+	incB := map[string][]byte{"inc/w.h": []byte("int w;"), "inc/v.h": []byte("#define V 2")}
+	incMoved := map[string][]byte{"inc/x.h": []byte("#define V 1"), "inc/w.h": []byte("int w;")}
+	a := key(args, pb.Architecture_ARCH_ARM64, "", src, incA)
+	if a == key(args, pb.Architecture_ARCH_ARM64, "", src, incB) {
+		t.Error("cache key must differ when an include file's content changes")
+	}
+	if a == key(args, pb.Architecture_ARCH_ARM64, "", src, incMoved) {
+		t.Error("cache key must differ when an include file is renamed")
 	}
 }
 

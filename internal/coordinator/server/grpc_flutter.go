@@ -48,15 +48,11 @@ func (s *Server) handleFlutterBuild(ctx context.Context, req *pb.BuildRequest, b
 		return failed, nil
 	}
 
-	release := s.beginWorkerTask(worker.ID, &s.flutterBuilds)
-	defer release()
-
-	taskStartTime := time.Now()
-	s.notifyBuildStarted(meta, worker.ID, taskStartTime)
-
-	buildResp, err := pb.NewBuildServiceClient(conn).Build(ctx, archiveForwardRequest(req))
-
-	s.finishWorkerBuild(meta, worker.ID, taskStartTime, queueWait, buildResp, err)
+	s.countBuild(&s.flutterBuilds)
+	worker, buildResp, err := s.runBuildWithFailover(ctx, buildRun{
+		meta: meta, queueWait: queueWait, filter: filter, label: "flutter",
+		run: forwardArchiveBuild(archiveForwardRequest(req)),
+	}, worker, conn)
 
 	if err != nil {
 		log.Error().Err(err).Str("task_id", req.TaskId).Str("worker", worker.ID).
