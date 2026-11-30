@@ -62,6 +62,8 @@ type Client interface {
 	ListWorkerUsage(ctx context.Context, in *pb.ListTelemetryWorkerUsageRequest, opts ...grpc.CallOption) (*pb.ListTelemetryWorkerUsageResponse, error)
 	ListArtifacts(ctx context.Context, in *pb.ListTelemetryArtifactsRequest, opts ...grpc.CallOption) (*pb.ListTelemetryArtifactsResponse, error)
 	DownloadArtifact(ctx context.Context, in *pb.DownloadTelemetryArtifactRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[pb.TelemetryArtifactChunk], error)
+	GetDataInfo(ctx context.Context, in *pb.GetDataInfoRequest, opts ...grpc.CallOption) (*pb.GetDataInfoResponse, error)
+	ResetData(ctx context.Context, in *pb.ResetDataRequest, opts ...grpc.CallOption) (*pb.ResetDataResponse, error)
 }
 
 // Config holds the standalone dashboard server's configuration.
@@ -162,6 +164,8 @@ func (s *Server) routes() http.Handler {
 	mux.HandleFunc("GET /api/v1/builds/{id}/artifacts", s.handleBuildArtifacts)
 	mux.HandleFunc("GET /api/v1/builds/{id}/artifacts/{name}", s.handleArtifactDownload)
 
+	mux.HandleFunc("GET /api/v1/admin/data", s.handleDataInfo)
+	mux.HandleFunc("POST /api/v1/admin/reset", s.handleDataReset)
 	mux.HandleFunc("/ws", s.handleWebSocket)
 
 	assetsContent, _ := fs.Sub(assetsFS, "web/dist")

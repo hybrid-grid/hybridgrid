@@ -13,6 +13,9 @@ const buttonVariants = cva(
         outline:
           'border border-(--color-hairline-strong) text-(--color-ink-secondary) hover:border-(--color-hairline-strong) hover:text-(--color-ink) hover:bg-(--color-canvas-raised)',
         ghost: 'text-(--color-ink-secondary) hover:bg-(--color-canvas-raised) hover:text-(--color-ink)',
+        danger:
+          'border border-[color-mix(in_oklch,var(--color-status-failed)_45%,transparent)] text-(--color-status-failed) hover:bg-[color-mix(in_oklch,var(--color-status-failed)_10%,transparent)]',
+        dangerSolid: 'bg-(--color-status-failed) text-white hover:opacity-90',
       },
       size: {
         sm: 'h-7 px-2.5',

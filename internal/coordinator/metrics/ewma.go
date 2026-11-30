@@ -60,3 +60,12 @@ func (e *EWMA) IsInitialized() bool {
 	defer e.mu.RUnlock()
 	return e.init
 }
+
+// Restore sets the average to a value saved earlier, as if it had been
+// reached by updates.
+func (e *EWMA) Restore(value float64) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	e.value = value
+	e.init = true
+}

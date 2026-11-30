@@ -12,6 +12,7 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as CacheRouteImport } from './routes/cache'
 import { Route as FailuresRouteImport } from './routes/failures'
+import { Route as SettingsRouteImport } from './routes/settings'
 import { Route as BuildsIndexRouteImport } from './routes/builds.index'
 import { Route as BuildsBuildIdRouteImport } from './routes/builds.$buildId'
 import { Route as TasksIndexRouteImport } from './routes/tasks.index'
@@ -32,6 +33,11 @@ const CacheRoute = CacheRouteImport.update({
 const FailuresRoute = FailuresRouteImport.update({
   id: '/failures',
   path: '/failures',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SettingsRoute = SettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
   getParentRoute: () => rootRouteImport,
 } as any)
 const BuildsIndexRoute = BuildsIndexRouteImport.update({
@@ -69,6 +75,7 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/cache': typeof CacheRoute
   '/failures': typeof FailuresRoute
+  '/settings': typeof SettingsRoute
   '/builds/$buildId': typeof BuildsBuildIdRoute
   '/workers/$workerId': typeof WorkersWorkerIdRoute
   '/builds/': typeof BuildsIndexRoute
@@ -80,6 +87,7 @@ export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/cache': typeof CacheRoute
   '/failures': typeof FailuresRoute
+  '/settings': typeof SettingsRoute
   '/builds/$buildId': typeof BuildsBuildIdRoute
   '/workers/$workerId': typeof WorkersWorkerIdRoute
   '/builds': typeof BuildsIndexRoute
@@ -92,6 +100,7 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/cache': typeof CacheRoute
   '/failures': typeof FailuresRoute
+  '/settings': typeof SettingsRoute
   '/builds/$buildId': typeof BuildsBuildIdRoute
   '/workers/$workerId': typeof WorkersWorkerIdRoute
   '/builds/': typeof BuildsIndexRoute
@@ -105,6 +114,7 @@ export interface FileRouteTypes {
     | '/'
     | '/cache'
     | '/failures'
+    | '/settings'
     | '/builds/$buildId'
     | '/workers/$workerId'
     | '/builds/'
@@ -116,6 +126,7 @@ export interface FileRouteTypes {
     | '/'
     | '/cache'
     | '/failures'
+    | '/settings'
     | '/builds/$buildId'
     | '/workers/$workerId'
     | '/builds'
@@ -127,6 +138,7 @@ export interface FileRouteTypes {
     | '/'
     | '/cache'
     | '/failures'
+    | '/settings'
     | '/builds/$buildId'
     | '/workers/$workerId'
     | '/builds/'
@@ -139,6 +151,7 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   CacheRoute: typeof CacheRoute
   FailuresRoute: typeof FailuresRoute
+  SettingsRoute: typeof SettingsRoute
   BuildsBuildIdRoute: typeof BuildsBuildIdRoute
   WorkersWorkerIdRoute: typeof WorkersWorkerIdRoute
   BuildsIndexRoute: typeof BuildsIndexRoute
@@ -168,6 +181,13 @@ declare module '@tanstack/react-router' {
       path: '/failures'
       fullPath: '/failures'
       preLoaderRoute: typeof FailuresRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/settings': {
+      id: '/settings'
+      path: '/settings'
+      fullPath: '/settings'
+      preLoaderRoute: typeof SettingsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/builds/': {
@@ -219,6 +239,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   CacheRoute: CacheRoute,
   FailuresRoute: FailuresRoute,
+  SettingsRoute: SettingsRoute,
   BuildsBuildIdRoute: BuildsBuildIdRoute,
   WorkersWorkerIdRoute: WorkersWorkerIdRoute,
   BuildsIndexRoute: BuildsIndexRoute,

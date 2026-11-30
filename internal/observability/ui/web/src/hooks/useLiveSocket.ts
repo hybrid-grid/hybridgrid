@@ -55,6 +55,14 @@ export function useLiveSocket(): void {
       if (message.type === 'task_started' || message.type === 'task_completed') {
         pushEvent(message)
         scheduleListRefresh()
+        return
+      }
+      if (message.type === 'data_reset') {
+        // Stored data was deleted (Settings → Reset, maybe in another tab):
+        // drop what this tab still shows and refetch everything.
+        useRealtimeStore.getState().resetData()
+        useUsageStore.getState().reset()
+        queryClient.invalidateQueries()
       }
     }
 

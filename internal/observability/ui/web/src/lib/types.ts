@@ -171,10 +171,27 @@ export interface BuildsResponse extends ListEnvelope {
   builds: BuildInfo[]
 }
 
-export type WsMessageType = 'stats' | 'task_started' | 'task_completed' | 'worker_usage' | 'ping' | 'pong'
+export type WsMessageType = 'stats' | 'task_started' | 'task_completed' | 'worker_usage' | 'data_reset' | 'ping' | 'pong'
 
 export interface WsMessage<T = unknown> {
   type: WsMessageType
   timestamp: number
   data?: T
+}
+
+/** One group of stored data on the Settings page (GET /api/v1/admin/data). */
+export type DataGroupId = 'history' | 'learner' | 'artifacts' | 'caches'
+
+export interface DataGroup {
+  id: DataGroupId
+  /** False when the coordinator does not keep this group (e.g. no artifact dir). */
+  available: boolean
+  stats: Record<string, number>
+  note?: string
+}
+
+export interface DataInfo {
+  database_path: string
+  database_bytes: number
+  groups: DataGroup[]
 }

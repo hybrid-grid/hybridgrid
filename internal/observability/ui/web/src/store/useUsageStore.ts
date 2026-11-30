@@ -6,6 +6,7 @@ interface UsageState {
   /** Recent readings per worker id, oldest first. */
   history: Record<string, UsageSample[]>
   record: (workerId: string, samples: UsageSample[]) => void
+  reset: () => void
 }
 
 /**
@@ -20,4 +21,5 @@ export const useUsageStore = create<UsageState>((set) => ({
       const next = mergeUsage(current, samples)
       return next === current ? state : { history: { ...state.history, [workerId]: next } }
     }),
+  reset: () => set({ history: {} }),
 }))

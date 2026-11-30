@@ -1,5 +1,8 @@
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useRealtimeStore } from '@/store/useRealtimeStore'
+import { useUsageStore } from '@/store/useUsageStore'
 import { ApiError, api } from './api'
+import type { DataGroupId } from './types'
 
 export const queryKeys = {
   stats: ['stats'] as const,
@@ -10,6 +13,37 @@ export const queryKeys = {
   console: (taskId: string) => ['console', taskId] as const,
   // Under ['builds', id] so the live socket's ['builds'] invalidation refreshes it.
   artifacts: (buildId: string) => ['builds', buildId, 'artifacts'] as const,
+  dataInfo: ['admin', 'data'] as const,
+}
+
+export function useDataInfo() {
+  return useQuery({
+    queryKey: queryKeys.dataInfo,
+    queryFn: api.dataInfo,
+    refetchInterval: 10000,
+  })
+}
+
+/**
+ * Forgets everything the dashboard shows after stored data was deleted,
+ * here or in another tab (the "data_reset" socket frame): cached queries,
+ * the live event log, trend samples and usage charts.
+ */
+export function useForgetDashboardData() {
+  const queryClient = useQueryClient()
+  return () => {
+    useRealtimeStore.getState().resetData()
+    useUsageStore.getState().reset()
+    void queryClient.invalidateQueries()
+  }
+}
+
+export function useResetData() {
+  const forget = useForgetDashboardData()
+  return useMutation({
+    mutationFn: ({ groups, confirm }: { groups: DataGroupId[]; confirm: string }) => api.resetData(groups, confirm),
+    onSuccess: forget,
+  })
 }
 
 export function useStats() {

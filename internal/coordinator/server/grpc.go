@@ -300,7 +300,10 @@ type EventNotifier interface {
 type Server struct {
 	pb.UnimplementedBuildServiceServer
 
-	config          Config
+	config Config
+	// server is set by Start, which runs on its own goroutine, and read
+	// by Stop on another; serverMu orders the two.
+	serverMu        sync.Mutex
 	server          *grpc.Server
 	registry        registry.Registry
 	scheduler       scheduler.Scheduler
@@ -337,6 +340,14 @@ type Server struct {
 	failedTasks  int64
 	cacheHits    int64
 	cacheMisses  int64
+	// learnerUpdates counts outcomes fed to a learning scheduler;
+	// learner (nil unless enabled) persists what it learned.
+	learnerUpdates int64
+	learner        *learnerPersistence
+	// history (nil unless enabled) persists console output and counters.
+	history *historyPersistence
+	// admin is the dashboard's data management (data_admin.go).
+	admin dataAdmin
 	// directAttempts and relayedAttempts count CompileDirect attempts whose
 	// source went straight to the worker or had to be relayed.
 	directAttempts      int64
@@ -506,20 +517,46 @@ func (s *Server) Start() error {
 		log.Info().Msg("Request ID interceptor enabled for coordinator gRPC server")
 	}
 
-	s.server = grpc.NewServer(opts...)
-	pb.RegisterBuildServiceServer(s.server, s)
+	srv := grpc.NewServer(opts...)
+	pb.RegisterBuildServiceServer(srv, s)
 	if s.telemetry != nil {
-		pb.RegisterTelemetryServiceServer(s.server, s.telemetry)
+		pb.RegisterTelemetryServiceServer(srv, s.telemetry)
 	}
+	s.serverMu.Lock()
+	s.server = srv
+	s.serverMu.Unlock()
 
 	log.Info().Int("port", s.config.Port).Msg("Coordinator gRPC server starting")
-	return s.server.Serve(lis)
+	return srv.Serve(lis)
 }
+
+// gracefulStopTimeout bounds how long Stop lets in-flight RPCs finish
+// before cutting them off, so no long-lived call can hold a shutdown.
+var gracefulStopTimeout = 30 * time.Second
 
 // Stop gracefully stops the server and releases resources.
 func (s *Server) Stop() {
-	if s.server != nil {
-		s.server.GracefulStop()
+	// Dashboards keep an event stream open for as long as they run; end
+	// those first, or the graceful stop below would wait for them forever.
+	if s.telemetry != nil {
+		s.telemetry.Close()
+	}
+	s.serverMu.Lock()
+	srv := s.server
+	s.serverMu.Unlock()
+	if srv != nil {
+		stopped := make(chan struct{})
+		go func() {
+			srv.GracefulStop()
+			close(stopped)
+		}()
+		select {
+		case <-stopped:
+		case <-time.After(gracefulStopTimeout):
+			log.Warn().Dur("after", gracefulStopTimeout).Msg("In-flight RPCs did not finish; stopping the gRPC server")
+			srv.Stop()
+			<-stopped
+		}
 	}
 	// GracefulStop above waits for in-flight RPCs to finish when this
 	// Server is fronted by its own s.server (the real cmd/hg-coord
@@ -542,6 +579,14 @@ func (s *Server) Stop() {
 	}
 	if s.workerConns != nil {
 		s.workerConns.closeAll()
+	}
+	// After the dispatch loop has drained: no outcome can arrive anymore,
+	// so the final save holds everything learned.
+	if s.learner != nil {
+		s.learner.close()
+	}
+	if s.history != nil {
+		s.history.close(s)
 	}
 	if reg, ok := s.registry.(*registry.InMemoryRegistry); ok {
 		reg.Stop()
