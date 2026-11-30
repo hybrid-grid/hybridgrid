@@ -330,13 +330,17 @@ type Server struct {
 	queuedCompiles   int64
 	dispatchCount    int64
 
-	activeTasks         int64
-	queuedTasks         int64
-	totalTasks          int64
-	successTasks        int64
-	failedTasks         int64
-	cacheHits           int64
-	cacheMisses         int64
+	activeTasks  int64
+	queuedTasks  int64
+	totalTasks   int64
+	successTasks int64
+	failedTasks  int64
+	cacheHits    int64
+	cacheMisses  int64
+	// directAttempts and relayedAttempts count CompileDirect attempts whose
+	// source went straight to the worker or had to be relayed.
+	directAttempts      int64
+	relayedAttempts     int64
 	flutterBuilds       int64
 	flutterCacheHits    int64
 	flutterCacheMisses  int64

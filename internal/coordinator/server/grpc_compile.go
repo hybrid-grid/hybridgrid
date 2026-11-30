@@ -38,12 +38,18 @@ func failureReward(requestTimeout time.Duration) float64 {
 // scheduler reward, task log, counters, events and metrics
 // (grpc_compile_finish.go).
 func (s *Server) Compile(ctx context.Context, req *pb.CompileRequest) (*pb.CompileResponse, error) {
+	return s.compile(ctx, req, sizesOf(req), nil)
+}
+
+// compile runs one compile through the dispatch loop. forward runs each
+// attempt on the selected worker; nil forwards it through the coordinator.
+func (s *Server) compile(ctx context.Context, req *pb.CompileRequest, sizes sourceSizes, forward func(context.Context, *compileRun) (*pb.CompileResponse, error)) (*pb.CompileResponse, error) {
 	buildID := validation.NormalizeBuildID(req.BuildId)
 	start := time.Now()
 
 	// Start tracing span for the coordinator compile flow
 	ctx, span := tracing.StartSpan(ctx, "coordinator.Compile",
-		tracing.WithCompileAttributes(req.TaskId, req.Compiler, req.TargetArch.String(), len(req.PreprocessedSource)+len(req.RawSource)),
+		tracing.WithCompileAttributes(req.TaskId, req.Compiler, req.TargetArch.String(), sizes.total()),
 	)
 	defer span.End()
 
@@ -58,7 +64,8 @@ func (s *Server) Compile(ctx context.Context, req *pb.CompileRequest) (*pb.Compi
 	atomic.AddInt64(&s.queuedTasks, 1)
 	defer atomic.AddInt64(&s.queuedTasks, -1)
 
-	st := newCompileRun(ctx, req, buildID, start)
+	st := newCompileRun(ctx, req, sizes, buildID, start)
+	st.forward = forward
 
 	atomic.AddInt64(&s.activeTasks, 1)
 	defer atomic.AddInt64(&s.activeTasks, -1)
@@ -115,15 +122,27 @@ func (s *Server) forwardCompile(ctx context.Context, worker *registry.WorkerInfo
 
 	client := pb.NewBuildServiceClient(conn)
 
-	// Forward request with timeout. The client may ask for longer than
-	// the configured default (large TU, cross-compile under qemu):
-	// the larger of the two wins, otherwise the flag default applies.
+	timeoutCtx, cancel := context.WithTimeout(ctx, s.compileTimeout(req))
+	defer cancel()
+
+	return client.Compile(timeoutCtx, req)
+}
+
+// compileTimeout bounds one attempt on a worker. The client may ask for
+// longer than the configured default (large TU, cross-compile under qemu):
+// the larger of the two wins, otherwise the flag default applies.
+func (s *Server) compileTimeout(req *pb.CompileRequest) time.Duration {
 	timeout := s.config.RequestTimeout
 	if t := time.Duration(req.GetTimeoutSeconds()) * time.Second; t > timeout {
 		timeout = t
 	}
-	timeoutCtx, cancel := context.WithTimeout(ctx, timeout)
-	defer cancel()
+	return timeout
+}
 
-	return client.Compile(timeoutCtx, req)
+// uploadBytes is how much source a request carries to the worker.
+func uploadBytes(req *pb.CompileRequest) int {
+	if len(req.RawSource) > 0 {
+		return len(req.RawSource)
+	}
+	return len(req.PreprocessedSource)
 }

@@ -315,7 +315,8 @@ func TestDispatch_QuarantineNeverHidesLastWorker(t *testing.T) {
 	s.quarantine.until["worker-a"] = time.Now().Add(time.Hour)
 
 	pre := func(task string) selectionFilter {
-		st := newCompileRun(context.Background(), &pb.CompileRequest{TaskId: task, Compiler: "gcc", PreprocessedSource: []byte("x")}, "", time.Now())
+		req := &pb.CompileRequest{TaskId: task, Compiler: "gcc", PreprocessedSource: []byte("x")}
+		st := newCompileRun(context.Background(), req, sizesOf(req), "", time.Now())
 		return st.selectionFilter()
 	}
 	res := s.dispatchCompile(pb.BuildType_BUILD_TYPE_CPP, pb.Architecture_ARCH_X86_64, "", taskContextFor(1), pre("t1"))
@@ -346,7 +347,7 @@ func TestRecordRetryVerdict_NeverQuarantinesLastEligibleWorker(t *testing.T) {
 	wb, _ := s.registry.Get("worker-b")
 
 	req := &pb.CompileRequest{TaskId: "t", Compiler: "gcc", PreprocessedSource: []byte("x")}
-	st := newCompileRun(context.Background(), req, "", time.Now())
+	st := newCompileRun(context.Background(), req, sizesOf(req), "", time.Now())
 	st.worker = wb
 	st.retry = &compileRetry{first: compileAttempt{worker: wa, resp: compileErrorResponse("e")}}
 

@@ -27,6 +27,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/depslayer"
 	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/interceptors"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/tracing"
+	"github.com/h3nr1-d14z/hybridgrid/internal/security/lease"
 	hgtls "github.com/h3nr1-d14z/hybridgrid/internal/security/tls"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/builders"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/executor"
@@ -57,6 +58,13 @@ type Config struct {
 	// aarch64-linux-gnu-gcc for cross images whose plain gcc targets
 	// the host. Empty keeps the client-requested compiler.
 	DockerToolchains map[pb.Architecture]string
+
+	// LeaseKey is the cluster auth token the coordinator signs leases
+	// with. RequireLease makes Compile refuse requests without a valid
+	// lease for this worker, so in direct mode only compiles the
+	// coordinator scheduled here run (see internal/security/lease).
+	LeaseKey     string
+	RequireLease bool
 
 	// GradleCache points Flutter builds at the coordinator's shared
 	// Gradle remote build cache (zero value: off).
@@ -298,6 +306,12 @@ func (s *Server) Compile(ctx context.Context, req *pb.CompileRequest) (*pb.Compi
 	if req.TaskId == "" {
 		span.SetStatus(otelcodes.Error, "task_id required")
 		return nil, status.Error(codes.InvalidArgument, "task_id required")
+	}
+
+	if err := s.checkLease(req); err != nil {
+		span.SetStatus(otelcodes.Error, "lease rejected")
+		log.Warn().Err(err).Str("task_id", req.TaskId).Msg("Compile rejected: no valid lease")
+		return nil, status.Errorf(codes.PermissionDenied, "compile not scheduled here: %v", err)
 	}
 
 	// Check concurrency limit
@@ -688,4 +702,16 @@ func (s *Server) GetWorkerStatus(ctx context.Context, req *pb.WorkerStatusReques
 // GetWorkersForBuild not applicable for workers.
 func (s *Server) GetWorkersForBuild(ctx context.Context, req *pb.WorkersForBuildRequest) (*pb.WorkersForBuildResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "not applicable for workers")
+}
+
+// checkLease enforces RequireLease: the request must carry a lease the
+// coordinator signed for this task on this worker.
+func (s *Server) checkLease(req *pb.CompileRequest) error {
+	if !s.config.RequireLease {
+		return nil
+	}
+	s.capsMu.Lock()
+	workerID := s.capabilities.GetWorkerId()
+	s.capsMu.Unlock()
+	return lease.Verify([]byte(s.config.LeaseKey), req.GetLease(), req.GetTaskId(), workerID, time.Now())
 }

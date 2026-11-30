@@ -43,6 +43,7 @@ var (
 	version           = "v0.0.0-dev"
 	cfgFile           string
 	coordinator       string
+	direct            bool
 	insecure          bool
 	noFallback        bool
 	timeout           time.Duration
@@ -201,6 +202,7 @@ Environment:
 	rootCmd.PersistentFlags().StringVarP(&coordinator, "coordinator", "C", "", "coordinator address (auto-discover if empty)")
 	rootCmd.PersistentFlags().BoolVar(&insecure, "insecure", true, "use insecure connection")
 	rootCmd.PersistentFlags().BoolVar(&noFallback, "no-fallback", false, "disable local fallback when coordinator is unavailable")
+	rootCmd.PersistentFlags().BoolVar(&direct, "direct", true, "send compile sources straight to the scheduled worker; false routes them through the coordinator (env "+noDirectEnv+"=1)")
 	rootCmd.PersistentFlags().DurationVar(&timeout, "timeout", 2*time.Minute, "connection timeout")
 	rootCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "verbose output")
 	rootCmd.PersistentFlags().StringVar(&tlsCert, "tls-cert", "", "Path to TLS certificate file (PEM format)")
@@ -1801,6 +1803,9 @@ func wrapBuildCommand(command string, args []string) error {
 	if !fallbackEnabled() {
 		env = setEnv(env, noFallbackEnv, "1")
 	}
+	if !directEnabled() {
+		env = setEnv(env, noDirectEnv, "1")
+	}
 
 	// Pass through verbose flag
 	if verbose {
@@ -1940,6 +1945,15 @@ func workerTimeout() time.Duration {
 	return defaultWorkerTimeout
 }
 
+// noDirectEnv turns direct compiles off for wrapped compiler invocations,
+// which do not see hgbuild's own flags.
+const noDirectEnv = "HG_NO_DIRECT"
+
+// directEnabled reports whether compile sources go straight to workers.
+func directEnabled() bool {
+	return direct && strings.TrimSpace(os.Getenv(noDirectEnv)) == ""
+}
+
 func fallbackEnabled() bool {
 	if noFallback {
 		return false
@@ -1956,6 +1970,7 @@ func newClientConfig(address string, requestTimeout time.Duration) client.Config
 		Insecure:      insecure,
 		Timeout:       requestTimeout,
 		EnableTracing: tracingEnable,
+		DisableDirect: !directEnabled(),
 	}
 
 	if tlsCert != "" && tlsKey != "" {
