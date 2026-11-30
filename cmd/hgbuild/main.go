@@ -1,12 +1,9 @@
 package main
 
 import (
-	"archive/tar"
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -29,6 +26,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/tscbuild"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/unity"
+	"github.com/h3nr1-d14z/hybridgrid/internal/cli/unpack"
 	"github.com/h3nr1-d14z/hybridgrid/internal/compiler"
 	"github.com/h3nr1-d14z/hybridgrid/internal/config"
 	"github.com/h3nr1-d14z/hybridgrid/internal/discovery/mdns"
@@ -808,7 +806,7 @@ func runCustomBuild(builderID string, args []string) error {
 	if v := strings.TrimSpace(os.Getenv("HG_OUTPUT_DIR")); v != "" {
 		outDir = v // set by hgbuild run for a target's output
 	}
-	if err := extractArtifactArchive(outDir, resp.Artifacts); err != nil {
+	if _, err := unpack.Outputs(resp.Artifacts, outDir); err != nil {
 		return fmt.Errorf("failed to unpack artifacts: %w", err)
 	}
 	fmt.Printf("Artifacts written to %s:\n", outDir)
@@ -820,52 +818,6 @@ func runCustomBuild(builderID string, args []string) error {
 		fmt.Printf("  %-40s %8d bytes  sha256:%s…\n", a.Path, a.SizeBytes, checksum)
 	}
 	return nil
-}
-
-// extractArtifactArchive unpacks a plain-tar artifact archive into dir,
-// refusing entries that escape dir (path traversal).
-func extractArtifactArchive(dir string, data []byte) error {
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	absDir, err := filepath.Abs(dir)
-	if err != nil {
-		return err
-	}
-	reader := tar.NewReader(bytes.NewReader(data))
-	for {
-		header, err := reader.Next()
-		if err == io.EOF {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if header.Typeflag != tar.TypeReg {
-			continue
-		}
-		target := filepath.Join(absDir, filepath.Clean(filepath.FromSlash(header.Name)))
-		if !strings.HasPrefix(target, absDir+string(os.PathSeparator)) {
-			return fmt.Errorf("artifact %q escapes the output directory", header.Name)
-		}
-		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
-			return err
-		}
-		if err := writeTarFile(target, reader, header); err != nil {
-			return err
-		}
-	}
-}
-
-// writeTarFile streams one tar entry to disk with its declared mode.
-func writeTarFile(target string, reader io.Reader, header *tar.Header) error {
-	file, err := os.OpenFile(target, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, os.FileMode(header.Mode&0o777))
-	if err != nil {
-		return err
-	}
-	defer file.Close()
-	_, err = io.Copy(file, reader)
-	return err
 }
 
 // detectCompiler returns an appropriate compiler based on file extension.
