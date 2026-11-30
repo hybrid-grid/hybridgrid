@@ -44,19 +44,18 @@ func (e *TscExecutor) Execute(ctx context.Context, req *Request) (*Result, error
 		return nil, err
 	}
 
-	workDir, err := os.MkdirTemp("", fmt.Sprintf("hg-tsc-%s-", req.TaskID))
+	workDir, cleanup, err := prepareWorkDir(req, "tsc")
 	if err != nil {
-		return nil, fmt.Errorf("failed to create temp dir: %w", err)
+		return nil, err
 	}
-	defer os.RemoveAll(workDir)
+	defer cleanup()
 
+	// node_modules comes from the dependency layer; the sources never
+	// carry it (the client leaves it out).
 	if req.OpenDeps != nil {
 		if err := extractDeps(req.OpenDeps, workDir); err != nil {
 			return nil, err
 		}
-	}
-	if err := extractSourceArchive(workDir, req.SourceArchive); err != nil {
-		return nil, fmt.Errorf("failed to extract source: %w", err)
 	}
 	if _, err := os.Stat(filepath.Join(workDir, project)); err != nil {
 		return nil, fmt.Errorf("tsc project %s not in the source archive", project)
@@ -108,7 +107,7 @@ func (e *TscExecutor) Execute(ctx context.Context, req *Request) (*Result, error
 			absPath: abs,
 		})
 	}
-	archive, err := archiveArtifacts(workDir, entries)
+	archive, err := archiveArtifacts(req.OutputsFile, workDir, entries)
 	if err != nil {
 		return nil, fmt.Errorf("failed to archive outputs: %w", err)
 	}

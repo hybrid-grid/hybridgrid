@@ -61,7 +61,10 @@ my_flutter_app/
 The project directory is archived and sent to workers. Ensure:
 - `pubspec.yaml` exists and is valid
 - `android/` directory contains Gradle build configuration
-- No extremely large files (>100MB) in the project root
+- Large projects are fine: the project is sent file by file, only the files the
+  worker does not already hold, up to the worker's `--max-project-mb`
+  (default 10 GiB). The output directory (`-o`) and the local compile cache are
+  left out when they lie inside the project
 
 ---
 

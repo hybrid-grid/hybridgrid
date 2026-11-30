@@ -3,17 +3,17 @@ package unity
 import (
 	"github.com/spf13/cobra"
 
-	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/unpack"
+	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
 
 // saveOutputs writes the player files of a completed build into dir,
 // keeping their paths (a player is a directory tree, not one file).
-func saveOutputs(cmd *cobra.Command, dir string, resp *pb.BuildResponse) error {
-	if dir == "" || resp == nil {
+func saveOutputs(cmd *cobra.Command, dir string, res *projectsync.Result) error {
+	if dir == "" || res == nil {
 		return nil
 	}
-	files, err := unpack.Outputs(resp.GetArtifacts(), dir)
+	files, err := unpack.File(res.OutputsPath, dir)
 	if err != nil {
 		return err
 	}

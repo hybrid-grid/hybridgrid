@@ -39,11 +39,11 @@ func (s *Server) handleRustBuild(ctx context.Context, req *pb.BuildRequest, buil
 	meta := buildTaskMeta{taskID: req.TaskId, buildID: buildID, buildType: "rust"}
 	filter := rustcWorkerFilter(req.GetRustConfig().GetRustcVersion())
 
-	key, err := rustResultKey(req)
+	key, err := s.rustResultKey(ctx, req)
 	if err != nil {
 		log.Warn().Err(err).Str("task_id", req.TaskId).Msg("Rust task not cacheable")
 	}
-	if cached := s.resultCacheGet(key); cached != nil {
+	if cached := s.resultCacheGet(ctx, key); cached != nil {
 		s.recordCacheServed(meta, start, cached.GetBuildTimeMs())
 		return cached, nil
 	}
@@ -73,7 +73,7 @@ func (s *Server) handleRustBuild(ctx context.Context, req *pb.BuildRequest, buil
 	s.notifyBuildStarted(meta, worker.ID, taskStartTime)
 
 	fwd := archiveForwardRequest(req)
-	buildResp, err := pb.NewBuildServiceClient(conn).Build(ctx, fwd)
+	buildResp, err := s.runWorkerBuild(ctx, worker, conn, fwd)
 	s.finishWorkerBuild(meta, worker.ID, taskStartTime, queueWait, buildResp, err)
 	if err != nil {
 		log.Warn().Err(err).Str("task_id", req.TaskId).Str("worker", worker.ID).Msg("Remote rustc failed; client compiles locally")

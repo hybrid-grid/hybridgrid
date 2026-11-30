@@ -243,6 +243,11 @@ It executes build tasks received from the coordinator.`,
 			cfg.DepsCacheDir, _ = cmd.Flags().GetString("deps-cache-dir")
 			depsMaxMB, _ := cmd.Flags().GetInt64("deps-cache-max-mb")
 			cfg.DepsCacheMaxBytes = depsMaxMB << 20
+			cfg.ProjectStoreDir, _ = cmd.Flags().GetString("project-store-dir")
+			storeMaxMB, _ := cmd.Flags().GetInt64("project-store-max-mb")
+			cfg.ProjectStoreMaxBytes = storeMaxMB << 20
+			projectMaxMB, _ := cmd.Flags().GetInt64("max-project-mb")
+			cfg.MaxProjectBytes = projectMaxMB << 20
 			gradleCacheURL, _ := cmd.Flags().GetString("gradle-cache-url")
 			if gradleCacheURL == "" {
 				gradleCacheURL = os.Getenv("HG_GRADLE_CACHE_URL")
@@ -425,6 +430,9 @@ It executes build tasks received from the coordinator.`,
 	serveCmd.Flags().String("tls-ca", "", "Path to CA certificate for client verification (mTLS)")
 	serveCmd.Flags().String("deps-cache-dir", defaultDepsCacheDir(), "Keep dependency layers (node_modules) received for TypeScript builds here, so each is transferred once")
 	serveCmd.Flags().Int64("deps-cache-max-mb", 10240, "Dependency layer cache size in MiB; least recently used layers are evicted beyond it")
+	serveCmd.Flags().String("project-store-dir", defaultCacheSubdir("projects"), "Keep the files of direct project builds (Flutter, Unity, tsc, rustc, plugin builders) here by content, so a rebuild receives only changed files (empty disables direct project builds)")
+	serveCmd.Flags().Int64("project-store-max-mb", 20480, "Project store size in MiB; least recently used files and outputs are evicted beyond it")
+	serveCmd.Flags().Int64("max-project-mb", 10240, "Largest project one direct build may send, in MiB")
 	serveCmd.Flags().String("gradle-cache-url", "", "Gradle remote build cache for Flutter builds, e.g. http://<coordinator>:8080/cache/gradle/ (env HG_GRADLE_CACHE_URL; empty disables)")
 	serveCmd.Flags().String("builder-dir", "", "Directory containing plugin builder executables (hg-exec-<id>)")
 	serveCmd.Flags().String("docker-image-x86", "", "Override compile image for x86_64 targets (default: dockcross/linux-x64)")
@@ -464,9 +472,14 @@ func getOutboundIP(target string) string {
 
 // defaultDepsCacheDir is <user cache dir>/hybridgrid/deps.
 func defaultDepsCacheDir() string {
+	return defaultCacheSubdir("deps")
+}
+
+// defaultCacheSubdir is <user cache dir>/hybridgrid/<name>.
+func defaultCacheSubdir(name string) string {
 	base, err := os.UserCacheDir()
 	if err != nil {
 		base = os.TempDir()
 	}
-	return filepath.Join(base, "hybridgrid", "deps")
+	return filepath.Join(base, "hybridgrid", name)
 }

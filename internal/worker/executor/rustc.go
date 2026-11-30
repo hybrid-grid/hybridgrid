@@ -76,19 +76,15 @@ func (e *RustcExecutor) Execute(ctx context.Context, req *Request) (*Result, err
 		return nil, ErrRustcMismatch
 	}
 
-	tmp, err := os.MkdirTemp("", fmt.Sprintf("hg-rustc-%s-", req.TaskID))
+	tmp, cleanup, err := prepareWorkDir(req, "rustc")
 	if err != nil {
-		return nil, fmt.Errorf("failed to create temp dir: %w", err)
+		return nil, fmt.Errorf("failed to prepare inputs: %w", err)
 	}
-	defer os.RemoveAll(tmp)
+	defer cleanup()
 	// rustc reports canonical paths (/private/var/... on macOS).
 	work, err := filepath.EvalSymlinks(tmp)
 	if err != nil {
 		return nil, err
-	}
-
-	if err := extractSourceArchive(work, req.SourceArchive); err != nil {
-		return nil, fmt.Errorf("failed to extract inputs: %w", err)
 	}
 	outDir := filepath.Join(work, cfg.GetOutDir())
 	cwd := filepath.Join(work, cfg.GetCwd())
@@ -157,7 +153,7 @@ func (e *RustcExecutor) Execute(ctx context.Context, req *Request) (*Result, err
 			absPath: abs,
 		})
 	}
-	archive, err := archiveArtifacts(outDir, entries)
+	archive, err := archiveArtifacts(req.OutputsFile, outDir, entries)
 	if err != nil {
 		return nil, fmt.Errorf("failed to archive outputs: %w", err)
 	}

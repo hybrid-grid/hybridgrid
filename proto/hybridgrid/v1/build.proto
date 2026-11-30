@@ -346,6 +346,141 @@ message BuildResponse {
   int64 queue_time_ms = 8;
   string worker_id = 9;
   bool from_cache = 10;
+
+  // Direct project builds: the outputs stay in this worker's content
+  // store instead of travelling in artifacts. Set on worker responses to
+  // RunBuild and on coordinator cache entries that point at a worker.
+  OutputsRef outputs_ref = 11;
+}
+
+// ============================================================
+// Direct project builds (content-addressed sync, chunked streams)
+// ============================================================
+//
+// The coordinator schedules on a BuildDirect stream; the client sends the
+// project to the assigned worker itself, over RunBuild:
+//
+//   client -> worker  open{request, manifest, lease}
+//          <- worker  need{keys of the files (and dependency layer) it lacks}
+//   client -> worker  chunk{key, data, last} ...      (only the missing ones)
+//          <- worker  result{response, outputs_ref}
+//          <- worker  outputs{data} ...               (the outputs archive)
+//
+// Files are addressed by sha256, so a worker keeps each file once and a
+// rebuild sends only what changed. Nothing is held whole in memory, so a
+// project or its outputs are bounded by the worker's store, not by a
+// gRPC message.
+
+// One file of a project, by content.
+message ProjectFile {
+  string path = 1;    // slash-separated, as named in a source archive
+  string sha256 = 2;  // hex digest of the content
+  int64 size = 3;
+  uint32 mode = 4;    // permission bits
+}
+
+message ProjectManifest {
+  repeated ProjectFile files = 1;
+}
+
+// Outputs kept in a worker's content store.
+message OutputsRef {
+  string worker_id = 1;
+  string sha256 = 2;
+  int64 size = 3;
+}
+
+message ProjectBuildUpload {
+  oneof msg {
+    ProjectBuildOpen open = 1;
+    BlobChunk chunk = 2;
+  }
+}
+
+message ProjectBuildOpen {
+  BuildRequest request = 1;     // source_archive and deps_archive empty
+  ProjectManifest manifest = 2;
+  string lease = 3;             // the coordinator's lease for this attempt
+}
+
+// A piece of one blob the worker asked for. Blobs are sent one after the
+// other; last ends the current one.
+message BlobChunk {
+  string key = 1;   // a file's sha256, or "deps:" + the dependency layer hash
+  bytes data = 2;
+  bool last = 3;
+}
+
+message ProjectBuildDownload {
+  oneof msg {
+    BlobRequest need = 1;
+    BuildResponse result = 2;   // artifacts empty; outputs_ref names what follows
+    bytes outputs = 3;          // a chunk of the outputs archive
+  }
+}
+
+message BlobRequest {
+  repeated string keys = 1;
+}
+
+message FetchOutputsRequest {
+  string sha256 = 1;
+  string task_id = 2;
+  string lease = 3;
+}
+
+message DataChunk {
+  bytes data = 1;
+}
+
+message DirectBuildMessage {
+  oneof msg {
+    DirectBuildStart start = 1;
+    DirectBuildResult result = 2;
+    DirectBuildRelay relay = 3;
+  }
+}
+
+// Opens a direct build. source_hash is the manifest digest, which equals
+// the content digest of the same files sent as an archive.
+message DirectBuildStart {
+  BuildRequest request = 1;     // source_archive and deps_archive empty
+  int64 project_bytes = 2;
+  int32 project_files = 3;
+  bool refresh = 4;             // skip cached results (a cached one could not be fetched)
+}
+
+message DirectBuildResult {
+  int32 attempt = 1;
+  BuildResponse response = 2;   // without artifacts
+  int32 error_code = 3;         // gRPC status of the worker call when it failed
+  string error_message = 4;
+}
+
+// The client cannot reach the assigned worker: the full request (with
+// source_archive) for the coordinator to forward, as without direct mode.
+message DirectBuildRelay {
+  int32 attempt = 1;
+  BuildRequest request = 2;
+}
+
+message DirectBuildDirective {
+  oneof msg {
+    DirectAssignment assign = 1;
+    DirectBuildFinal final = 2;
+  }
+}
+
+// The build is settled. attempt names the attempt whose outputs the client
+// keeps (0: none ran, e.g. a cache hit). response carries artifacts only
+// when that attempt was relayed or the cache holds them inline; when it
+// names outputs_ref instead, the client fetches them from fetch_address.
+message DirectBuildFinal {
+  int32 attempt = 1;
+  BuildResponse response = 2;
+  string fetch_address = 3;
+  string fetch_task_id = 4;
+  string fetch_lease = 5;
 }
 
 // ============================================================
@@ -561,6 +696,18 @@ service BuildService {
   // Compile with the source sent straight to the worker: the coordinator
   // assigns attempts on the stream, the client runs them and reports back.
   rpc CompileDirect(stream DirectCompileMessage) returns (stream DirectCompileDirective);
+
+  // Project build (Flutter, Unity, tsc, rustc, plugin builders) with the
+  // project sent straight to the worker; see "Direct project builds".
+  rpc BuildDirect(stream DirectBuildMessage) returns (stream DirectBuildDirective);
+
+  // Worker side of a direct project build: sync the project, build it,
+  // stream the outputs back.
+  rpc RunBuild(stream ProjectBuildUpload) returns (stream ProjectBuildDownload);
+
+  // Stream outputs kept in this worker's content store (a cache hit, or
+  // the coordinator keeping them for the dashboard).
+  rpc FetchOutputs(FetchOutputsRequest) returns (stream DataChunk);
 
   // Health check
   rpc HealthCheck(HealthRequest) returns (HealthResponse);

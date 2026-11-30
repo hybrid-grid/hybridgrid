@@ -146,7 +146,50 @@ hgbuild ──result (no object)─────────────► hg-co
   both sides.
 - The task log records each compile's `transport`: `direct`, `relay` or `proxy`.
 
-Archive builds (Flutter, Unity, tsc, custom builders) are still proxied.
+### Direct Project Builds (content-addressed sync)
+
+Project builds (Flutter, Unity, `tsc -b`, rustc via `hgbuild cargo`, plugin
+builders) follow the same split over `BuildDirect`, and send the project by
+content instead of as one archive:
+
+```
+hgbuild ──start (no sources, manifest digest)──► hg-coord
+        ◄──assign {attempt, worker, lease}────────
+hgbuild ──RunBuild: open {manifest, lease}─────► hg-worker   (data plane)
+        ◄──need {files the store lacks}─────────
+hgbuild ──chunk {sha256, 1 MiB}…────────────────►            (only those)
+        ◄──result, outputs chunks…──────────────
+hgbuild ──result (no outputs)──────────────────► hg-coord
+        ◄──final {attempt to keep}────────────────
+```
+
+- **The worker keeps every file by sha256** in a content store
+  (`--project-store-dir`, LRU-bounded by `--project-store-max-mb`), checks each
+  blob's hash before accepting it, and assembles the project for a build by
+  cloning from the store (APFS `clonefile`, Linux `FICLONE`, else a copy). A
+  rebuild sends only the files that changed since that worker last saw the
+  project; identical files are sent once.
+- **Nothing is held whole in memory or in one gRPC message.** Files and outputs
+  stream in 1 MiB chunks to and from disk, so neither the old 100 MiB source
+  limit nor the 512 MiB message limit applies; a worker accepts projects up to
+  `--max-project-mb`.
+- **Caching:** the coordinator's caches (Flutter, Unity, tsc/rustc results,
+  plugin builders) keep a reference to the worker holding the outputs instead
+  of the bytes. A hit tells the client to fetch them from that worker
+  (`FetchOutputs`); if they are gone, the client asks again with `refresh` and
+  the project is built. The cache key is the manifest digest, which equals the
+  content digest of the same files as an archive, so keys do not depend on
+  the path the sources took.
+- **Dashboard artifacts:** after a successful build the coordinator pulls the
+  outputs from the worker in the background, streamed to disk.
+- **Fallbacks:** a coordinator without `BuildDirect` is detected once and the
+  client sends archives as before; a worker it cannot reach, or one without a
+  project store, gets the attempt relayed through the coordinator as an
+  archive (with the old size limit); `--direct=false` forces archives.
+- With `--require-lease`, `RunBuild` and `FetchOutputs` need the coordinator's
+  lease too.
+- Output and cache directories inside the project are left out of the
+  manifest, so a rebuild does not send the previous build's outputs as sources.
 
 ## Scheduling Algorithm
 

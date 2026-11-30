@@ -134,9 +134,10 @@ func (s *Server) nextBuildWorker(ctx context.Context, b buildRun, failed []strin
 // errNoFailoverWorker means every matching worker has already failed the build.
 var errNoFailoverWorker = errors.New("no other matching worker")
 
-// forwardArchiveBuild runs a build attempt by forwarding req as-is.
-func forwardArchiveBuild(req *pb.BuildRequest) workerBuildFunc {
-	return func(ctx context.Context, _ *registry.WorkerInfo, conn *grpc.ClientConn) (*pb.BuildResponse, error) {
-		return pb.NewBuildServiceClient(conn).Build(ctx, req)
+// forwardArchiveBuild runs a build attempt by forwarding req as-is (or,
+// for a direct build, by assigning it to the client).
+func (s *Server) forwardArchiveBuild(req *pb.BuildRequest) workerBuildFunc {
+	return func(ctx context.Context, worker *registry.WorkerInfo, conn *grpc.ClientConn) (*pb.BuildResponse, error) {
+		return s.runWorkerBuild(ctx, worker, conn, req)
 	}
 }

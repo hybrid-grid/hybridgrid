@@ -25,6 +25,9 @@ const (
 	BuildService_StreamBuild_FullMethodName        = "/hybridgrid.v1.BuildService/StreamBuild"
 	BuildService_Compile_FullMethodName            = "/hybridgrid.v1.BuildService/Compile"
 	BuildService_CompileDirect_FullMethodName      = "/hybridgrid.v1.BuildService/CompileDirect"
+	BuildService_BuildDirect_FullMethodName        = "/hybridgrid.v1.BuildService/BuildDirect"
+	BuildService_RunBuild_FullMethodName           = "/hybridgrid.v1.BuildService/RunBuild"
+	BuildService_FetchOutputs_FullMethodName       = "/hybridgrid.v1.BuildService/FetchOutputs"
 	BuildService_HealthCheck_FullMethodName        = "/hybridgrid.v1.BuildService/HealthCheck"
 	BuildService_GetWorkerStatus_FullMethodName    = "/hybridgrid.v1.BuildService/GetWorkerStatus"
 	BuildService_GetWorkersForBuild_FullMethodName = "/hybridgrid.v1.BuildService/GetWorkersForBuild"
@@ -50,6 +53,15 @@ type BuildServiceClient interface {
 	// Compile with the source sent straight to the worker: the coordinator
 	// assigns attempts on the stream, the client runs them and reports back.
 	CompileDirect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[DirectCompileMessage, DirectCompileDirective], error)
+	// Project build (Flutter, Unity, tsc, rustc, plugin builders) with the
+	// project sent straight to the worker; see "Direct project builds".
+	BuildDirect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[DirectBuildMessage, DirectBuildDirective], error)
+	// Worker side of a direct project build: sync the project, build it,
+	// stream the outputs back.
+	RunBuild(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ProjectBuildUpload, ProjectBuildDownload], error)
+	// Stream outputs kept in this worker's content store (a cache hit, or
+	// the coordinator keeping them for the dashboard).
+	FetchOutputs(ctx context.Context, in *FetchOutputsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DataChunk], error)
 	// Health check
 	HealthCheck(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error)
 	// Worker status (Client → Coordinator)
@@ -141,6 +153,51 @@ func (c *buildServiceClient) CompileDirect(ctx context.Context, opts ...grpc.Cal
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type BuildService_CompileDirectClient = grpc.BidiStreamingClient[DirectCompileMessage, DirectCompileDirective]
 
+func (c *buildServiceClient) BuildDirect(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[DirectBuildMessage, DirectBuildDirective], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &BuildService_ServiceDesc.Streams[2], BuildService_BuildDirect_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[DirectBuildMessage, DirectBuildDirective]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BuildService_BuildDirectClient = grpc.BidiStreamingClient[DirectBuildMessage, DirectBuildDirective]
+
+func (c *buildServiceClient) RunBuild(ctx context.Context, opts ...grpc.CallOption) (grpc.BidiStreamingClient[ProjectBuildUpload, ProjectBuildDownload], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &BuildService_ServiceDesc.Streams[3], BuildService_RunBuild_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[ProjectBuildUpload, ProjectBuildDownload]{ClientStream: stream}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BuildService_RunBuildClient = grpc.BidiStreamingClient[ProjectBuildUpload, ProjectBuildDownload]
+
+func (c *buildServiceClient) FetchOutputs(ctx context.Context, in *FetchOutputsRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[DataChunk], error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	stream, err := c.cc.NewStream(ctx, &BuildService_ServiceDesc.Streams[4], BuildService_FetchOutputs_FullMethodName, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	x := &grpc.GenericClientStream[FetchOutputsRequest, DataChunk]{ClientStream: stream}
+	if err := x.ClientStream.SendMsg(in); err != nil {
+		return nil, err
+	}
+	if err := x.ClientStream.CloseSend(); err != nil {
+		return nil, err
+	}
+	return x, nil
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BuildService_FetchOutputsClient = grpc.ServerStreamingClient[DataChunk]
+
 func (c *buildServiceClient) HealthCheck(ctx context.Context, in *HealthRequest, opts ...grpc.CallOption) (*HealthResponse, error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
 	out := new(HealthResponse)
@@ -183,7 +240,7 @@ func (c *buildServiceClient) ReportCacheHit(ctx context.Context, in *ReportCache
 
 func (c *buildServiceClient) UploadArtifact(ctx context.Context, opts ...grpc.CallOption) (grpc.ClientStreamingClient[ArtifactChunk, UploadArtifactResponse], error) {
 	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
-	stream, err := c.cc.NewStream(ctx, &BuildService_ServiceDesc.Streams[2], BuildService_UploadArtifact_FullMethodName, cOpts...)
+	stream, err := c.cc.NewStream(ctx, &BuildService_ServiceDesc.Streams[5], BuildService_UploadArtifact_FullMethodName, cOpts...)
 	if err != nil {
 		return nil, err
 	}
@@ -221,6 +278,15 @@ type BuildServiceServer interface {
 	// Compile with the source sent straight to the worker: the coordinator
 	// assigns attempts on the stream, the client runs them and reports back.
 	CompileDirect(grpc.BidiStreamingServer[DirectCompileMessage, DirectCompileDirective]) error
+	// Project build (Flutter, Unity, tsc, rustc, plugin builders) with the
+	// project sent straight to the worker; see "Direct project builds".
+	BuildDirect(grpc.BidiStreamingServer[DirectBuildMessage, DirectBuildDirective]) error
+	// Worker side of a direct project build: sync the project, build it,
+	// stream the outputs back.
+	RunBuild(grpc.BidiStreamingServer[ProjectBuildUpload, ProjectBuildDownload]) error
+	// Stream outputs kept in this worker's content store (a cache hit, or
+	// the coordinator keeping them for the dashboard).
+	FetchOutputs(*FetchOutputsRequest, grpc.ServerStreamingServer[DataChunk]) error
 	// Health check
 	HealthCheck(context.Context, *HealthRequest) (*HealthResponse, error)
 	// Worker status (Client → Coordinator)
@@ -263,6 +329,15 @@ func (UnimplementedBuildServiceServer) Compile(context.Context, *CompileRequest)
 }
 func (UnimplementedBuildServiceServer) CompileDirect(grpc.BidiStreamingServer[DirectCompileMessage, DirectCompileDirective]) error {
 	return status.Error(codes.Unimplemented, "method CompileDirect not implemented")
+}
+func (UnimplementedBuildServiceServer) BuildDirect(grpc.BidiStreamingServer[DirectBuildMessage, DirectBuildDirective]) error {
+	return status.Error(codes.Unimplemented, "method BuildDirect not implemented")
+}
+func (UnimplementedBuildServiceServer) RunBuild(grpc.BidiStreamingServer[ProjectBuildUpload, ProjectBuildDownload]) error {
+	return status.Error(codes.Unimplemented, "method RunBuild not implemented")
+}
+func (UnimplementedBuildServiceServer) FetchOutputs(*FetchOutputsRequest, grpc.ServerStreamingServer[DataChunk]) error {
+	return status.Error(codes.Unimplemented, "method FetchOutputs not implemented")
 }
 func (UnimplementedBuildServiceServer) HealthCheck(context.Context, *HealthRequest) (*HealthResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method HealthCheck not implemented")
@@ -388,6 +463,31 @@ func _BuildService_CompileDirect_Handler(srv interface{}, stream grpc.ServerStre
 
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type BuildService_CompileDirectServer = grpc.BidiStreamingServer[DirectCompileMessage, DirectCompileDirective]
+
+func _BuildService_BuildDirect_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(BuildServiceServer).BuildDirect(&grpc.GenericServerStream[DirectBuildMessage, DirectBuildDirective]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BuildService_BuildDirectServer = grpc.BidiStreamingServer[DirectBuildMessage, DirectBuildDirective]
+
+func _BuildService_RunBuild_Handler(srv interface{}, stream grpc.ServerStream) error {
+	return srv.(BuildServiceServer).RunBuild(&grpc.GenericServerStream[ProjectBuildUpload, ProjectBuildDownload]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BuildService_RunBuildServer = grpc.BidiStreamingServer[ProjectBuildUpload, ProjectBuildDownload]
+
+func _BuildService_FetchOutputs_Handler(srv interface{}, stream grpc.ServerStream) error {
+	m := new(FetchOutputsRequest)
+	if err := stream.RecvMsg(m); err != nil {
+		return err
+	}
+	return srv.(BuildServiceServer).FetchOutputs(m, &grpc.GenericServerStream[FetchOutputsRequest, DataChunk]{ServerStream: stream})
+}
+
+// This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
+type BuildService_FetchOutputsServer = grpc.ServerStreamingServer[DataChunk]
 
 func _BuildService_HealthCheck_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
 	in := new(HealthRequest)
@@ -541,6 +641,23 @@ var BuildService_ServiceDesc = grpc.ServiceDesc{
 			Handler:       _BuildService_CompileDirect_Handler,
 			ServerStreams: true,
 			ClientStreams: true,
+		},
+		{
+			StreamName:    "BuildDirect",
+			Handler:       _BuildService_BuildDirect_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "RunBuild",
+			Handler:       _BuildService_RunBuild_Handler,
+			ServerStreams: true,
+			ClientStreams: true,
+		},
+		{
+			StreamName:    "FetchOutputs",
+			Handler:       _BuildService_FetchOutputs_Handler,
+			ServerStreams: true,
 		},
 		{
 			StreamName:    "UploadArtifact",

@@ -10,10 +10,12 @@ import (
 	"time"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
 
 type fakeClient struct {
 	lastRequest *pb.BuildRequest
+	lastProject *projectsync.Project
 }
 
 func (f *fakeClient) Build(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResponse, error) {
@@ -21,6 +23,11 @@ func (f *fakeClient) Build(ctx context.Context, req *pb.BuildRequest) (*pb.Build
 	return &pb.BuildResponse{
 		Status: pb.TaskStatus_STATUS_COMPLETED,
 	}, nil
+}
+
+func (f *fakeClient) BuildProject(ctx context.Context, req *pb.BuildRequest, proj *projectsync.Project) (*projectsync.Result, error) {
+	f.lastProject = proj
+	return projectsync.BuildViaArchive(ctx, req, proj, f.Build)
 }
 
 func (f *fakeClient) Close() error {
@@ -110,5 +117,42 @@ func TestFlutterCLI_BuildModeFlavor(t *testing.T) {
 	}
 	if client.lastRequest.SourceHash == "" {
 		t.Fatal("expected source hash")
+	}
+}
+
+func TestFlutterCLI_LeavesOutputDirOutOfTheProject(t *testing.T) {
+	client := &fakeClient{}
+	projectDir := t.TempDir()
+	for name, data := range map[string]string{
+		"pubspec.yaml":             "name: demo\n",
+		"lib/main.dart":            "void main() {}",
+		"dist/apk/app-release.apk": "previous build",
+		"build/app/x.apk":          "flutter's own build dir",
+	} {
+		p := filepath.Join(projectDir, filepath.FromSlash(name))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(data), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	cmd := NewCommand(Dependencies{
+		CoordinatorAddr: func() string { return "coordinator:9000" },
+		NewClient:       func(string, time.Duration) (BuildClient, error) { return client, nil },
+		RequestTimeout:  time.Second,
+	})
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"build", "apk", "--project", projectDir, "-o", filepath.Join(projectDir, "dist", "apk")})
+	if err := cmd.Execute(); err != nil {
+		t.Fatal(err)
+	}
+	var sent []string
+	for _, f := range client.lastProject.Files {
+		sent = append(sent, f.Path)
+	}
+	if strings.Join(sent, ",") != "lib/main.dart,pubspec.yaml" {
+		t.Fatalf("sent %v; the output dir and build/ must stay out", sent)
 	}
 }

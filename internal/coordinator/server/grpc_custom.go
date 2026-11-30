@@ -34,7 +34,7 @@ func (s *Server) handleCustomBuild(ctx context.Context, req *pb.BuildRequest, bu
 	// same project and builder version skips the worker entirely.
 	cacheKey := s.builderCacheKey(builderID, req.SourceHash, req.SourceArchive)
 	if cacheKey != "" {
-		if cached, ok := s.builderCacheLookup(cacheKey); ok {
+		if cached, ok := s.builderCacheLookup(cacheKey); ok && s.cachedUsable(ctx, cached) {
 			s.recordCacheServed(meta, start, cached.GetBuildTimeMs(), &s.builderCacheHits)
 			log.Info().Str("builder", builderID).Str("task_id", req.TaskId).
 				Msg("Custom build served from builder cache")
@@ -67,7 +67,7 @@ func (s *Server) handleCustomBuild(ctx context.Context, req *pb.BuildRequest, bu
 	s.countBuild()
 	worker, buildResp, err := s.runBuildWithFailover(ctx, buildRun{
 		meta: meta, queueWait: queueWait, filter: filter, label: builderID,
-		run: forwardArchiveBuild(req),
+		run: s.forwardArchiveBuild(req),
 	}, worker, conn)
 
 	if err != nil {

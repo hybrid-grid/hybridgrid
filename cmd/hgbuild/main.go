@@ -22,7 +22,6 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/output"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/project"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/rustwrap"
-	"github.com/h3nr1-d14z/hybridgrid/internal/cli/sourcearchive"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/tscbuild"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/unity"
@@ -34,6 +33,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/client"
 	"github.com/h3nr1-d14z/hybridgrid/internal/logging"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/tracing"
+	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 	"github.com/h3nr1-d14z/hybridgrid/internal/security/validation"
 	"github.com/h3nr1-d14z/hybridgrid/internal/toolchain"
 )
@@ -733,17 +733,21 @@ func customSourceExclude(relPath string, isDir bool) bool {
 }
 
 // runCustomBuild submits a whole-project build to a plugin builder:
-// archive the project, send it with the builder id, then unpack the
-// returned artifacts into outDir (default "hybridgrid-out").
+// send the project with the builder id, then unpack the returned
+// artifacts into outDir (default "hybridgrid-out").
 func runCustomBuild(builderID string, args []string) error {
 	project := "."
 	if len(args) > 0 {
 		project = args[0]
 	}
+	outDir := "hybridgrid-out"
+	if v := strings.TrimSpace(os.Getenv("HG_OUTPUT_DIR")); v != "" {
+		outDir = v // set by hgbuild run for a target's output
+	}
 
-	archive, hash, err := sourcearchive.Create(project, customSourceExclude)
+	proj, err := projectsync.FromDir(project, projectsync.Excluding(customSourceExclude, project, outDir, os.Getenv("HG_CACHE_DIR")))
 	if err != nil {
-		return fmt.Errorf("failed to archive project: %w", err)
+		return fmt.Errorf("failed to read project: %w", err)
 	}
 
 	c, err := client.New(newClientConfig(getCoordinatorAddress(), 30*time.Minute))
@@ -754,8 +758,8 @@ func runCustomBuild(builderID string, args []string) error {
 
 	buildID := taskid.BuildSessionID()
 	taskID := taskid.NewTaskID()
-	fmt.Printf("Custom build %q (session %s, task %s, source %d bytes)\n",
-		builderID, buildID, taskID, len(archive))
+	fmt.Printf("Custom build %q (session %s, task %s, %d files, %d bytes)\n",
+		builderID, buildID, taskID, len(proj.Files), proj.Bytes())
 
 	// Builder args come from the positional args after the project
 	// path, so `hgbuild build -t mytool . --release --verbose` passes
@@ -768,20 +772,20 @@ func runCustomBuild(builderID string, args []string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 	defer cancel()
 
-	resp, err := c.Build(ctx, &pb.BuildRequest{
+	res, err := c.BuildProject(ctx, &pb.BuildRequest{
 		TaskId:        taskID,
 		BuildId:       buildID,
-		SourceHash:    hash,
-		SourceArchive: archive,
 		CustomBuilder: builderID,
 		Config: &pb.BuildRequest_CustomConfig{
 			CustomConfig: &pb.CustomConfig{Args: builderArgs},
 		},
 		TimeoutSeconds: 1800,
-	})
+	}, proj)
 	if err != nil {
 		return fmt.Errorf("build failed: %w", err)
 	}
+	defer res.Remove()
+	resp := res.Response
 
 	if resp.Stdout != "" {
 		fmt.Print(resp.Stdout)
@@ -797,16 +801,12 @@ func runCustomBuild(builderID string, args []string) error {
 		return fmt.Errorf("builder %q failed (exit %d)", builderID, resp.ExitCode)
 	}
 
-	if len(resp.Artifacts) == 0 {
+	if res.OutputsPath == "" {
 		fmt.Println("Build succeeded (no artifacts).")
 		return nil
 	}
 
-	outDir := "hybridgrid-out"
-	if v := strings.TrimSpace(os.Getenv("HG_OUTPUT_DIR")); v != "" {
-		outDir = v // set by hgbuild run for a target's output
-	}
-	if _, err := unpack.Outputs(resp.Artifacts, outDir); err != nil {
+	if _, err := unpack.File(res.OutputsPath, outDir); err != nil {
 		return fmt.Errorf("failed to unpack artifacts: %w", err)
 	}
 	fmt.Printf("Artifacts written to %s:\n", outDir)

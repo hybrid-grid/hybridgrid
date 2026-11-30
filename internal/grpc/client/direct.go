@@ -21,6 +21,8 @@ type directState struct {
 	// unsupported is set once the coordinator turned out to predate
 	// CompileDirect; later compiles go through it directly.
 	unsupported atomic.Bool
+	// buildUnsupported is the same for BuildDirect (project builds).
+	buildUnsupported atomic.Bool
 
 	mu      sync.Mutex
 	workers map[string]*grpc.ClientConn

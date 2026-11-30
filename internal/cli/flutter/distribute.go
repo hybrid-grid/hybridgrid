@@ -12,6 +12,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
+	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
 
 // defaultABIs is Flutter's default Android release set, one task each.
@@ -53,12 +54,13 @@ func normalizeABIs(values []string) ([]string, error) {
 type abiResult struct {
 	ABI  string
 	Resp *pb.BuildResponse
+	Res  *projectsync.Result
 	Err  error
 	Took time.Duration
 }
 
 // abiRequests splits one APK build into one task per ABI. All tasks share
-// the source archive and the build id, so the coordinator schedules them
+// the project and the build id, so the coordinator schedules them
 // as one build — on different workers when the fleet has room — and the
 // dashboard shows them together.
 func abiRequests(base *pb.BuildRequest, abis []string) []*pb.BuildRequest {
@@ -75,8 +77,9 @@ func abiRequests(base *pb.BuildRequest, abis []string) []*pb.BuildRequest {
 }
 
 // runDistributed sends every per-ABI task at once over one connection and
-// waits for all of them; results come back in ABI order.
-func runDistributed(ctx context.Context, client BuildClient, reqs []*pb.BuildRequest) []abiResult {
+// waits for all of them; results come back in ABI order. A worker that
+// runs several of them receives the project's files once.
+func runDistributed(ctx context.Context, client BuildClient, reqs []*pb.BuildRequest, proj *projectsync.Project) []abiResult {
 	results := make([]abiResult, len(reqs))
 	var wg sync.WaitGroup
 	for i, req := range reqs {
@@ -84,8 +87,11 @@ func runDistributed(ctx context.Context, client BuildClient, reqs []*pb.BuildReq
 		go func(i int, req *pb.BuildRequest) {
 			defer wg.Done()
 			start := time.Now()
-			resp, err := client.Build(ctx, req)
-			results[i] = abiResult{ABI: req.GetFlutterConfig().GetTargetPlatforms()[0], Resp: resp, Err: err, Took: time.Since(start)}
+			res, err := client.BuildProject(ctx, req, proj)
+			results[i] = abiResult{ABI: req.GetFlutterConfig().GetTargetPlatforms()[0], Res: res, Err: err, Took: time.Since(start)}
+			if res != nil {
+				results[i].Resp = res.Response
+			}
 		}(i, req)
 	}
 	wg.Wait()

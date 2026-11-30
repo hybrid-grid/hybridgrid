@@ -31,31 +31,40 @@ func ExtractSourceArchive(dest string, data []byte) error {
 // root: a plugin's declared outputs can never exfiltrate files outside
 // its work directory.
 func ArchivePaths(root string, relPaths []string) ([]byte, []*pb.ArtifactInfo, error) {
+	var buf bytes.Buffer
+	infos, err := WriteArchivePaths(&buf, root, relPaths)
+	if err != nil {
+		return nil, nil, err
+	}
+	return buf.Bytes(), infos, nil
+}
+
+// WriteArchivePaths is ArchivePaths writing the tar to w.
+func WriteArchivePaths(w io.Writer, root string, relPaths []string) ([]*pb.ArtifactInfo, error) {
 	var (
-		buf       bytes.Buffer
-		tarWriter = tar.NewWriter(&buf)
+		tarWriter = tar.NewWriter(w)
 		infos     []*pb.ArtifactInfo
 	)
 	defer tarWriter.Close()
 
 	absRoot, err := filepath.Abs(root)
 	if err != nil {
-		return nil, nil, err
+		return nil, err
 	}
 
 	for _, rel := range relPaths {
 		absPath := filepath.Join(absRoot, rel)
 		if !hasRootPrefix(absPath, absRoot) {
-			return nil, nil, fmt.Errorf("output path %q escapes the work directory", rel)
+			return nil, fmt.Errorf("output path %q escapes the work directory", rel)
 		}
 
 		checksum, size, err := checksumFile(absPath)
 		if err != nil {
-			return nil, nil, fmt.Errorf("failed to hash output %q: %w", rel, err)
+			return nil, fmt.Errorf("failed to hash output %q: %w", rel, err)
 		}
 
 		if err := writeTarEntry(tarWriter, absRoot, absPath); err != nil {
-			return nil, nil, err
+			return nil, err
 		}
 
 		infos = append(infos, &pb.ArtifactInfo{
@@ -67,9 +76,9 @@ func ArchivePaths(root string, relPaths []string) ([]byte, []*pb.ArtifactInfo, e
 	}
 
 	if err := tarWriter.Close(); err != nil {
-		return nil, nil, err
+		return nil, err
 	}
-	return buf.Bytes(), infos, nil
+	return infos, nil
 }
 
 // hasRootPrefix reports whether path is root or inside root,

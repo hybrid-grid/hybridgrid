@@ -154,11 +154,11 @@ func TestRustBuild_ServedFromResultCache(t *testing.T) {
 func TestTscResultKeyNeedsAPinnedCompiler(t *testing.T) {
 	req := tscRequest("t1")
 	req.SourceArchive = tarOfFiles(t, time.Now(), 0o644, map[string]string{"a.ts": "x"})
-	if key, err := tscResultKey(req); err != nil || key == "" {
+	if key, err := (&Server{}).tscResultKey(context.Background(), req); err != nil || key == "" {
 		t.Fatalf("with a dependency layer: %q %v", key, err)
 	}
 	req.DepsHash = ""
-	if key, _ := tscResultKey(req); key != "" {
+	if key, _ := (&Server{}).tscResultKey(context.Background(), req); key != "" {
 		t.Fatal("cacheable without a dependency layer (worker tsc versions may differ)")
 	}
 }

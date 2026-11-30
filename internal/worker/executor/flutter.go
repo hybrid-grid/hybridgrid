@@ -132,17 +132,11 @@ func (e *FlutterExecutor) Execute(ctx context.Context, req *Request) (*Result, e
 		defer cancel()
 	}
 
-	workDir, err := os.MkdirTemp("", fmt.Sprintf("hg-flutter-%s-", req.TaskID))
+	workDir, cleanup, err := prepareWorkDir(req, "flutter")
 	if err != nil {
-		return nil, fmt.Errorf("failed to create temp dir: %w", err)
+		return nil, err
 	}
-	defer os.RemoveAll(workDir)
-
-	if len(req.SourceArchive) > 0 {
-		if err := extractSourceArchive(workDir, req.SourceArchive); err != nil {
-			return nil, fmt.Errorf("failed to extract source archive: %w", err)
-		}
-	}
+	defer cleanup()
 
 	outputType, modeFlag, err := resolveFlutterBuildOptions(flutterConfig.BuildMode)
 	if err != nil {
@@ -204,7 +198,7 @@ func (e *FlutterExecutor) Execute(ctx context.Context, req *Request) (*Result, e
 
 	result.ExitCode = 0
 
-	artifacts, archive, err := collectFlutterArtifacts(workDir, outputType)
+	artifacts, archive, err := collectFlutterArtifacts(req.OutputsFile, workDir, outputType)
 	if err != nil {
 		result.Success = false
 		result.ExitCode = 1
@@ -318,7 +312,9 @@ func buildFlutterArgs(outputType flutterOutputType, modeFlag string, cfg *pb.Flu
 	return args
 }
 
-func collectFlutterArtifacts(workDir string, outputType flutterOutputType) ([]*pb.ArtifactInfo, []byte, error) {
+// collectFlutterArtifacts finds the APK/AAB files and archives them, into
+// dst when set (returning no bytes), else in memory.
+func collectFlutterArtifacts(dst, workDir string, outputType flutterOutputType) ([]*pb.ArtifactInfo, []byte, error) {
 	searchRoot := filepath.Join(workDir, "build")
 	if _, err := os.Stat(searchRoot); err != nil {
 		return nil, nil, fmt.Errorf("build output directory not found")
@@ -377,7 +373,7 @@ func collectFlutterArtifacts(workDir string, outputType flutterOutputType) ([]*p
 		return entries[i].info.Path < entries[j].info.Path
 	})
 
-	archive, err := archiveArtifacts(workDir, entries)
+	archive, err := archiveArtifacts(dst, workDir, entries)
 	if err != nil {
 		return nil, nil, fmt.Errorf("failed to archive artifacts: %w", err)
 	}
@@ -395,27 +391,47 @@ type flutterArtifact struct {
 	absPath string
 }
 
-func archiveArtifacts(root string, entries []flutterArtifact) ([]byte, error) {
+// archiveArtifacts packs entries (paths relative to root) into a plain
+// tar: into the file dst when set, returning no bytes, else in memory.
+func archiveArtifacts(dst, root string, entries []flutterArtifact) ([]byte, error) {
+	if dst != "" {
+		f, err := os.OpenFile(dst, os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600) // #nosec G304 -- dst is a path the worker server chose
+		if err != nil {
+			return nil, err
+		}
+		if err := writeArtifacts(f, root, entries); err != nil {
+			f.Close()
+			return nil, err
+		}
+		return nil, f.Close()
+	}
 	var buf bytes.Buffer
-	tarWriter := tar.NewWriter(&buf)
+	if err := writeArtifacts(&buf, root, entries); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+func writeArtifacts(w io.Writer, root string, entries []flutterArtifact) error {
+	tarWriter := tar.NewWriter(w)
 	defer tarWriter.Close()
 
 	for _, entry := range entries {
 		file, err := os.Open(entry.absPath)
 		if err != nil {
-			return nil, err
+			return err
 		}
 
 		info, err := file.Stat()
 		if err != nil {
 			_ = file.Close()
-			return nil, err
+			return err
 		}
 
 		relPath, err := filepath.Rel(root, entry.absPath)
 		if err != nil {
 			_ = file.Close()
-			return nil, err
+			return err
 		}
 
 		header := &tar.Header{
@@ -427,22 +443,18 @@ func archiveArtifacts(root string, entries []flutterArtifact) ([]byte, error) {
 
 		if err := tarWriter.WriteHeader(header); err != nil {
 			_ = file.Close()
-			return nil, err
+			return err
 		}
 
 		if _, err := io.Copy(tarWriter, file); err != nil {
 			_ = file.Close()
-			return nil, err
+			return err
 		}
 
 		_ = file.Close()
 	}
 
-	if err := tarWriter.Close(); err != nil {
-		return nil, err
-	}
-
-	return buf.Bytes(), nil
+	return tarWriter.Close()
 }
 
 func checksumFile(path string) (string, int64, error) {

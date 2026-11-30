@@ -28,7 +28,7 @@ func (s *Server) handleUnityBuild(ctx context.Context, req *pb.BuildRequest, bui
 	}
 	cacheKey := cache.UnityCacheKey(unityConfig, req.SourceHash, unityVersion, req.TargetPlatform)
 
-	if cached := s.getUnityCache(cacheKey); cached != nil && !distributed {
+	if cached := s.getUnityCache(cacheKey); cached != nil && !distributed && s.cachedUsable(ctx, cached.response()) {
 		s.recordCacheServed(meta, start, cached.buildTimeMs, &s.unityCacheHits, &s.unityBuilds)
 		return cached.response(), nil
 	}
@@ -59,7 +59,7 @@ func (s *Server) handleUnityBuild(ctx context.Context, req *pb.BuildRequest, bui
 	s.countBuild(&s.unityBuilds)
 	worker, buildResp, err := s.runBuildWithFailover(ctx, buildRun{
 		meta: meta, queueWait: queueWait, filter: filter, label: "unity",
-		run: forwardArchiveBuild(archiveForwardRequest(req)),
+		run: s.forwardArchiveBuild(archiveForwardRequest(req)),
 	}, worker, conn)
 
 	if err != nil {
@@ -68,7 +68,7 @@ func (s *Server) handleUnityBuild(ctx context.Context, req *pb.BuildRequest, bui
 		return workerErrorResponse(err), nil
 	}
 
-	if !distributed && buildResp != nil && len(buildResp.Artifacts) > 0 {
+	if !distributed && buildResp != nil && hasOutputs(buildResp) {
 		s.setUnityCache(cacheKey, buildResp)
 	}
 
