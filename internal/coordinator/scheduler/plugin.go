@@ -14,6 +14,7 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/metrics"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
 )
 
@@ -32,6 +33,7 @@ type PluginScheduler struct {
 	inner    Scheduler
 	reg      registry.Registry
 	circuit  CircuitChecker
+	latency  *metrics.LatencyTracker
 	timeout  time.Duration
 	feedback chan *pb.FeedbackRequest
 	done     chan struct{}
@@ -54,6 +56,9 @@ type PluginConfig struct {
 
 	// Circuit optionally reports open circuit breakers.
 	Circuit CircuitChecker
+
+	// Latency optionally supplies each worker's round-trip time.
+	Latency *metrics.LatencyTracker
 
 	// TLSConfig enables TLS/mTLS to the plugin. Nil dials plaintext
 	// (local socket trust, the previous behavior).
@@ -89,6 +94,7 @@ func NewPluginScheduler(cfg PluginConfig) (*PluginScheduler, error) {
 		inner:    cfg.Inner,
 		reg:      cfg.Registry,
 		circuit:  cfg.Circuit,
+		latency:  cfg.Latency,
 		timeout:  cfg.Timeout,
 		feedback: make(chan *pb.FeedbackRequest, feedbackBuffer),
 		done:     make(chan struct{}),
@@ -113,7 +119,11 @@ func (s *PluginScheduler) SelectWithDispatchInfo(buildType pb.BuildType, arch pb
 	byID := make(map[string]*registry.WorkerInfo, len(workers))
 	for _, w := range workers {
 		byID[w.ID] = w
-		snapshots = append(snapshots, workerSnapshot(w, s.circuit))
+		snap := workerSnapshot(w, s.circuit)
+		if s.latency != nil {
+			snap.RttMs = s.latency.Get(w.ID)
+		}
+		snapshots = append(snapshots, snap)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), s.timeout)

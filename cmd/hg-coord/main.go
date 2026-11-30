@@ -231,6 +231,7 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			cfg.RequestTimeout = requestTimeout
 			cfg.EnableRequestID = true
 			cfg.SchedulerType = schedulerType
+			cfg.RTTProbeInterval, _ = cmd.Flags().GetDuration("rtt-probe-interval")
 			cfg.SizeThreshold = sizeThreshold
 			cfg.TaskLogPath = taskLogPath
 			cfg.DispatchQueueTimeout = dispatchQueueTimeout
@@ -518,6 +519,7 @@ func registerServeFlags(cmd *cobra.Command) {
 	cmd.Flags().String("token", "", "Authentication token required from workers and CLI clients (empty disables auth)")
 	cmd.Flags().Duration("request-timeout", 120*time.Second, "Default per-compile timeout forwarded to workers (a request asking for longer via TimeoutSeconds wins; queueing is bounded by --dispatch-queue-timeout)")
 	cmd.Flags().Bool("no-mdns", false, "Disable mDNS advertisement")
+	cmd.Flags().Duration("rtt-probe-interval", 5*time.Second, "How often to measure each worker's network round-trip time for the latency-aware schedulers (p2c, the LinUCB family); 0 disables")
 	cmd.Flags().String("scheduler", "leastloaded", "Scheduler type: leastloaded, simple, p2c, epsilon-greedy, linucb, hybrid-linucb, hybrid-linucb-d, heft, icecc-fastest, sed, p90, sed-p90, ewma, external")
 	cmd.Flags().Int("size-threshold", 0, "Source size cutoff in bytes (> 0 for p90 and sed-p90; ignored otherwise)")
 	cmd.Flags().String("scheduler-plugin-addr", "", "External scheduler plugin gRPC endpoint (used with --scheduler=external)")

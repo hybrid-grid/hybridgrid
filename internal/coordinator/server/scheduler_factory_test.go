@@ -36,7 +36,7 @@ func TestNewScheduler_KnownTypes(t *testing.T) {
 
 	for typ, want := range cases {
 		t.Run(typ, func(t *testing.T) {
-			got := newScheduler(Config{SchedulerType: typ}, reg, cm)
+			got := newScheduler(Config{SchedulerType: typ}, reg, cm, nil)
 			assert.NotNil(t, got)
 			assert.IsType(t, want, got)
 		})
@@ -48,7 +48,7 @@ func TestNewScheduler_UnknownTypeFallsBack(t *testing.T) {
 	defer reg.Stop()
 	cm := resilience.NewCircuitManager(resilience.DefaultCircuitConfig())
 
-	got := newScheduler(Config{SchedulerType: "does-not-exist"}, reg, cm)
+	got := newScheduler(Config{SchedulerType: "does-not-exist"}, reg, cm, nil)
 	assert.IsType(t, (*scheduler.LeastLoadedScheduler)(nil), got)
 }
 
@@ -61,7 +61,7 @@ func TestNewScheduler_EpsilonValueRespected(t *testing.T) {
 	defer reg.Stop()
 	cm := resilience.NewCircuitManager(resilience.DefaultCircuitConfig())
 
-	got := newScheduler(Config{SchedulerType: "epsilon-greedy", EpsilonValue: 0.5}, reg, cm)
+	got := newScheduler(Config{SchedulerType: "epsilon-greedy", EpsilonValue: 0.5}, reg, cm, nil)
 	assert.IsType(t, (*scheduler.EpsilonGreedyScheduler)(nil), got)
 }
 
@@ -86,7 +86,7 @@ func TestNewScheduler_DiscountedParams(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := newScheduler(tt.cfg, reg, cm)
+			got := newScheduler(tt.cfg, reg, cm, nil)
 			linucb, ok := got.(*scheduler.LinUCBScheduler)
 			if assert.True(t, ok) {
 				assert.Equal(t, tt.want, linucb.Params())
@@ -103,7 +103,7 @@ func TestNewScheduler_ExperimentConfig(t *testing.T) {
 	for _, typ := range []string{"linucb", "hybrid-linucb", "hybrid-linucb-d"} {
 		t.Run(typ, func(t *testing.T) {
 			cfg := Config{SchedulerType: typ, FeatureSetValue: "compact", RewardCenterValue: "none", DiagCandidates: true}
-			got, ok := newScheduler(cfg, reg, cm).(*scheduler.LinUCBScheduler)
+			got, ok := newScheduler(cfg, reg, cm, nil).(*scheduler.LinUCBScheduler)
 			if !ok {
 				t.Fatal("expected LinUCBScheduler")
 			}
@@ -113,14 +113,14 @@ func TestNewScheduler_ExperimentConfig(t *testing.T) {
 		})
 	}
 
-	hybrid, ok := newScheduler(Config{SchedulerType: "hybrid-linucb", RewardCenterValue: "warm", WarmStartTasks: 100}, reg, cm).(*scheduler.LinUCBScheduler)
+	hybrid, ok := newScheduler(Config{SchedulerType: "hybrid-linucb", RewardCenterValue: "warm", WarmStartTasks: 100}, reg, cm, nil).(*scheduler.LinUCBScheduler)
 	if !ok {
 		t.Fatal("expected hybrid LinUCBScheduler")
 	}
 	if !strings.Contains(hybrid.Params(), "reward_center=warm") {
 		t.Fatalf("Params() = %q, want reward_center=warm", hybrid.Params())
 	}
-	discounted, ok := newScheduler(Config{SchedulerType: "hybrid-linucb-d", RewardCenterValue: "warm", WarmStartTasks: 100, DiscountValue: 0.95, DiscountModeValue: "arm"}, reg, cm).(*scheduler.LinUCBScheduler)
+	discounted, ok := newScheduler(Config{SchedulerType: "hybrid-linucb-d", RewardCenterValue: "warm", WarmStartTasks: 100, DiscountValue: 0.95, DiscountModeValue: "arm"}, reg, cm, nil).(*scheduler.LinUCBScheduler)
 	if !ok {
 		t.Fatal("expected discounted LinUCBScheduler")
 	}
@@ -128,7 +128,7 @@ func TestNewScheduler_ExperimentConfig(t *testing.T) {
 		t.Fatalf("Params() = %q, want reward_center=warm", discounted.Params())
 	}
 
-	ewma, ok := newScheduler(Config{SchedulerType: "ewma", EwmaAlphaValue: 0.4}, reg, cm).(*scheduler.EWMAScheduler)
+	ewma, ok := newScheduler(Config{SchedulerType: "ewma", EwmaAlphaValue: 0.4}, reg, cm, nil).(*scheduler.EWMAScheduler)
 	if !ok {
 		t.Fatal("expected EWMAScheduler")
 	}
@@ -146,7 +146,7 @@ func TestNewScheduler_ExperimentConfig(t *testing.T) {
 			t.Fatalf("add worker: %v", err)
 		}
 	}
-	diag, ok := newScheduler(Config{SchedulerType: "linucb", DiagCandidates: true}, reg, cm).(*scheduler.LinUCBScheduler)
+	diag, ok := newScheduler(Config{SchedulerType: "linucb", DiagCandidates: true}, reg, cm, nil).(*scheduler.LinUCBScheduler)
 	if !ok {
 		t.Fatal("expected diagnostic LinUCBScheduler")
 	}
@@ -159,7 +159,7 @@ func TestNewScheduler_ExperimentConfig(t *testing.T) {
 	}
 	for _, typ := range []string{"hybrid-linucb", "hybrid-linucb-d"} {
 		t.Run(typ+" diagnostics", func(t *testing.T) {
-			configured, ok := newScheduler(Config{SchedulerType: typ, DiagCandidates: true}, reg, cm).(*scheduler.LinUCBScheduler)
+			configured, ok := newScheduler(Config{SchedulerType: typ, DiagCandidates: true}, reg, cm, nil).(*scheduler.LinUCBScheduler)
 			if !ok {
 				t.Fatal("expected LinUCBScheduler")
 			}

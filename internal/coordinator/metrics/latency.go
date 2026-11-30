@@ -50,8 +50,10 @@ func (t *LatencyTracker) Record(workerID string, latencyMs float64) {
 	ewma.Update(latencyMs)
 }
 
-// Get returns the EWMA latency for a worker.
-// Returns the default value if worker hasn't been recorded yet.
+// Get returns the EWMA latency for a worker. A worker not measured yet
+// gets the mean of the measured ones, so a newcomer is neither favoured
+// nor penalised before its first probe; with nothing measured at all, it
+// is the default value.
 func (t *LatencyTracker) Get(workerID string) float64 {
 	t.mu.RLock()
 	defer t.mu.RUnlock()
@@ -59,7 +61,37 @@ func (t *LatencyTracker) Get(workerID string) float64 {
 	if ewma, ok := t.workers[workerID]; ok && ewma.IsInitialized() {
 		return ewma.Value()
 	}
-	return t.defValue
+	var sum float64
+	var n int
+	for _, ewma := range t.workers {
+		if ewma.IsInitialized() {
+			sum += ewma.Value()
+			n++
+		}
+	}
+	if n == 0 {
+		return t.defValue
+	}
+	return sum / float64(n)
+}
+
+// Measured reports whether a worker has a latency sample.
+func (t *LatencyTracker) Measured(workerID string) bool {
+	t.mu.RLock()
+	defer t.mu.RUnlock()
+	ewma, ok := t.workers[workerID]
+	return ok && ewma.IsInitialized()
+}
+
+// Retain forgets every worker not in keep (workers that left).
+func (t *LatencyTracker) Retain(keep map[string]bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for id := range t.workers {
+		if !keep[id] {
+			delete(t.workers, id)
+		}
+	}
 }
 
 // Remove removes a worker from tracking.

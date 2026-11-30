@@ -93,6 +93,10 @@ type DispatchCandidate struct {
 	MaxParallel int32  `json:"max_parallel"`
 	CPUMillis   int32  `json:"cpu_millis"`
 	Healthy     bool   `json:"healthy"`
+	// RTTMs is the worker's smoothed round-trip time (rtt_probe.go); 0
+	// until it has a sample (the scheduler then uses the mean of the
+	// measured workers).
+	RTTMs float64 `json:"rtt_ms"`
 }
 
 // InjectedEvent is written in the same stream as completed tasks.

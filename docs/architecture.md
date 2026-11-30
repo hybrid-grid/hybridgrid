@@ -211,6 +211,22 @@ score -= 0.5 * latency_ms
 score += 20  if lan_source
 ```
 
+### Network latency signal
+
+`latency_ms` above and LinUCB's feature [8] come from one tracker shared by
+every scheduler. The coordinator times a `HealthCheck` to each healthy worker
+every `--rtt-probe-interval` (5s) and keeps an EWMA per worker; a worker
+without a sample yet gets the mean of the measured ones. LinUCB maps it as
+`log(1 + rtt_ms) / log(1 + 200)`, which separates LAN (≈0.1), Wi-Fi (≈0.3) and
+VPN (≈0.7) workers. Before this, nothing recorded latency: every worker read
+the 100 ms default, so the feature was the constant 1.0.
+
+What the probe measures is coordinator-to-worker round trip plus the worker's
+responsiveness: a worker whose CPU is saturated answers more slowly, so on a
+shared machine the signal partly correlates with load. In direct mode the data
+travels client to worker, which on one LAN segment is close to, but not the
+same as, the coordinator's view.
+
 ## Resilience Patterns
 
 ### Circuit Breaker States

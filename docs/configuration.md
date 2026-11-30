@@ -249,7 +249,11 @@ hg-coord serve \
   --heartbeat-ttl=30s \
   --scheduler=hybrid-linucb \
   --data-dir=/var/lib/hybridgrid \
+  --rtt-probe-interval=5s \
   --log-level=debug
+# --rtt-probe-interval: how often the coordinator times a HealthCheck to each
+# worker; the smoothed round-trip time feeds p2c's latency penalty and the
+# LinUCB family's feature [8], and is logged per candidate (rtt_ms). 0 disables.
 # --data-dir holds coord.db, the coordinator database (empty disables it).
 # A learning scheduler (linucb, hybrid-linucb[-d], ewma, epsilon-greedy, heft,
 # icecc-fastest) keeps what it learned there across restarts: it is restored

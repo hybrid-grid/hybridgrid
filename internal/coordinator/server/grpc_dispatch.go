@@ -181,6 +181,7 @@ func (s *Server) snapshotCandidates(buildType pb.BuildType, arch pb.Architecture
 			Address: worker.Address, Active: worker.ActiveTasks,
 			MaxParallel: worker.MaxParallel, CPUMillis: worker.Capabilities.CpuMillis,
 			Healthy: worker.IsHealthy(s.config.HeartbeatTTL),
+			RTTMs:   s.workerRTT(worker.ID),
 		})
 	}
 	sort.Slice(result, func(i, j int) bool { return result[i].Address < result[j].Address })

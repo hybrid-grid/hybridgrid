@@ -840,11 +840,30 @@ func (s *LinUCBScheduler) eligibleWorkers(buildType pb.BuildType, arch pb.Archit
 //	[5]   log(1 + mem_bytes) / log(1 + 64 * 2^30)                   (≈ [0, 1])
 //	[6]   worker.native_arch == target_arch                         (1.0 / 0.0)
 //	[7]   worker.active_tasks / max_parallel
-//	[8]   worker.recent_rpc_latency_ms / 100                        (capped at 1.0)
+//	[8]   log(1 + worker_rtt_ms) / log(1 + 200)                     (capped at 1.0)
 //	[9]   task language is C++                                      (1.0 / 0.0)
 //	[10]  log(1 + raw_source_size_bytes) / log(1 + 1 MiB)           (≈ [0, 1])
 //	[11]  worker success rate, Laplace-smoothed (s+1)/(s+f+2)
 func featureDim() int { return 12 }
+
+// featureRevision changes whenever the meaning of a feature changes
+// without its dimension changing, so a learner state from before is not
+// loaded into the new layout. Revision 2: feature [8] carries the probed
+// round-trip time; before, no latency was ever recorded and it was the
+// constant 1.0 for every worker.
+const featureRevision = 2
+
+// rttFeature maps a worker's round-trip time to feature [8].
+func rttFeature(rttMs float64) float64 {
+	if rttMs < 0 {
+		rttMs = 0
+	}
+	v := math.Log1p(rttMs) / rttNormDenom
+	if v > 1.0 {
+		v = 1.0
+	}
+	return v
+}
 
 // sizeNormDenom is log1p of a "typical big translation unit" — a 4 MiB
 // preprocessed source. Using this denominator keeps the size feature
@@ -861,6 +880,14 @@ var sizeNormDenom = math.Log1p(4 * 1024 * 1024)
 // instead of clustering near zero under the 4 MiB preprocessed
 // denominator.
 var rawSizeNormDenom = math.Log1p(1024 * 1024)
+
+// rttNormDenom normalizes the worker's network round-trip time (feature
+// [8]) on a log scale up to 200 ms. A wired LAN answers in 0.2-2 ms, Wi-Fi
+// in 2-30 ms, a VPN or remote site in 30-200 ms. Linearly over 100 ms (the
+// old scaling) every LAN worker maps to about 0.01 and the feature is
+// near-constant; on a log scale 0.5, 5 and 50 ms map to roughly 0.08,
+// 0.34 and 0.74, so the bandit can tell the classes apart.
+var rttNormDenom = math.Log1p(200)
 
 // cpuMillisNormDenom is log1p of 16000 milli-cores (16 full cores),
 // chosen as a "large build worker" reference ceiling — the same 16-core
@@ -987,11 +1014,7 @@ func (s *LinUCBScheduler) featureVector(w *registry.WorkerInfo, targetArch pb.Ar
 
 	x.SetVec(7, loadRatio(w))
 
-	rttNorm := s.latencyTracker.Get(w.ID) / 100.0
-	if rttNorm > 1.0 {
-		rttNorm = 1.0
-	}
-	x.SetVec(8, rttNorm)
+	x.SetVec(8, rttFeature(s.latencyTracker.Get(w.ID)))
 
 	if isCppSource(ctx.SourceFilename, ctx.Compiler) {
 		x.SetVec(9, 1.0)

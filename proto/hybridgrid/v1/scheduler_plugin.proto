@@ -37,6 +37,10 @@ message WorkerSnapshot {
   repeated string build_types = 9;  // cpp, flutter, custom builder ids
   uint32 cpu_cores = 10;
   double memory_gb = 11;
+  // Smoothed network round-trip time from the coordinator, in ms; the
+  // mean of measured workers until this one has a sample, 0 when the
+  // coordinator does not probe.
+  double rtt_ms = 12;
 }
 
 message SelectRequest {

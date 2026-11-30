@@ -50,7 +50,7 @@ func (s *LinUCBScheduler) compat() string {
 	if s.discount > 0 {
 		mode = string(s.discountMode)
 	}
-	return fmt.Sprintf("dim=%d features=%s reward_center=%s discount=%s", s.dim, features, center, mode)
+	return fmt.Sprintf("dim=%d features=%s/r%d reward_center=%s discount=%s", s.dim, features, featureRevision, center, mode)
 }
 
 // SaveState implements StatefulScheduler.

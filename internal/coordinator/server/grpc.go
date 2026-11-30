@@ -17,6 +17,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/artifacts"
 	"github.com/h3nr1-d14z/hybridgrid/internal/blobcache"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cache"
+	coordmetrics "github.com/h3nr1-d14z/hybridgrid/internal/coordinator/metrics"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/resilience"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/scheduler"
@@ -90,6 +91,11 @@ type Config struct {
 	// "no worker available" failure. 0 disables queueing entirely
 	// (ablation: the pre-backpressure reject-after-budget behavior).
 	DispatchQueueTimeout time.Duration
+
+	// RTTProbeInterval is how often each worker's network round-trip time
+	// is measured for the schedulers that weigh latency (p2c, the LinUCB
+	// family); 0 disables probing (rtt_probe.go).
+	RTTProbeInterval time.Duration
 	// BuilderCacheDir persists per-builder build results (keyed by
 	// builder id + builder content hash + source hash) so repeat
 	// plugin-builder runs with unchanged inputs skip the worker.
@@ -130,12 +136,15 @@ func DefaultConfig() Config {
 		EwmaAlphaValue:    0.2,
 
 		DispatchQueueTimeout: 30 * time.Second,
+		RTTProbeInterval:     defaultRTTProbeInterval,
 	}
 }
 
 // newScheduler constructs a scheduler.Scheduler from the configured type.
-// Unknown types fall back to LeastLoaded for backward compatibility.
-func newScheduler(cfg Config, reg registry.Registry, cm *resilience.CircuitManager) scheduler.Scheduler {
+// Unknown types fall back to LeastLoaded for backward compatibility. lt is
+// the coordinator's shared round-trip tracker (rtt_probe.go), read by the
+// schedulers that weigh network latency; nil gives each its own, empty one.
+func newScheduler(cfg Config, reg registry.Registry, cm *resilience.CircuitManager, lt *coordmetrics.LatencyTracker) scheduler.Scheduler {
 	switch cfg.SchedulerType {
 	case "simple":
 		return scheduler.NewSimpleScheduler(reg)
@@ -143,6 +152,7 @@ func newScheduler(cfg Config, reg registry.Registry, cm *resilience.CircuitManag
 		return scheduler.NewP2CScheduler(scheduler.P2CConfig{
 			Registry:       reg,
 			CircuitChecker: cm,
+			LatencyTracker: lt,
 		})
 	case "epsilon-greedy":
 		eps := cfg.EpsilonValue
@@ -158,6 +168,7 @@ func newScheduler(cfg Config, reg registry.Registry, cm *resilience.CircuitManag
 		return scheduler.NewLinUCBScheduler(scheduler.LinUCBConfig{
 			Registry:       reg,
 			CircuitChecker: cm,
+			LatencyTracker: lt,
 			Alpha:          cfg.AlphaValue,
 			FeatureSet:     cfg.FeatureSetValue,
 			RewardCenter:   cfg.RewardCenterValue,
@@ -170,6 +181,7 @@ func newScheduler(cfg Config, reg registry.Registry, cm *resilience.CircuitManag
 		return scheduler.NewLinUCBScheduler(scheduler.LinUCBConfig{
 			Registry:       reg,
 			CircuitChecker: cm,
+			LatencyTracker: lt,
 			Alpha:          cfg.AlphaValue,
 			FeatureSet:     cfg.FeatureSetValue,
 			RewardCenter:   cfg.RewardCenterValue,
@@ -189,6 +201,7 @@ func newScheduler(cfg Config, reg registry.Registry, cm *resilience.CircuitManag
 		return scheduler.NewLinUCBScheduler(scheduler.LinUCBConfig{
 			Registry:       reg,
 			CircuitChecker: cm,
+			LatencyTracker: lt,
 			Alpha:          cfg.AlphaValue,
 			FeatureSet:     cfg.FeatureSetValue,
 			RewardCenter:   cfg.RewardCenterValue,
@@ -234,6 +247,7 @@ func newScheduler(cfg Config, reg registry.Registry, cm *resilience.CircuitManag
 			Inner:     scheduler.NewLeastLoadedScheduler(reg),
 			Registry:  reg,
 			Circuit:   cm,
+			Latency:   lt,
 			TLSConfig: cfg.SchedulerPluginTLS,
 		})
 		if err != nil {
@@ -322,6 +336,11 @@ type Server struct {
 	dispatchCh      chan *dispatchRequest
 	dispatchWG      sync.WaitGroup
 	dispatchOnce    sync.Once
+	// latency holds each worker's probed round-trip time, shared with the
+	// scheduler; probeStop ends the probe loop (rtt_probe.go).
+	latency       *coordmetrics.LatencyTracker
+	probeStop     chan struct{}
+	probeStopOnce sync.Once
 
 	// dispatchSignal broadcasts "a slot may have freed" to Compile()
 	// calls waiting in the dispatch queue (backpressure path). It is
@@ -383,7 +402,8 @@ func New(cfg Config) *Server {
 	schedulerView := newExcludingRegistry(reg)
 	quarantine := newWorkerQuarantine()
 	schedulerView.quarantine = quarantine
-	sched := newScheduler(cfg, schedulerView, circuitMgr)
+	latency := coordmetrics.NewLatencyTracker()
+	sched := newScheduler(cfg, schedulerView, circuitMgr, latency)
 	schedulerParams := ""
 	if withParams, ok := sched.(interface{ Params() string }); ok {
 		schedulerParams = withParams.Params()
@@ -461,6 +481,8 @@ func New(cfg Config) *Server {
 		unityCache:      make(map[string]*unityCacheEntry),
 		dispatchCh:      make(chan *dispatchRequest, dispatchQueueSize),
 		dispatchSignal:  make(chan struct{}),
+		latency:         latency,
+		probeStop:       make(chan struct{}),
 	}
 	if cfg.BuilderCacheDir != "" {
 		// 512MB / 30 days mirrors the CLI cache defaults; builder
@@ -475,6 +497,9 @@ func New(cfg Config) *Server {
 		}
 	}
 	go s.dispatchLoop()
+	if cfg.RTTProbeInterval > 0 {
+		go s.probeLoop(cfg.RTTProbeInterval)
+	}
 	return s
 }
 
@@ -536,6 +561,7 @@ var gracefulStopTimeout = 30 * time.Second
 
 // Stop gracefully stops the server and releases resources.
 func (s *Server) Stop() {
+	s.stopProbing()
 	// Dashboards keep an event stream open for as long as they run; end
 	// those first, or the graceful stop below would wait for them forever.
 	if s.telemetry != nil {
