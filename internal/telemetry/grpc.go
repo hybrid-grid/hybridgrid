@@ -33,6 +33,10 @@ type Service struct {
 	usageMu sync.Mutex
 	usage   map[string][]UsageSample
 
+	// admin manages the coordinator-side data (see data.go); nil when
+	// the service runs without a coordinator.
+	admin DataAdmin
+
 	// closed ends every event stream (Close), so a coordinator shutting
 	// down is not held open by a connected dashboard.
 	closed    chan struct{}

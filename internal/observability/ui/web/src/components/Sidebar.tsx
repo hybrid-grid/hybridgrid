@@ -1,5 +1,5 @@
 import { Link } from '@tanstack/react-router'
-import { Boxes, Database, GitBranch, LayoutGrid, ListChecks, OctagonAlert, Radio } from 'lucide-react'
+import { Boxes, Database, GitBranch, LayoutGrid, ListChecks, OctagonAlert, Radio, Settings } from 'lucide-react'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 
@@ -22,6 +22,10 @@ const NAV_GROUPS: { labelKey?: string; items: NavItem[] }[] = [
       { to: '/workers', labelKey: 'nav.workers', icon: Boxes },
       { to: '/cache', labelKey: 'nav.cache', icon: Database },
     ],
+  },
+  {
+    labelKey: 'nav.groupSystem',
+    items: [{ to: '/settings', labelKey: 'nav.settings', icon: Settings }],
   },
 ]
 

@@ -243,6 +243,13 @@ service TelemetryService {
   // One stored artifact, streamed: the first chunk carries `artifact`,
   // every chunk may carry data. NOT_FOUND when unknown.
   rpc DownloadArtifact(DownloadTelemetryArtifactRequest) returns (stream TelemetryArtifactChunk);
+
+  // What the coordinator keeps, per group (history, learner, artifacts,
+  // caches), for the dashboard's settings page.
+  rpc GetDataInfo(GetDataInfoRequest) returns (GetDataInfoResponse);
+
+  // Deletes the named data groups.
+  rpc ResetData(ResetDataRequest) returns (ResetDataResponse);
 }
 
 message TelemetryArtifactFile {
@@ -301,4 +308,42 @@ message ListTelemetryWorkerUsageRequest {
 
 message ListTelemetryWorkerUsageResponse {
   repeated TelemetryWorkerUsage workers = 1;
+}
+
+// ============================================================
+// Data management (dashboard settings)
+// ============================================================
+
+message GetDataInfoRequest {
+  string auth_token = 1;
+}
+
+// One group of data the coordinator keeps and can reset.
+message DataGroup {
+  // history | learner | artifacts | caches
+  string id = 1;
+  // false when the coordinator does not keep this group (e.g. no artifact
+  // dir configured, or a scheduler that does not learn).
+  bool available = 2;
+  // Counts and sizes, e.g. builds, tasks, bytes.
+  map<string, int64> stats = 3;
+  // Free-form detail, e.g. the scheduler name.
+  string note = 4;
+}
+
+message GetDataInfoResponse {
+  repeated DataGroup groups = 1;
+  // The coordinator database (coord.db); empty path when disabled.
+  string database_path = 2;
+  int64 database_bytes = 3;
+}
+
+message ResetDataRequest {
+  string auth_token = 1;
+  repeated string groups = 2;
+}
+
+message ResetDataResponse {
+  // The groups that were reset.
+  repeated string groups = 1;
 }

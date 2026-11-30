@@ -344,3 +344,49 @@ func (s *Store) evictLocked(keep string) {
 		}
 	}
 }
+
+// Usage counts the stored builds, artifacts and bytes.
+func (s *Store) Usage() (builds, artifacts int, bytes int64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries, err := os.ReadDir(s.cfg.Dir)
+	if err != nil {
+		return 0, 0, 0
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		list, err := s.readManifest(filepath.Join(s.cfg.Dir, e.Name()))
+		if err != nil || len(list) == 0 {
+			continue
+		}
+		builds++
+		artifacts += len(list)
+		for _, a := range list {
+			bytes += a.SizeBytes
+		}
+	}
+	return builds, artifacts, bytes
+}
+
+// Clear deletes every stored artifact.
+func (s *Store) Clear() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	entries, err := os.ReadDir(s.cfg.Dir)
+	if err != nil {
+		return err
+	}
+	for _, e := range entries {
+		// Only build directories: anything else in the directory is
+		// not ours to delete.
+		if !e.IsDir() || validation.NormalizeBuildID(e.Name()) == "" {
+			continue
+		}
+		if err := os.RemoveAll(filepath.Join(s.cfg.Dir, e.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
+}

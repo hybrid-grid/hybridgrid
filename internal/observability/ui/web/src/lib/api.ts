@@ -4,6 +4,8 @@ import type {
   BuildsResponse,
   WorkerUsageResponse,
   ConsoleOutput,
+  DataGroupId,
+  DataInfo,
   Stats,
   TasksResponse,
   WorkersResponse,
@@ -17,6 +19,19 @@ export class ApiError extends Error {
     super(message)
     this.status = status
   }
+}
+
+async function postJSON<T>(path: string, body: unknown): Promise<T> {
+  const res = await fetch(path, {
+    method: 'POST',
+    headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!res.ok) {
+    const text = await res.text().catch(() => '')
+    throw new ApiError(res.status, text.trim() || `${res.status} ${res.statusText}`)
+  }
+  return (await res.json()) as T
 }
 
 async function getJSON<T>(path: string): Promise<T> {
@@ -42,6 +57,10 @@ export const api = {
     getJSON<ConsoleOutput>(`/api/v1/tasks/${encodeURIComponent(taskId)}/console`),
   artifacts: (buildId: string): Promise<ArtifactsResponse> =>
     getJSON<ArtifactsResponse>(`/api/v1/builds/${encodeURIComponent(buildId)}/artifacts`),
+  dataInfo: (): Promise<DataInfo> => getJSON<DataInfo>('/api/v1/admin/data'),
+  /** Deletes the named groups; the server requires confirm === "RESET". */
+  resetData: (groups: DataGroupId[], confirm: string): Promise<{ groups: DataGroupId[] }> =>
+    postJSON('/api/v1/admin/reset', { groups, confirm }),
 }
 
 /** Direct download URL for one stored artifact (served as an attachment). */

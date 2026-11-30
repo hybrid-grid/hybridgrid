@@ -365,6 +365,7 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 					}
 				}()
 				log.Info().Str("path", db.Path()).Msg("Coordinator database opened")
+				srv.SetDatabase(db)
 				if err := srv.EnableHistoryPersistence(db); err != nil {
 					return fmt.Errorf("coordinator database: %w", err)
 				}
@@ -378,6 +379,8 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 					}
 				}
 			}
+			// The dashboard can inspect and reset what the coordinator keeps.
+			teleSvc.SetDataAdmin(srv)
 			switch {
 			case buildHistoryPath != "":
 				// An explicit history file keeps its old behaviour.
@@ -447,6 +450,7 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 					log.Warn().Err(err).Str("dir", gradleCacheDir).Msg("Gradle build cache disabled")
 				} else {
 					opsSrv.GradleCache = gc
+					srv.RegisterCache("gradle", gc)
 					log.Info().Str("dir", gradleCacheDir).Int("http_port", httpPort).
 						Str("path", blobcache.GradlePrefix).Int64("max_total_mb", gradleCacheMaxTotalMB).
 						Msg("Gradle remote build cache enabled")

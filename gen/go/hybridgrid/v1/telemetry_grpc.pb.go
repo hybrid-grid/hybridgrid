@@ -29,6 +29,8 @@ const (
 	TelemetryService_ListWorkerUsage_FullMethodName  = "/hybridgrid.v1.TelemetryService/ListWorkerUsage"
 	TelemetryService_ListArtifacts_FullMethodName    = "/hybridgrid.v1.TelemetryService/ListArtifacts"
 	TelemetryService_DownloadArtifact_FullMethodName = "/hybridgrid.v1.TelemetryService/DownloadArtifact"
+	TelemetryService_GetDataInfo_FullMethodName      = "/hybridgrid.v1.TelemetryService/GetDataInfo"
+	TelemetryService_ResetData_FullMethodName        = "/hybridgrid.v1.TelemetryService/ResetData"
 )
 
 // TelemetryServiceClient is the client API for TelemetryService service.
@@ -59,6 +61,11 @@ type TelemetryServiceClient interface {
 	// One stored artifact, streamed: the first chunk carries `artifact`,
 	// every chunk may carry data. NOT_FOUND when unknown.
 	DownloadArtifact(ctx context.Context, in *DownloadTelemetryArtifactRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[TelemetryArtifactChunk], error)
+	// What the coordinator keeps, per group (history, learner, artifacts,
+	// caches), for the dashboard's settings page.
+	GetDataInfo(ctx context.Context, in *GetDataInfoRequest, opts ...grpc.CallOption) (*GetDataInfoResponse, error)
+	// Deletes the named data groups.
+	ResetData(ctx context.Context, in *ResetDataRequest, opts ...grpc.CallOption) (*ResetDataResponse, error)
 }
 
 type telemetryServiceClient struct {
@@ -187,6 +194,26 @@ func (c *telemetryServiceClient) DownloadArtifact(ctx context.Context, in *Downl
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type TelemetryService_DownloadArtifactClient = grpc.ServerStreamingClient[TelemetryArtifactChunk]
 
+func (c *telemetryServiceClient) GetDataInfo(ctx context.Context, in *GetDataInfoRequest, opts ...grpc.CallOption) (*GetDataInfoResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(GetDataInfoResponse)
+	err := c.cc.Invoke(ctx, TelemetryService_GetDataInfo_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *telemetryServiceClient) ResetData(ctx context.Context, in *ResetDataRequest, opts ...grpc.CallOption) (*ResetDataResponse, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(ResetDataResponse)
+	err := c.cc.Invoke(ctx, TelemetryService_ResetData_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // TelemetryServiceServer is the server API for TelemetryService service.
 // All implementations must embed UnimplementedTelemetryServiceServer
 // for forward compatibility.
@@ -215,6 +242,11 @@ type TelemetryServiceServer interface {
 	// One stored artifact, streamed: the first chunk carries `artifact`,
 	// every chunk may carry data. NOT_FOUND when unknown.
 	DownloadArtifact(*DownloadTelemetryArtifactRequest, grpc.ServerStreamingServer[TelemetryArtifactChunk]) error
+	// What the coordinator keeps, per group (history, learner, artifacts,
+	// caches), for the dashboard's settings page.
+	GetDataInfo(context.Context, *GetDataInfoRequest) (*GetDataInfoResponse, error)
+	// Deletes the named data groups.
+	ResetData(context.Context, *ResetDataRequest) (*ResetDataResponse, error)
 	mustEmbedUnimplementedTelemetryServiceServer()
 }
 
@@ -254,6 +286,12 @@ func (UnimplementedTelemetryServiceServer) ListArtifacts(context.Context, *ListT
 }
 func (UnimplementedTelemetryServiceServer) DownloadArtifact(*DownloadTelemetryArtifactRequest, grpc.ServerStreamingServer[TelemetryArtifactChunk]) error {
 	return status.Error(codes.Unimplemented, "method DownloadArtifact not implemented")
+}
+func (UnimplementedTelemetryServiceServer) GetDataInfo(context.Context, *GetDataInfoRequest) (*GetDataInfoResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetDataInfo not implemented")
+}
+func (UnimplementedTelemetryServiceServer) ResetData(context.Context, *ResetDataRequest) (*ResetDataResponse, error) {
+	return nil, status.Error(codes.Unimplemented, "method ResetData not implemented")
 }
 func (UnimplementedTelemetryServiceServer) mustEmbedUnimplementedTelemetryServiceServer() {}
 func (UnimplementedTelemetryServiceServer) testEmbeddedByValue()                          {}
@@ -442,6 +480,42 @@ func _TelemetryService_DownloadArtifact_Handler(srv interface{}, stream grpc.Ser
 // This type alias is provided for backwards compatibility with existing code that references the prior non-generic stream type by name.
 type TelemetryService_DownloadArtifactServer = grpc.ServerStreamingServer[TelemetryArtifactChunk]
 
+func _TelemetryService_GetDataInfo_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetDataInfoRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TelemetryServiceServer).GetDataInfo(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TelemetryService_GetDataInfo_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TelemetryServiceServer).GetDataInfo(ctx, req.(*GetDataInfoRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TelemetryService_ResetData_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(ResetDataRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TelemetryServiceServer).ResetData(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TelemetryService_ResetData_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TelemetryServiceServer).ResetData(ctx, req.(*ResetDataRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // TelemetryService_ServiceDesc is the grpc.ServiceDesc for TelemetryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -480,6 +554,14 @@ var TelemetryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ListArtifacts",
 			Handler:    _TelemetryService_ListArtifacts_Handler,
+		},
+		{
+			MethodName: "GetDataInfo",
+			Handler:    _TelemetryService_GetDataInfo_Handler,
+		},
+		{
+			MethodName: "ResetData",
+			Handler:    _TelemetryService_ResetData_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

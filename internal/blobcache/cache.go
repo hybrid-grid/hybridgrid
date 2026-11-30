@@ -348,3 +348,29 @@ func (c *Cache) authorized(r *http.Request) bool {
 	}
 	return false
 }
+
+// Clear removes every entry. Hit and store counters are kept; they count
+// requests, not contents.
+func (c *Cache) Clear() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	files, err := c.list()
+	if err != nil {
+		return err
+	}
+	var firstErr error
+	for _, f := range files {
+		if err := os.Remove(filepath.Join(c.cfg.Dir, f.name)); err != nil && !os.IsNotExist(err) {
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		c.total -= f.size
+		c.entries--
+	}
+	if c.total < 0 || c.entries < 0 || firstErr == nil {
+		c.total, c.entries = 0, 0
+	}
+	return firstErr
+}

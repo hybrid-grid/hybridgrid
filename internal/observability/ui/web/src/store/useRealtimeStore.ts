@@ -26,6 +26,8 @@ interface RealtimeState {
   recordStats: (stats: Stats, at: number) => void
   markMessage: (at: number) => void
   clearEvents: () => void
+  /** Drops events and trend samples after stored data was deleted. */
+  resetData: () => void
 }
 
 const MAX_EVENTS = 100
@@ -69,4 +71,5 @@ export const useRealtimeStore = create<RealtimeState>((set) => ({
     })),
   markMessage: (at) => set({ lastMessageAt: at }),
   clearEvents: () => set({ events: [] }),
+  resetData: () => set({ events: [], statsHistory: [] }),
 }))

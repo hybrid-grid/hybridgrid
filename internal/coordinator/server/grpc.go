@@ -345,7 +345,9 @@ type Server struct {
 	learnerUpdates int64
 	learner        *learnerPersistence
 	// history (nil unless enabled) persists console output and counters.
-	history             *historyPersistence
+	history *historyPersistence
+	// admin is the dashboard's data management (data_admin.go).
+	admin               dataAdmin
 	flutterBuilds       int64
 	flutterCacheHits    int64
 	flutterCacheMisses  int64

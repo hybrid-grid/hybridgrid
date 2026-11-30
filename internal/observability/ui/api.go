@@ -217,6 +217,9 @@ func respondGRPCError(w http.ResponseWriter, err error) {
 	case codes.Unauthenticated:
 		http.Error(w, errBody(err), http.StatusUnauthorized)
 		return
+	case codes.InvalidArgument:
+		http.Error(w, errBody(err), http.StatusBadRequest)
+		return
 	default:
 		http.Error(w, errBody(err), http.StatusInternalServerError)
 	}

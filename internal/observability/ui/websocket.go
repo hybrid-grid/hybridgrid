@@ -26,6 +26,9 @@ const (
 	MessageTypePing         MessageType = "ping"
 	MessageTypeWorkerUsage  MessageType = "worker_usage"
 	MessageTypePong         MessageType = "pong"
+	// MessageTypeDataReset tells open dashboards that stored data was
+	// deleted (Settings → Reset), so they refetch what they show.
+	MessageTypeDataReset MessageType = "data_reset"
 )
 
 // Message is the WebSocket frame shape. Data serializes as parsed
@@ -193,6 +196,12 @@ func (h *Hub) TranslateAndBroadcast(ev *pb.TelemetryEvent) {
 		return
 	}
 
+	if evType == MessageTypeDataReset {
+		// The replay ring holds task frames of the history just deleted.
+		h.recentMu.Lock()
+		h.recentEvents = nil
+		h.recentMu.Unlock()
+	}
 	if evType == MessageTypeTaskStarted || evType == MessageTypeTaskComplete {
 		h.recentMu.Lock()
 		h.recentEvents = append(h.recentEvents, frame)
@@ -221,6 +230,8 @@ func newEventType(t string) MessageType {
 		return MessageTypePing
 	case "worker_usage":
 		return MessageTypeWorkerUsage
+	case "data_reset":
+		return MessageTypeDataReset
 	default:
 		return ""
 	}
