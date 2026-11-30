@@ -95,7 +95,11 @@ func NewCommand(deps Dependencies) *cobra.Command {
 				return err
 			}
 
-			return printBuildResult(cmd, resp)
+			if err := printBuildResult(cmd, resp); err != nil {
+				return err
+			}
+			outputDir, _ := cmd.Flags().GetString("output")
+			return saveOutputs(cmd, outputDir, resp)
 		},
 	}
 
@@ -104,6 +108,7 @@ func NewCommand(deps Dependencies) *cobra.Command {
 	buildCmd.Flags().String("build-method", "", "Unity build method (for example: BuildScript.Build)")
 	buildCmd.Flags().String("unity-version", "", "Unity editor version")
 	buildCmd.Flags().String("scripting-backend", "", "scripting backend (mono, il2cpp)")
+	buildCmd.Flags().StringP("output", "o", "", "write the built player files into this directory")
 
 	_ = buildCmd.MarkFlagRequired("project")
 	_ = buildCmd.MarkFlagRequired("build-method")

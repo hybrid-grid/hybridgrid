@@ -23,6 +23,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/build"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/flutter"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/output"
+	"github.com/h3nr1-d14z/hybridgrid/internal/cli/project"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/rustwrap"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/sourcearchive"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
@@ -126,6 +127,11 @@ Environment:
 			cmd.Help()
 		},
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
+			// hgbuild.yaml first: it supplies values for every option the
+			// command line and environment leave unset.
+			if err := loadProjectConfig(cmd); err != nil {
+				return err
+			}
 			clientCfg := config.ClientConfig{
 				CoordinatorAddr: coordinator,
 				Timeout:         timeout,
@@ -208,6 +214,7 @@ Environment:
 	rootCmd.PersistentFlags().StringVar(&tlsCert, "tls-cert", "", "Path to TLS certificate file (PEM format)")
 	rootCmd.PersistentFlags().StringVar(&tlsKey, "tls-key", "", "Path to TLS private key file (PEM format)")
 	rootCmd.PersistentFlags().StringVar(&tlsCA, "tls-ca", "", "Path to CA certificate for server verification")
+	rootCmd.PersistentFlags().StringVar(&projectFile, "project-config", "", "project config file (default: hgbuild.yaml in this or a parent directory; env "+project.EnvFile+", \"off\" to ignore)")
 	rootCmd.PersistentFlags().BoolVar(&tracingEnable, "tracing-enable", false, "Enable OpenTelemetry tracing")
 	rootCmd.PersistentFlags().StringVar(&tracingEndpoint, "tracing-endpoint", "localhost:4317", "OTLP gRPC endpoint")
 	rootCmd.PersistentFlags().Float64Var(&tracingSampleRate, "tracing-sample-rate", 0.01, "Tracing sample rate (0.0-1.0)")
@@ -218,6 +225,8 @@ Environment:
 		newStatusCmd(),
 		newWorkersCmd(),
 		newBuildCmd(),
+		newRunCmd(),
+		newInitCmd(),
 		newFlutterCmd(),
 		newUnityCmd(),
 		newTscCmd(),
@@ -372,7 +381,7 @@ Examples:
 
 			// Client cache: same store and key space the Service path uses.
 			// A cache failure only disables reuse; the build still runs.
-			buildCfg := build.DefaultConfig()
+			buildCfg := clientBuildConfig()
 			cacheStore, err := cache.NewStore(buildCfg.CacheDir, buildCfg.CacheMaxSize, buildCfg.CacheTTLHours)
 			if err != nil {
 				log.Warn().Err(err).Msg("Client cache disabled")
@@ -796,6 +805,9 @@ func runCustomBuild(builderID string, args []string) error {
 	}
 
 	outDir := "hybridgrid-out"
+	if v := strings.TrimSpace(os.Getenv("HG_OUTPUT_DIR")); v != "" {
+		outDir = v // set by hgbuild run for a target's output
+	}
 	if err := extractArtifactArchive(outDir, resp.Artifacts); err != nil {
 		return fmt.Errorf("failed to unpack artifacts: %w", err)
 	}
@@ -944,6 +956,8 @@ func newConfigCmd() *cobra.Command {
 			fmt.Printf("Cache Dir:   %s\n", cfg.Cache.Dir)
 			fmt.Printf("Cache Size:  %d MB\n", cfg.Cache.MaxSize)
 			fmt.Printf("Log Level:   %s\n", cfg.Log.Level)
+			fmt.Println()
+			printProjectSettings(cmd)
 
 			return nil
 		},
@@ -992,7 +1006,7 @@ func newCacheCmd() *cobra.Command {
 			output.AutoDetectColors()
 
 			// Use the same cache directory as build service
-			buildCfg := build.DefaultConfig()
+			buildCfg := clientBuildConfig()
 
 			store, err := cache.NewStore(buildCfg.CacheDir, buildCfg.CacheMaxSize, buildCfg.CacheTTLHours)
 			if err != nil {
@@ -1019,7 +1033,7 @@ func newCacheCmd() *cobra.Command {
 		Short: "Clear the cache",
 		RunE: func(cmd *cobra.Command, args []string) error {
 			// Use the same cache directory as build service
-			buildCfg := build.DefaultConfig()
+			buildCfg := clientBuildConfig()
 
 			store, err := cache.NewStore(buildCfg.CacheDir, buildCfg.CacheMaxSize, buildCfg.CacheTTLHours)
 			if err != nil {
@@ -1331,10 +1345,10 @@ func runCompiler(defaultCompiler, envVar string, args []string) error {
 	}
 
 	// Create build service with defaults
-	cfg := build.DefaultConfig()
+	cfg := clientBuildConfig()
 	// IL2CPP generated headers may change independently of the .cpp file.
 	unityMarker := os.Getenv("HG_UNITY_OBJECT_MARKER")
-	cfg.DisableCache = unityMarker != ""
+	cfg.DisableCache = cfg.DisableCache || unityMarker != ""
 	cfg.CoordinatorAddr = coordAddr
 	cfg.Insecure = insecure
 	cfg.Timeout = 5 * time.Minute
