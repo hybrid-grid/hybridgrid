@@ -34,6 +34,12 @@ type consoleStore struct {
 	logs     map[string]*consoleLog
 	order    []string // insertion order, oldest first
 	maxTasks int      // task cap, overridable in tests
+
+	// Database persistence (see history_persist.go): the task ids
+	// written and evicted since the last flush.
+	persist bool
+	changed map[string]struct{}
+	removed map[string]struct{}
 }
 
 func newConsoleStore() *consoleStore {
@@ -57,20 +63,50 @@ func (c *consoleStore) Put(taskID, stdout, stderr string) {
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if _, exists := c.logs[taskID]; !exists {
-		c.order = append(c.order, taskID)
-	}
-	c.logs[taskID] = &consoleLog{
+	c.putLocked(taskID, &consoleLog{
 		Stdout:     stdout,
 		Stderr:     stderr,
 		Truncated:  truncated,
 		ReceivedAt: time.Now().UnixNano(),
+	})
+}
+
+func (c *consoleStore) putLocked(taskID string, log *consoleLog) {
+	if _, exists := c.logs[taskID]; !exists {
+		c.order = append(c.order, taskID)
+	}
+	c.logs[taskID] = log
+	if c.persist {
+		c.changed[taskID] = struct{}{}
+		delete(c.removed, taskID)
 	}
 	for len(c.order) > c.maxTasks {
 		oldest := c.order[0]
 		c.order = c.order[1:]
 		delete(c.logs, oldest)
+		if c.persist {
+			c.removed[oldest] = struct{}{}
+			delete(c.changed, oldest)
+		}
 	}
+}
+
+// clear forgets every task's output.
+func (c *consoleStore) clear() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.logs = make(map[string]*consoleLog)
+	c.order = nil
+	if c.persist {
+		c.changed = map[string]struct{}{}
+		c.removed = map[string]struct{}{}
+	}
+}
+
+func (c *consoleStore) count() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return len(c.logs)
 }
 
 // Get returns the retained output for a task and whether it exists.

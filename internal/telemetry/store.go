@@ -36,6 +36,13 @@ type Store struct {
 	historyPath string
 	dirty       bool
 
+	// Database persistence (EnableDB): kv is the coordinator database;
+	// the sets collect the tasks to write and delete on the next flush.
+	kv            KV
+	changedTasks  map[string]struct{}
+	removedTasks  map[string]struct{}
+	stampsChanged bool
+
 	maxBuilds        int
 	maxTasksTotal    int
 	maxTasksPerBuild int
@@ -90,6 +97,7 @@ func (s *Store) RecordTask(task *TaskInfo) {
 		s.removeTaskFromBuild(previous.BuildID, task.ID)
 	}
 	s.tasks[task.ID] = &updated
+	s.trackChanged(task.ID)
 
 	if task.BuildID != "" {
 		s.ensureBuild(task.BuildID)
@@ -245,6 +253,7 @@ func (s *Store) evictOldestBuild() {
 	for id, task := range s.tasks {
 		if task.BuildID == buildID {
 			delete(s.tasks, id)
+			s.trackRemoved(id)
 		}
 	}
 	s.removeMissingTasksFromOrder()
@@ -257,6 +266,7 @@ func (s *Store) evictOldestTask() {
 		s.taskOrder = s.taskOrder[1:]
 		if task, ok := s.tasks[id]; ok {
 			delete(s.tasks, id)
+			s.trackRemoved(id)
 			s.removeTaskFromBuild(task.BuildID, id)
 			// The build this task belonged to now holds a shrunken
 			// subset of its real task set; mark it so Builds reports

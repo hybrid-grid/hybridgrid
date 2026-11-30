@@ -342,8 +342,9 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 					log.Info().Str("dir", resultCacheDir).Int64("max_mb", resultCacheMaxMB).Msg("Result cache enabled for rustc and tsc tasks")
 				}
 			}
-			// The coordinator database keeps what a restart must not lose,
-			// starting with what the scheduler has learned.
+			// The coordinator database keeps what a restart must not lose:
+			// the dashboard's history (builds, tasks, console output,
+			// totals) and what the scheduler has learned.
 			var db *coordstore.Store
 			if dataDir != "" {
 				var err error
@@ -364,6 +365,9 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 					}
 				}()
 				log.Info().Str("path", db.Path()).Msg("Coordinator database opened")
+				if err := srv.EnableHistoryPersistence(db); err != nil {
+					return fmt.Errorf("coordinator database: %w", err)
+				}
 				if persistLearner {
 					name := schedulerType
 					if name == "" {
@@ -382,6 +386,13 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 						Msg("Build history disabled; starting with an empty history")
 				} else {
 					log.Info().Str("path", buildHistoryPath).Msg("Build history persistence enabled")
+				}
+			case db != nil:
+				if err := teleStore.EnableDB(statsCtx, db); err != nil {
+					log.Warn().Err(err).Msg("Build history not kept; starting with an empty history")
+				} else {
+					builds, tasks := teleStore.Counts()
+					log.Info().Int("builds", builds).Int("tasks", tasks).Msg("Build history kept in the coordinator database")
 				}
 			}
 			// Label the live scheduler AFTER loading history so the
@@ -522,7 +533,7 @@ func registerServeFlags(cmd *cobra.Command) {
 	cmd.Flags().Int64("gradle-cache-max-total-mb", 5120, "Total Gradle cache size in MiB; least recently used entries are evicted beyond it")
 	cmd.Flags().String("deps-cache-dir", defaultCacheSubdir("coord-deps"), "Keep dependency layers (node_modules) clients send for TypeScript builds, so each is uploaded once (empty disables)")
 	cmd.Flags().Int64("deps-cache-max-mb", 10240, "Dependency layer store size in MiB; least recently used layers are evicted beyond it")
-	cmd.Flags().String("data-dir", defaultCacheSubdir("data"), "Directory of the coordinator database (coord.db): what a restart must not lose, what the scheduler has learned (empty disables)")
+	cmd.Flags().String("data-dir", defaultCacheSubdir("data"), "Directory of the coordinator database (coord.db): what a restart must not lose, the dashboard's build/task history, console output and totals, and what the scheduler has learned (empty disables)")
 	cmd.Flags().Bool("persist-learner", true, "Keep a learning scheduler's state (LinUCB, EWMA, epsilon-greedy, HEFT, icecc-fastest) across restarts in the coordinator database; false starts it cold every time")
 	cmd.Flags().String("result-cache-dir", defaultCacheSubdir("results"), "Content-addressed cache of rustc and tsc task results shared by every client (empty disables)")
 	cmd.Flags().Int64("result-cache-max-mb", 20480, "Result cache size in MiB; least recently used results are evicted beyond it")

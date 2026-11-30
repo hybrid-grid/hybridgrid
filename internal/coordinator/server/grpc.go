@@ -339,8 +339,10 @@ type Server struct {
 	cacheMisses  int64
 	// learnerUpdates counts outcomes fed to a learning scheduler;
 	// learner (nil unless enabled) persists what it learned.
-	learnerUpdates      int64
-	learner             *learnerPersistence
+	learnerUpdates int64
+	learner        *learnerPersistence
+	// history (nil unless enabled) persists console output and counters.
+	history             *historyPersistence
 	flutterBuilds       int64
 	flutterCacheHits    int64
 	flutterCacheMisses  int64
@@ -547,6 +549,9 @@ func (s *Server) Stop() {
 	// so the final save holds everything learned.
 	if s.learner != nil {
 		s.learner.close()
+	}
+	if s.history != nil {
+		s.history.close(s)
 	}
 	if reg, ok := s.registry.(*registry.InMemoryRegistry); ok {
 		reg.Stop()
