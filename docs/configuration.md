@@ -265,9 +265,18 @@ hg-worker serve \
   --coordinator=localhost:9000 \
   --max-tasks=4 \
   --capability-refresh=2m \
-  --token=$TOKEN --require-lease
+  --token=$TOKEN --require-lease \
+  --project-store-dir=/var/cache/hybridgrid/projects \
+  --project-store-max-mb=20480 \
+  --max-project-mb=10240
 # --capability-refresh re-detects toolchains (0 disables); --require-lease only
 # runs compiles the coordinator scheduled on this worker (needs --token)
+# --project-store-dir keeps the files of direct project builds (Flutter, Unity,
+# tsc, rustc, plugin builders) by content, so a rebuild receives only changed
+# files; empty disables direct project builds (clients send archives through
+# the coordinator). Each worker needs its own directory: it is locked, and a
+# second worker on the same machine falls back to archives with a warning.
+# --project-store-max-mb bounds it (LRU); --max-project-mb bounds one project.
 
 # Client: sources go straight to the scheduled worker by default
 hgbuild --direct=false make -j8   # route them through the coordinator instead

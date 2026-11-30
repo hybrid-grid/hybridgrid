@@ -62,6 +62,11 @@ Compilation flow (`hgbuild make`/`cc`/`c++`):
    `--no-fallback` is passed
 7. Result is stored in the local cache
 
+Project builds (Flutter, Unity, `tsc -b`, rustc, plugin builders) go through `Client.BuildProject`: the coordinator
+schedules over `BuildDirect`, the client syncs the project to the worker's content store over `RunBuild` (only missing
+files, in 1 MiB chunks) and receives the outputs as a file. Without `BuildDirect`, or a reachable worker with a store,
+the project travels as one archive through the coordinator (`projectsync.BuildViaArchive`). See docs/architecture.md.
+
 ### Package map (`internal/`)
 
 | Package | Responsibility |
@@ -85,9 +90,11 @@ Compilation flow (`hgbuild make`/`cc`/`c++`):
 | `logging` | zerolog setup |
 | `observability` | OpenTelemetry tracing + Prometheus metrics wiring |
 | `platform` | Platform-specific code |
+| `projectsync` | A project (or input set) by content: manifest, parallel hashing with a size+mtime cache, digest equal to the coordinator's archive digest, legacy archive |
 | `rustdist` | Contract shared by the rustc wrapper and workers (path placeholder) |
 | `security` | Token auth, TLS/mTLS, input validation |
 | `telemetry` | Telemetry data types/collection |
+| `worker/cas` | Worker content store for direct project builds (sha256 blobs, LRU with pinning, clone-on-materialize) |
 | `worker/executor` | Native, Docker, MSVC, Flutter, tsc and rustc execution |
 | `worker/server` | Worker gRPC/HTTP server wiring |
 
