@@ -247,7 +247,16 @@ hg-coord serve \
   --grpc-port=9000 \
   --http-port=8080 \
   --heartbeat-ttl=30s \
+  --scheduler=hybrid-linucb \
+  --data-dir=/var/lib/hybridgrid \
   --log-level=debug
+# --data-dir holds coord.db, the coordinator database (empty disables it).
+# A learning scheduler (linucb, hybrid-linucb[-d], ewma, epsilon-greedy, heft,
+# icecc-fastest) keeps what it learned there across restarts: it is restored
+# at start, saved every 30s while it changes and on shutdown. A state learned
+# under another feature layout or discount scheme is ignored (cold start).
+# --persist-learner=false starts the learner cold every time, as the
+# benchmark script does for its randomized block design.
 
 # Worker
 hg-worker serve \

@@ -19,6 +19,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/opshttp"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/scheduler"
 	coordserver "github.com/h3nr1-d14z/hybridgrid/internal/coordinator/server"
+	coordstore "github.com/h3nr1-d14z/hybridgrid/internal/coordinator/store"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/webhook"
 	"github.com/h3nr1-d14z/hybridgrid/internal/discovery/mdns"
 	"github.com/h3nr1-d14z/hybridgrid/internal/logging"
@@ -90,6 +91,8 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			depsCacheDir, _ := cmd.Flags().GetString("deps-cache-dir")
 			depsCacheMaxMB, _ := cmd.Flags().GetInt64("deps-cache-max-mb")
 			resultCacheDir, _ := cmd.Flags().GetString("result-cache-dir")
+			dataDir, _ := cmd.Flags().GetString("data-dir")
+			persistLearner, _ := cmd.Flags().GetBool("persist-learner")
 			resultCacheMaxMB, _ := cmd.Flags().GetInt64("result-cache-max-mb")
 			dispatchQueueTimeout, _ := cmd.Flags().GetDuration("dispatch-queue-timeout")
 			heartbeatTTL, _ := cmd.Flags().GetDuration("heartbeat-ttl")
@@ -339,7 +342,41 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 					log.Info().Str("dir", resultCacheDir).Int64("max_mb", resultCacheMaxMB).Msg("Result cache enabled for rustc and tsc tasks")
 				}
 			}
-			if buildHistoryPath != "" {
+			// The coordinator database keeps what a restart must not lose,
+			// starting with what the scheduler has learned.
+			var db *coordstore.Store
+			if dataDir != "" {
+				var err error
+				db, err = coordstore.Open(dataDir)
+				if err != nil {
+					return fmt.Errorf("coordinator database: %w", err)
+				}
+				// Deferred, so it runs after srv.Stop has written the final
+				// console output, totals and learner state. The task history
+				// flushes when statsCtx ends; end it and wait for that flush
+				// before closing (the statsCancel deferred above would run
+				// only after this one).
+				defer func() {
+					statsCancel()
+					teleStore.WaitPersistLoop()
+					if err := db.Close(); err != nil {
+						log.Warn().Err(err).Msg("Failed to close the coordinator database")
+					}
+				}()
+				log.Info().Str("path", db.Path()).Msg("Coordinator database opened")
+				if persistLearner {
+					name := schedulerType
+					if name == "" {
+						name = "leastloaded"
+					}
+					if err := srv.EnableLearnerPersistence(db, name); err != nil {
+						return err
+					}
+				}
+			}
+			switch {
+			case buildHistoryPath != "":
+				// An explicit history file keeps its old behaviour.
 				if err := teleStore.EnablePersistence(statsCtx, buildHistoryPath); err != nil {
 					log.Warn().Err(err).Str("path", buildHistoryPath).
 						Msg("Build history disabled; starting with an empty history")
@@ -485,6 +522,8 @@ func registerServeFlags(cmd *cobra.Command) {
 	cmd.Flags().Int64("gradle-cache-max-total-mb", 5120, "Total Gradle cache size in MiB; least recently used entries are evicted beyond it")
 	cmd.Flags().String("deps-cache-dir", defaultCacheSubdir("coord-deps"), "Keep dependency layers (node_modules) clients send for TypeScript builds, so each is uploaded once (empty disables)")
 	cmd.Flags().Int64("deps-cache-max-mb", 10240, "Dependency layer store size in MiB; least recently used layers are evicted beyond it")
+	cmd.Flags().String("data-dir", defaultCacheSubdir("data"), "Directory of the coordinator database (coord.db): what a restart must not lose, what the scheduler has learned (empty disables)")
+	cmd.Flags().Bool("persist-learner", true, "Keep a learning scheduler's state (LinUCB, EWMA, epsilon-greedy, HEFT, icecc-fastest) across restarts in the coordinator database; false starts it cold every time")
 	cmd.Flags().String("result-cache-dir", defaultCacheSubdir("results"), "Content-addressed cache of rustc and tsc task results shared by every client (empty disables)")
 	cmd.Flags().Int64("result-cache-max-mb", 20480, "Result cache size in MiB; least recently used results are evicted beyond it")
 	cmd.Flags().String("builder-cache-dir", "", "Cache per-builder (plugin builder) build results in this directory, keyed by builder version + source hash (default: off)")

@@ -330,13 +330,17 @@ type Server struct {
 	queuedCompiles   int64
 	dispatchCount    int64
 
-	activeTasks         int64
-	queuedTasks         int64
-	totalTasks          int64
-	successTasks        int64
-	failedTasks         int64
-	cacheHits           int64
-	cacheMisses         int64
+	activeTasks  int64
+	queuedTasks  int64
+	totalTasks   int64
+	successTasks int64
+	failedTasks  int64
+	cacheHits    int64
+	cacheMisses  int64
+	// learnerUpdates counts outcomes fed to a learning scheduler;
+	// learner (nil unless enabled) persists what it learned.
+	learnerUpdates      int64
+	learner             *learnerPersistence
 	flutterBuilds       int64
 	flutterCacheHits    int64
 	flutterCacheMisses  int64
@@ -538,6 +542,11 @@ func (s *Server) Stop() {
 	}
 	if s.workerConns != nil {
 		s.workerConns.closeAll()
+	}
+	// After the dispatch loop has drained: no outcome can arrive anymore,
+	// so the final save holds everything learned.
+	if s.learner != nil {
+		s.learner.close()
 	}
 	if reg, ok := s.registry.(*registry.InMemoryRegistry); ok {
 		reg.Stop()

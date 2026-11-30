@@ -225,7 +225,9 @@ services:
     build:
       context: ../..
       dockerfile: test/stress/Dockerfile.base
-    command: hg-coord serve --grpc-port=9000 --http-port=8080 $flags
+    # --persist-learner=false: every cell starts its learner cold, as the
+    # randomized block design assumes; never reuse state across cells.
+    command: hg-coord serve --grpc-port=9000 --http-port=8080 --persist-learner=false $flags
     volumes:
       - task-logs:/tmp
     ports:

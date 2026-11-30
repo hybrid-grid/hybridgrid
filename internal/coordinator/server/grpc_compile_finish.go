@@ -76,6 +76,7 @@ func (s *Server) recordSchedulerReward(st *compileRun, success bool) {
 	if learner, ok := s.scheduler.(scheduler.LearningScheduler); ok {
 		reward := compileReward(success, st.resp, s.config.RequestTimeout)
 		learner.RecordOutcome(st.worker.ID, reward, success, st.taskCtx)
+		atomic.AddInt64(&s.learnerUpdates, 1)
 	}
 }
 
