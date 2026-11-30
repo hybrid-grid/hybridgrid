@@ -32,6 +32,11 @@ type Service struct {
 
 	usageMu sync.Mutex
 	usage   map[string][]UsageSample
+
+	// closed ends every event stream (Close), so a coordinator shutting
+	// down is not held open by a connected dashboard.
+	closed    chan struct{}
+	closeOnce sync.Once
 }
 
 // NewService creates a telemetry service. provider may be nil, in
@@ -41,7 +46,14 @@ func NewService(store *Store, provider StatsProvider) *Service {
 		store:    store,
 		provider: provider,
 		subs:     make(map[chan *pb.TelemetryEvent]struct{}),
+		closed:   make(chan struct{}),
 	}
+}
+
+// Close ends every open event stream. A dashboard's stream otherwise lasts
+// as long as the dashboard, and a graceful gRPC stop waits for it.
+func (s *Service) Close() {
+	s.closeOnce.Do(func() { close(s.closed) })
 }
 
 // RunStatsLoop broadcasts a stats event to stream subscribers every
@@ -242,6 +254,8 @@ func (s *Service) StreamEvents(req *pb.StreamTelemetryEventsRequest, stream pb.T
 	for {
 		select {
 		case <-stream.Context().Done():
+			return nil
+		case <-s.closed:
 			return nil
 		case ev := <-ch:
 			if err := stream.Send(ev); err != nil {
