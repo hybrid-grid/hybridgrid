@@ -113,3 +113,21 @@ func TestServer_GradleCacheMount(t *testing.T) {
 		t.Fatal("gradle cache handler not mounted at /cache/gradle/")
 	}
 }
+
+type fixedRTT map[string]float64
+
+func (f fixedRTT) WorkerRTT() map[string]float64 { return f }
+
+func TestWorkerRTTEndpoint(t *testing.T) {
+	h := (&Server{RTT: fixedRTT{"w1": 0.5, "w2": 50}}).Handler()
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/worker-rtt", nil))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"w2":50`) {
+		t.Fatalf("%d %s", rec.Code, rec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	(&Server{}).Handler().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/worker-rtt", nil))
+	if rec.Code != http.StatusServiceUnavailable {
+		t.Fatalf("without a reporter: %d", rec.Code)
+	}
+}

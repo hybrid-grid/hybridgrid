@@ -35,12 +35,19 @@ type DispatchCounter interface {
 	Dispatches() int64
 }
 
+// RTTReporter reports each worker's probed round-trip time in ms.
+type RTTReporter interface {
+	WorkerRTT() map[string]float64
+}
+
 // Server is the coordinator's lightweight HTTP ops server.
 type Server struct {
 	Port            int
 	AuthToken       string
 	EventSink       EventSink
 	DispatchCounter DispatchCounter
+	// RTT, when set, serves /worker-rtt.
+	RTT RTTReporter
 	// GradleCache, when set, serves Gradle's HTTP build cache protocol
 	// under /cache/gradle/ (see internal/blobcache).
 	GradleCache http.Handler
@@ -86,6 +93,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("/log-level", logging.NewLogLevelHandler(s.AuthToken))
 	mux.HandleFunc("/dispatch-count", s.handleDispatchCount)
 	mux.HandleFunc("/events", s.handleEvents)
+	mux.HandleFunc("/worker-rtt", s.handleWorkerRTT)
 	if s.GradleCache != nil {
 		mux.Handle(blobcache.GradlePrefix, s.GradleCache)
 	}
@@ -106,6 +114,28 @@ func (s *Server) handleDispatchCount(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewEncoder(w).Encode(struct {
 		Dispatches int64 `json:"dispatches"`
 	}{s.DispatchCounter.Dispatches()})
+}
+
+// handleWorkerRTT serves {"workers": {"<id>": <rtt ms>}}: the smoothed
+// round-trip times the schedulers see, for monitoring and experiments.
+func (s *Server) handleWorkerRTT(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", http.MethodGet)
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if s.RTT == nil {
+		http.Error(w, "round-trip times unavailable", http.StatusServiceUnavailable)
+		return
+	}
+	workers := s.RTT.WorkerRTT()
+	if workers == nil {
+		workers = map[string]float64{}
+	}
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(struct {
+		Workers map[string]float64 `json:"workers"`
+	}{workers})
 }
 
 func (s *Server) handleEvents(w http.ResponseWriter, r *http.Request) {

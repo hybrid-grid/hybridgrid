@@ -439,7 +439,7 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			}()
 
 			// Start ops HTTP server (health, metrics, log-level).
-			opsSrv := &opshttp.Server{Port: httpPort, AuthToken: token, EventSink: srv, DispatchCounter: srv, BeforeScrape: srv.SyncCacheMetrics}
+			opsSrv := &opshttp.Server{Port: httpPort, AuthToken: token, EventSink: srv, DispatchCounter: srv, RTT: srv, BeforeScrape: srv.SyncCacheMetrics}
 			if gradleCacheDir != "" {
 				gc, err := blobcache.New(blobcache.Config{
 					Dir:           gradleCacheDir,
