@@ -12,13 +12,13 @@ import (
 
 func TestService_RequiresConsentBeforePersistingWorker(t *testing.T) {
 	dir := t.TempDir()
-	cfg, err := loadSettings(dir)
+	cfg, err := loadSettings(dir, workerRole)
 	if err != nil {
 		t.Fatal(err)
 	}
-	app := &desktop{dir: dir, cfg: cfg}
+	app := &desktop{role: workerRole, dir: dir, cfg: cfg}
 	form := url.Values{
-		"action": {"start"}, "role": {"worker"}, "coordinator": {"127.0.0.1:9000"},
+		"action": {"start"}, "coordinator": {"127.0.0.1:9000"},
 		"token": {"fake-cluster-token"},
 	}
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/service", strings.NewReader(form.Encode()))
@@ -38,7 +38,7 @@ func TestService_RequiresConsentBeforePersistingWorker(t *testing.T) {
 
 func TestControlCenter_RequiresLocalSessionAndRejectsCrossSiteWrite(t *testing.T) {
 	host, key, cookie := "127.0.0.1:8080", "example-key", "hgdesktop_test"
-	handler := (&desktop{}).routes(host, key, cookie)
+	handler := (&desktop{role: workerRole}).routes(host, key, cookie)
 	for _, tt := range []struct {
 		name   string
 		method string
@@ -71,5 +71,21 @@ func TestControlCenter_RequiresLocalSessionAndRejectsCrossSiteWrite(t *testing.T
 				t.Errorf("status = %d, want %d", resp.Code, tt.want)
 			}
 		})
+	}
+}
+
+func TestService_RejectsSubmittedRole(t *testing.T) {
+	dir := t.TempDir()
+	app := &desktop{role: workerRole, dir: dir}
+	form := url.Values{"action": {"start"}, "role": {"coordinator"}}
+	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/service", strings.NewReader(form.Encode()))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	resp := httptest.NewRecorder()
+	app.changeService(resp, req)
+	if resp.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d", resp.Code, http.StatusBadRequest)
+	}
+	if app.role != workerRole || app.cfg.Enabled || len(app.children) != 0 {
+		t.Fatal("request changed the worker app's role or enabled a service")
 	}
 }

@@ -18,11 +18,20 @@ import (
 //go:embed payload.zip
 var payload []byte
 
+var buildRole = "worker"
+
+func appLabel() string {
+	if buildRole == "coordinator" {
+		return "Coordinator"
+	}
+	return "Worker"
+}
+
 func main() {
 	if err := install(); err != nil {
 		user32 := syscall.NewLazyDLL("user32.dll")
 		message := user32.NewProc("MessageBoxW")
-		title, _ := syscall.UTF16PtrFromString("Hybrid-Grid")
+		title, _ := syscall.UTF16PtrFromString("Hybrid-Grid " + appLabel())
 		body, _ := syscall.UTF16PtrFromString(err.Error())
 		message.Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), 0x10)
 	}
@@ -34,7 +43,7 @@ func install() error {
 		return err
 	}
 	digest := sha256.Sum256(payload)
-	base := filepath.Join(root, "HybridGrid", "Desktop", "bin")
+	base := filepath.Join(root, "HybridGrid", "Desktop", appLabel(), "bin")
 	dest := filepath.Join(base, fmt.Sprintf("%x", digest[:12]))
 	program := filepath.Join(dest, "hg-desktop.exe")
 	if _, err := os.Stat(program); errors.Is(err, os.ErrNotExist) {
@@ -66,7 +75,16 @@ func extract(dest string) error {
 	if err != nil {
 		return err
 	}
-	allowed := map[string]bool{"hg-desktop.exe": true, "hg-worker.exe": true, "hg-coord.exe": true, "hg-dashboard.exe": true}
+	allowed := map[string]bool{"hg-desktop.exe": true}
+	switch buildRole {
+	case "worker":
+		allowed["hg-worker.exe"] = true
+	case "coordinator":
+		allowed["hg-coord.exe"] = true
+		allowed["hg-dashboard.exe"] = true
+	default:
+		return fmt.Errorf("unsupported desktop build role %q", buildRole)
+	}
 	for _, file := range archive.File {
 		if !allowed[file.Name] || !file.Mode().IsRegular() {
 			return fmt.Errorf("unexpected installer entry %q", file.Name)
@@ -100,12 +118,12 @@ func createShortcut(program string) {
 	const script = `
 $shell = New-Object -ComObject WScript.Shell
 $programs = [Environment]::GetFolderPath('Programs')
-$link = $shell.CreateShortcut((Join-Path $programs 'Hybrid-Grid.lnk'))
+$link = $shell.CreateShortcut((Join-Path $programs ($env:HG_DESKTOP_NAME + '.lnk')))
 $link.TargetPath = $env:HG_DESKTOP_PROGRAM
 $link.Save()
 `
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
-	cmd.Env = append(os.Environ(), "HG_DESKTOP_PROGRAM="+program)
+	cmd.Env = append(os.Environ(), "HG_DESKTOP_PROGRAM="+program, "HG_DESKTOP_NAME=Hybrid-Grid "+appLabel())
 	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
 	_ = cmd.Run()
 }

@@ -12,14 +12,13 @@ import (
 	"strings"
 )
 
-const loginID = "com.hybridgrid.desktop"
-
-func configureLogin(program string, args []string, enabled bool) error {
+func configureLogin(role appRole, program string, args []string, enabled bool) error {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return err
 	}
 	dir := filepath.Join(home, "Library", "LaunchAgents")
+	loginID := "com.hybridgrid.desktop." + string(role)
 	path := filepath.Join(dir, loginID+".plist")
 	if !enabled {
 		err := os.Remove(path)
@@ -50,12 +49,12 @@ func configureLogin(program string, args []string, enabled bool) error {
 <key>RunAtLoad</key><true/>
 <key>StandardOutPath</key><string>%s</string>
 <key>StandardErrorPath</key><string>%s</string>
-</dict></plist>`, loginID, arguments.String(), html.EscapeString(filepath.Join(logDir, "desktop.log")), html.EscapeString(filepath.Join(logDir, "desktop.log")))
+</dict></plist>`, loginID, arguments.String(), html.EscapeString(filepath.Join(logDir, string(role)+".log")), html.EscapeString(filepath.Join(logDir, string(role)+".log")))
 	return writePrivate(path, []byte(content))
 }
 
-func startTray(ctx context.Context, program, link, api string) (*exec.Cmd, error) {
-	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(program), "hg-tray"), link, api)
+func startTray(ctx context.Context, role appRole, program, link, api string) (*exec.Cmd, error) {
+	cmd := exec.CommandContext(ctx, filepath.Join(filepath.Dir(program), "hg-tray"), role.name(), link, api)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}

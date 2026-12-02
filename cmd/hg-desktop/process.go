@@ -35,6 +35,7 @@ type child struct {
 
 type desktop struct {
 	mu       sync.Mutex
+	role     appRole
 	dir      string
 	binaries string
 	program  string
@@ -79,11 +80,11 @@ func (app *desktop) spawn(name string, args ...string) error {
 }
 
 func (app *desktop) startLocked() error {
-	if err := app.cfg.validate(); err != nil {
+	if err := app.cfg.validate(app.role); err != nil {
 		return err
 	}
 	location := func(name string) string { return filepath.Join(app.dir, name) }
-	if app.cfg.Role == "worker" {
+	if app.role == workerRole {
 		return app.spawn("hg-worker", "serve", "--coordinator", app.cfg.Coordinator, "--worker-id", app.cfg.WorkerID,
 			"--port", strconv.Itoa(app.ports.worker), "--http-port", strconv.Itoa(app.ports.metrics),
 			"--token", app.cfg.Token, "--require-lease", "--max-parallel", "1",
@@ -164,15 +165,15 @@ func (app *desktop) apply(cfg settings) error {
 		app.stopLocked()
 		app.cfg = cfg
 		app.message = ""
-		return errors.Join(saveSettings(app.dir, cfg), configureLogin(app.program, app.startup, false))
+		return errors.Join(saveSettings(app.dir, cfg), configureLogin(app.role, app.program, app.startup, false))
 	}
-	if err := cfg.validate(); err != nil {
+	if err := cfg.validate(app.role); err != nil {
 		return err
 	}
 	if err := saveSettings(app.dir, cfg); err != nil {
 		return err
 	}
-	if err := configureLogin(app.program, app.startup, true); err != nil {
+	if err := configureLogin(app.role, app.program, app.startup, true); err != nil {
 		return errors.Join(err, saveSettings(app.dir, app.cfg))
 	}
 	if cfg != app.cfg {

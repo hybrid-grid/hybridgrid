@@ -1,8 +1,9 @@
 # Hybrid-Grid desktop
 
-The Control Center manages one role in the signed-in user's session.
-The tray stays open after the browser tab closes. An enabled role starts
-again at login and its background processes restart on failure.
+Hybrid-Grid Coordinator and Hybrid-Grid Worker are separate apps. Each
+has its own tray icon, login entry and settings directory. Both can run
+in the same signed-in user's session. Closing either Control Center tab
+leaves its service running.
 
 ## Build installers
 
@@ -15,8 +16,10 @@ scripts/desktop/package.sh darwin arm64
 scripts/desktop/package.sh windows amd64
 ```
 
-The installers are written to `dist/desktop/`. Both platforms also accept
-the other architecture. The default macOS signature is ad hoc for local
+The Coordinator and Worker installers are written to `dist/desktop/`.
+Pass `coordinator` or `worker` as the third argument to package just that
+app. Both platforms also accept the other architecture. The default
+macOS signature is ad hoc for local
 testing. To prepare a macOS release, set `HG_DESKTOP_CODESIGN_ID` to the
 Developer ID identity and sign the nested binaries and disk image with
 the release configuration before notarizing. The Windows setup program
@@ -25,13 +28,13 @@ builds.
 
 ## Start a role
 
-- On macOS, open the DMG, drag **Hybrid-Grid** into Applications and open it.
-  On Windows, open the setup EXE and use the **Hybrid-Grid** Start menu
-  shortcut on subsequent launches.
-- To start a coordinator, choose **Coordinator** and **Enable service**.
+- Open the Coordinator or Worker installer for the role you want to run.
+  On macOS, drag that app into Applications and open it. On Windows, use
+  its Start menu shortcut after setup.
+- In **Hybrid-Grid Coordinator**, click **Enable service**.
   Copy its cluster token to provision workers. **Open Web Console**
   opens the desktop machine's dashboard over loopback.
-- To contribute a worker, choose **Worker** on the other machine, enter
+- To contribute a worker, open **Hybrid-Grid Worker**, enter
   the coordinator address and cluster token, select the resource-sharing
   checkbox and click **Enable service**. Set the CPU thresholds from
   **Settings → Cluster scheduling** in the coordinator's Web Console.
@@ -42,8 +45,10 @@ builds.
   revoke worker consent. **Quit Hybrid-Grid** in the tray stops the current
   processes and retains the enabled setting for the next login.
 
-The desktop package uses the compiler and SDKs installed for the current
-user. Both roles use per-user login startup. Coordinator data and worker
-preferences live under the user's HybridGrid configuration directory.
+The Worker uses the compiler and SDKs installed for the current user.
+Both apps start at user sign-in when enabled. Each app stores its data
+under its own subdirectory of the user's HybridGrid configuration directory.
+If you installed the earlier combined app, disable its service before
+starting the two separate apps to free the service ports.
 The coordinator uses gRPC port 9000 and the local dashboard uses 8081.
 For an isolated development instance use `hg-desktop --data-dir <path> --port-offset <number>`.

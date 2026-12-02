@@ -46,7 +46,7 @@ func (app *desktop) status(w http.ResponseWriter, r *http.Request) {
 	cfg := app.cfg
 	out := desktopStatus{State: app.stateLocked(), Message: app.message}
 	app.mu.Unlock()
-	if cfg.Enabled || (cfg.Role == "worker" && cfg.Token != "") {
+	if cfg.Enabled || (app.role == workerRole && cfg.Token != "") {
 		app.readTelemetry(r.Context(), cfg, &out)
 	}
 	writeJSON(w, out)
@@ -54,7 +54,7 @@ func (app *desktop) status(w http.ResponseWriter, r *http.Request) {
 
 func (app *desktop) readTelemetry(ctx context.Context, cfg settings, out *desktopStatus) {
 	address, token := cfg.Coordinator, cfg.Token
-	if cfg.Role == "coordinator" {
+	if app.role == coordinatorRole {
 		address, token = app.ports.coordinatorAddress(), cfg.ClusterToken
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
@@ -70,7 +70,7 @@ func (app *desktop) readTelemetry(ctx context.Context, cfg settings, out *deskto
 		return
 	}
 	out.Connected = true
-	if cfg.Role == "coordinator" {
+	if app.role == coordinatorRole {
 		out.Workers = workers.GetWorkers()
 		return
 	}

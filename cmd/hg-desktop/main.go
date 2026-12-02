@@ -34,6 +34,10 @@ func run() error {
 	dataDir := flag.String("data-dir", "", "override the desktop application's settings directory")
 	portOffset := flag.Int("port-offset", 0, "shift service ports for an isolated local instance")
 	flag.Parse()
+	role := appRole(buildRole)
+	if role != workerRole && role != coordinatorRole {
+		return fmt.Errorf("unsupported desktop build role %q", buildRole)
+	}
 	if *portOffset < 0 || *portOffset > 15000 {
 		return fmt.Errorf("port offset must be between 0 and 15000")
 	}
@@ -42,7 +46,7 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	dir := filepath.Join(root, "HybridGrid", "Desktop")
+	dir := filepath.Join(root, "HybridGrid", "Desktop", role.label())
 	if *dataDir != "" {
 		dir = *dataDir
 	}
@@ -53,10 +57,10 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	return launch(dir, program, *background, *portOffset)
+	return launch(role, dir, program, *background, *portOffset)
 }
 
-func launch(dir, program string, background bool, offset int) error {
+func launch(role appRole, dir, program string, background bool, offset int) error {
 	lock, err := os.OpenFile(filepath.Join(dir, "desktop.lock"), os.O_CREATE|os.O_RDWR, 0o600)
 	if err != nil {
 		return err
@@ -80,7 +84,7 @@ func launch(dir, program string, background bool, offset int) error {
 		return fmt.Errorf("the running desktop instance did not publish its URL")
 	}
 
-	cfg, err := loadSettings(dir)
+	cfg, err := loadSettings(dir, role)
 	if err != nil {
 		return err
 	}
@@ -102,13 +106,13 @@ func launch(dir, program string, background bool, offset int) error {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
 	app := &desktop{
-		dir: dir, binaries: filepath.Dir(program), program: program, cfg: cfg, cancel: cancel,
+		role: role, dir: dir, binaries: filepath.Dir(program), program: program, cfg: cfg, cancel: cancel,
 		ports:   desktopPorts(offset),
 		startup: []string{"--background", "--data-dir=" + dir, "--port-offset=" + strconv.Itoa(offset)},
 	}
 	srv := &http.Server{Handler: app.routes(host, key, "hgdesktop_"+strconv.Itoa(port)), ReadHeaderTimeout: 5 * time.Second}
 	go app.supervisor(ctx)
-	tray, err := startTray(ctx, program, link, base+"/api/tray?key="+key)
+	tray, err := startTray(ctx, role, program, link, base+"/api/tray?key="+key)
 	if err != nil {
 		log.Printf("could not start tray: %v", err)
 	}
@@ -134,7 +138,7 @@ func launch(dir, program string, background bool, offset int) error {
 		defer stop()
 		_ = srv.Shutdown(stopCtx)
 	}()
-	log.Printf("Hybrid-Grid desktop is listening on %s", host)
+	log.Printf("%s is listening on %s", role.name(), host)
 	if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		return err
 	}
@@ -161,9 +165,10 @@ func (app *desktop) routes(host, key, cookieName string) http.Handler {
 		defer app.mu.Unlock()
 		writeJSON(w, struct {
 			settings
-			WebConsole  string `json:"web_console"`
-			ClusterPort int    `json:"cluster_port"`
-		}{app.cfg, app.ports.webConsole(), app.ports.coordinator})
+			Role        appRole `json:"role"`
+			WebConsole  string  `json:"web_console"`
+			ClusterPort int     `json:"cluster_port"`
+		}{app.cfg, app.role, app.ports.webConsole(), app.ports.coordinator})
 	})
 	mux.HandleFunc("GET /api/status", app.status)
 	mux.HandleFunc("GET /api/tray", func(w http.ResponseWriter, r *http.Request) {
@@ -212,14 +217,17 @@ func (app *desktop) changeService(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
+	if r.PostForm.Has("role") {
+		http.Error(w, "the app role is fixed at build time", http.StatusBadRequest)
+		return
+	}
 	app.mu.Lock()
 	defer app.mu.Unlock()
 	cfg := app.cfg
 	switch r.PostForm.Get("action") {
 	case "start":
-		cfg.Role = r.PostForm.Get("role")
 		cfg.Consent = false
-		if cfg.Role == "worker" {
+		if app.role == workerRole {
 			cfg.Coordinator = strings.TrimSpace(r.PostForm.Get("coordinator"))
 			cfg.Token = strings.TrimSpace(r.PostForm.Get("token"))
 			cfg.Consent = r.PostForm.Get("consent") == "on"

@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ArrowUpRight, Boxes, Power } from 'lucide-react'
-import { useState, type FormEvent } from 'react'
+import { useEffect, useState, type FormEvent } from 'react'
 import { createRoot } from 'react-dom/client'
 import { BrandMark } from '@/components/BrandMark'
 import { PageHeader } from '@/components/PageHeader'
@@ -68,6 +68,10 @@ function Desktop() {
     retry: 1,
   })
   const cfg = settings.data
+  const title = t(cfg ? (cfg.role === 'worker' ? 'desktop.workerRole' : 'desktop.coordinatorRole') : 'desktop.title')
+  useEffect(() => {
+    document.title = `Hybrid-Grid · ${title}`
+  }, [title])
   const active = status.data?.state === 'Running in background'
   const state = status.isError ? 'unavailable'
     : active ? 'running'
@@ -89,7 +93,7 @@ function Desktop() {
         </div>
       </header>
       <main className="mx-auto flex max-w-[1120px] flex-col gap-4 px-4 py-5 md:px-8 md:py-6">
-        <PageHeader eyebrow={t('desktop.eyebrow')} title={t('desktop.title')} />
+        <PageHeader eyebrow={t('desktop.eyebrow')} title={title} />
         {settings.isPending && <Panel>{t('common.loading')}</Panel>}
         {settings.isError && (
           <Panel>
@@ -113,9 +117,8 @@ function Desktop() {
 function ServicePanel({ config }: { config: Settings }) {
   const t = useT()
   const cache = useQueryClient()
-  const [role, setRole] = useState(config.role)
   const [consent, setConsent] = useState(config.resource_consent)
-  const worker = role === 'worker'
+  const worker = config.role === 'worker'
   const save = useMutation({
     mutationFn: async (body: URLSearchParams) => {
       const response = await fetch('/service', { method: 'POST', body })
@@ -148,18 +151,13 @@ function ServicePanel({ config }: { config: Settings }) {
     <Panel title={t('desktop.serviceTitle')} eyebrow={t('desktop.serviceNote')} padded={false}>
       <form onSubmit={submit}>
         <fieldset disabled={save.isPending} className="divide-y divide-(--color-hairline)">
-          <div className="grid gap-1.5 px-4 py-3">
-            <label htmlFor="desktop-role" className="text-[13px] font-medium">{t('desktop.role')}</label>
-            <select id="desktop-role" className={fieldClass} name="role" value={role} onChange={(event) => setRole(event.target.value as Role)}>
-              <option value="worker">{t('desktop.workerRole')}</option>
-              <option value="coordinator">{t('desktop.coordinatorRole')}</option>
-            </select>
-          </div>
-          <div hidden={!worker} className={worker ? 'grid gap-3 px-4 py-3' : 'hidden'}>
-            <Field label={t('desktop.address')} name="coordinator" defaultValue={config.coordinator} required={worker} disabled={!worker} />
-            <Field label={t('desktop.token')} name="token" defaultValue={config.token} required={worker} disabled={!worker} secret />
-            <p className={subtitle}>{t('desktop.cpuPolicyNote')}</p>
-          </div>
+          {worker && (
+            <div className="grid gap-3 px-4 py-3">
+              <Field label={t('desktop.address')} name="coordinator" defaultValue={config.coordinator} required />
+              <Field label={t('desktop.token')} name="token" defaultValue={config.token} required secret />
+              <p className={subtitle}>{t('desktop.cpuPolicyNote')}</p>
+            </div>
+          )}
           {worker ? (
             <label className="flex items-start gap-2.5 bg-(--color-surface-inset) px-4 py-3 text-[13px]">
               <input name="consent" className="mt-0.5 size-4 shrink-0 accent-(--color-signal)" type="checkbox" required
@@ -183,19 +181,18 @@ function ServicePanel({ config }: { config: Settings }) {
   )
 }
 
-function Field({ name, label, defaultValue, required, disabled, secret }: {
+function Field({ name, label, defaultValue, required, secret }: {
   name: string
   label: string
   defaultValue: string
   required?: boolean
-  disabled?: boolean
   secret?: boolean
 }) {
   return (
     <div className="grid gap-1.5">
       <label htmlFor={`desktop-${name}`} className="text-[13px] font-medium">{label}</label>
       <input id={`desktop-${name}`} className={`${fieldClass} font-mono`} name={name}
-        type={secret ? 'password' : 'text'} autoComplete="off" spellCheck={false} defaultValue={defaultValue} required={required} disabled={disabled} />
+        type={secret ? 'password' : 'text'} autoComplete="off" spellCheck={false} defaultValue={defaultValue} required={required} />
     </div>
   )
 }

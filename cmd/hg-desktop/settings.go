@@ -15,7 +15,6 @@ import (
 )
 
 type settings struct {
-	Role         string `json:"role"`
 	Coordinator  string `json:"coordinator"`
 	Token        string `json:"token"`
 	ClusterToken string `json:"cluster_token"`
@@ -30,8 +29,11 @@ func randomKey() string {
 	return hex.EncodeToString(key[:])
 }
 
-func loadSettings(dir string) (settings, error) {
-	cfg := settings{Role: "worker", Coordinator: "127.0.0.1:9000"}
+func loadSettings(dir string, role appRole) (settings, error) {
+	cfg := settings{}
+	if role == workerRole {
+		cfg.Coordinator = "127.0.0.1:9000"
+	}
 	raw, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return cfg, err
@@ -41,21 +43,21 @@ func loadSettings(dir string) (settings, error) {
 			return cfg, err
 		}
 	}
-	if cfg.ClusterToken == "" {
+	if role == coordinatorRole && cfg.ClusterToken == "" {
 		cfg.ClusterToken = randomKey()
 	}
-	if cfg.WorkerID == "" {
+	if role == workerRole && cfg.WorkerID == "" {
 		host, _ := os.Hostname()
 		cfg.WorkerID = "worker-" + strings.Split(host, ".")[0] + "-" + randomKey()[:8]
 	}
 	return cfg, nil
 }
 
-func (cfg settings) validate() error {
-	if cfg.Role == "coordinator" {
+func (cfg settings) validate(role appRole) error {
+	if role == coordinatorRole {
 		return nil
 	}
-	if cfg.Role != "worker" {
+	if role != workerRole {
 		return fmt.Errorf("invalid role")
 	}
 	if !cfg.Consent {
