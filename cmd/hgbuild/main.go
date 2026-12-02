@@ -18,6 +18,7 @@ import (
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cache"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/build"
+	"github.com/h3nr1-d14z/hybridgrid/internal/cli/buildtimeout"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/flutter"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/output"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/project"
@@ -614,11 +615,18 @@ func newTscCmd() *cobra.Command {
 func runRustcWrapper(args []string) int {
 	// cargo starts the wrapper without hgbuild's flags; use their defaults.
 	insecure = true
+	crateTimeout, err := rustwrap.TimeoutFromEnv()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "hgbuild rustc: %v\n", err)
+	}
 	deps := rustwrap.Deps{
 		CoordinatorAddr: getCoordinatorAddress,
 		NewClient: func(address string) (rustwrap.Client, error) {
-			return client.New(newClientConfig(address, 15*time.Minute))
+			// Wait out the coordinator's own allowance (upload, compile,
+			// download) so a crate is never cut off while still allowed.
+			return client.New(newClientConfig(address, buildtimeout.Wait(crateTimeout)))
 		},
+		Timeout: crateTimeout,
 	}
 	if os.Getenv(rustVerboseEnv) != "" {
 		deps.Verbose = os.Stderr
