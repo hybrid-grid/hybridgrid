@@ -15,13 +15,14 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/proctree"
 )
 
 // APIVersion is the builder plugin contract version. Breaking changes
@@ -250,7 +251,7 @@ func validID(id string) bool {
 func probe(path string) (Capability, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), capabilityTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, path, "capability")
+	cmd := proctree.CommandContext(ctx, path, "capability")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout
 	cmd.Stderr = &stderr
@@ -281,7 +282,7 @@ func (b Builder) Run(ctx context.Context, task Task) (Result, string, error) {
 		return Result{}, "", fmt.Errorf("failed to encode task: %w", err)
 	}
 
-	cmd := exec.CommandContext(ctx, b.Path, "execute")
+	cmd := proctree.CommandContext(ctx, b.Path, "execute")
 	cmd.Stdin = bytes.NewReader(taskJSON)
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

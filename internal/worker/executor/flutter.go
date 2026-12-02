@@ -19,6 +19,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/proctree"
 )
 
 const maxFlutterLogBytes = 256 * 1024
@@ -162,7 +163,7 @@ func (e *FlutterExecutor) Execute(ctx context.Context, req *Request) (*Result, e
 	}
 
 	args := buildFlutterArgs(outputType, modeFlag, flutterConfig)
-	cmd := exec.CommandContext(execCtx, e.command, args...)
+	cmd := proctree.CommandContext(execCtx, e.command, args...)
 	cmd.Dir = workDir
 	cmd.Env = e.buildEnv()
 
@@ -217,7 +218,7 @@ func (e *FlutterExecutor) Execute(ctx context.Context, req *Request) (*Result, e
 }
 
 func runFlutterPubGet(ctx context.Context, flutterCmd, workDir string, env []string, stdout, stderr *limitedBuffer) error {
-	cmd := exec.CommandContext(ctx, flutterCmd, "pub", "get")
+	cmd := proctree.CommandContext(ctx, flutterCmd, "pub", "get")
 	cmd.Dir = workDir
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
