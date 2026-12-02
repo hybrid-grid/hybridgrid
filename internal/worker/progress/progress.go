@@ -32,7 +32,7 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/shirou/gopsutil/v4/process"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/usage"
 )
 
 // ErrGiveBack is wrapped by every reason a build is stopped and handed to
@@ -114,7 +114,7 @@ func (w *Watch) Run(ctx context.Context, pid int, stop context.CancelCauseFunc) 
 		return
 	}
 	if w.cpuTime == nil {
-		w.cpuTime = treeCPU(pid)
+		w.cpuTime = usage.TrackTreeCPU(ctx, pid)
 	}
 	ticker := time.NewTicker(w.cfg.Interval)
 	defer ticker.Stop()
@@ -206,35 +206,4 @@ func (t *tap) Write(p []byte) (int, error) {
 	}
 	t.partial = append(t.partial[:0], data...)
 	return t.dst.Write(p)
-}
-
-// treeCPU returns a sampler of the CPU time (user + system) used by pid and
-// all its descendants.
-func treeCPU(pid int) func() (time.Duration, bool) {
-	return func() (time.Duration, bool) {
-		root, err := process.NewProcess(int32(pid))
-		if err != nil {
-			return 0, false
-		}
-		var total time.Duration
-		ok := false
-		seen := map[int32]bool{}
-		var walk func(p *process.Process)
-		walk = func(p *process.Process) {
-			if seen[p.Pid] {
-				return
-			}
-			seen[p.Pid] = true
-			if t, err := p.Times(); err == nil {
-				total += time.Duration((t.User + t.System) * float64(time.Second))
-				ok = true
-			}
-			children, _ := p.Children()
-			for _, c := range children {
-				walk(c)
-			}
-		}
-		walk(root)
-		return total, ok
-	}
 }

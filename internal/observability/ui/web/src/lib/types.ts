@@ -195,3 +195,19 @@ export interface DataInfo {
   database_bytes: number
   groups: DataGroup[]
 }
+
+export interface WorkerUsagePolicy {
+  limit_percent: number
+  resume_percent: number
+  yield_after_seconds: number
+}
+
+export interface RuntimeSettingsUpdate {
+  scheduler: string
+  usage_policy: WorkerUsagePolicy | null
+}
+
+export interface RuntimeSettings extends RuntimeSettingsUpdate {
+  schedulers: string[]
+  persistent: boolean
+}

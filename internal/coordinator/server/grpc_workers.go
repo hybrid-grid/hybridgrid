@@ -80,6 +80,7 @@ func (s *Server) Handshake(ctx context.Context, req *pb.HandshakeRequest) (*pb.H
 		Message:                  "worker registered successfully",
 		AssignedWorkerId:         workerID,
 		HeartbeatIntervalSeconds: s.heartbeatIntervalSeconds(),
+		UsagePolicy:              s.usagePolicy(),
 	}
 	if !changed {
 		log.Debug().Str("worker_id", workerID).Msg("Worker heartbeat (handshake)")
@@ -139,6 +140,7 @@ func (s *Server) Heartbeat(ctx context.Context, req *pb.HeartbeatRequest) (*pb.H
 		resp.Reregister = true
 		return resp, nil
 	}
+	resp.UsagePolicy = s.usagePolicy()
 	if wasUnhealthy {
 		// A worker marked unreachable is back: its slots are usable again.
 		s.signalDispatchCapacity()

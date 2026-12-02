@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/usage"
 )
 
 // fakeCPU is a CPU-time sampler the test advances by hand.
@@ -208,7 +210,7 @@ func TestTreeCPU_SeesChildren(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = cmd.Process.Kill(); _ = cmd.Wait() }()
-	sample := treeCPU(cmd.Process.Pid)
+	sample := usage.TrackTreeCPU(t.Context(), cmd.Process.Pid)
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {
 		if used, ok := sample(); ok && used >= 200*time.Millisecond {

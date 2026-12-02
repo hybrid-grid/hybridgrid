@@ -40,9 +40,10 @@ func newSlownessTracker(ratio float64) *slowness.Tracker {
 	return t
 }
 
-// slowWorkerIDs lists the workers new work should avoid.
+// slowWorkerIDs lists the workers new work should avoid: slow ones, and
+// those whose owner needs the machine (owner_busy.go).
 func (s *Server) slowWorkerIDs() []string {
-	return s.slowness.SlowWorkers()
+	return append(s.slowness.SlowWorkers(), s.ownerBusyIDs()...)
 }
 
 // observeCompile scores a finished compile attempt for slow-worker
@@ -67,13 +68,19 @@ func (s *Server) observeCompile(st *compileRun) {
 }
 
 // observeBuildTimeout flags a worker whose project build ran out of time or
-// that gave the build back because it stalled. Project builds are too
-// varied for a duration reference, but either is evidence enough.
+// that gave the build back because it stalled (slow), or because its owner
+// needs the machine (owner busy). Project builds are too varied for a
+// duration reference, but any of these is evidence enough.
 func (s *Server) observeBuildTimeout(workerID string, err error) {
+	reason := giveback.ReasonOf(err)
+	if reason == giveback.ReasonOwnerBusy {
+		s.markOwnerBusy(workerID)
+		return
+	}
 	if s.slowness == nil {
 		return
 	}
-	if isTimeout(err) || giveback.ReasonOf(err) == giveback.ReasonStalled {
+	if isTimeout(err) || reason == giveback.ReasonStalled {
 		s.slowness.MarkSlow(workerID)
 	}
 }

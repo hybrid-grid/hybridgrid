@@ -305,6 +305,38 @@ nor hedging fits them. Their worker watches them instead
   another worker. The coordinator does not mark the worker unhealthy or
   count it against its circuit (it is alive), but marks it slow.
 
+### Worker CPU Limits on Shared Machines
+
+Run a worker with `hg-worker serve --limit-usage 80` to protect CPU capacity
+for other programs on the machine. The limit is a percentage of the whole
+machine's CPU. The worker estimates other programs' usage by subtracting
+observed CPU time from its own process tree, then smooths the readings.
+The estimate can include Docker containers, detached daemons and processes
+that exit between samples. The guard is disabled by default.
+
+At the limit the worker refuses new compiles and builds. It resumes
+below `--resume-usage`, which defaults to 15 percentage points below the
+limit, with a floor of half the limit. For an 80% limit the resume
+threshold is 65%. A Flutter or Unity build already running is given back
+if the worker stays busy for `--yield-after` (default 2m, `0` disables
+give-backs for running builds). The coordinator can rerun it elsewhere
+and keeps the original worker healthy.
+
+The coordinator prefers other workers when it has a recent busy report.
+Reports expire after 15 seconds. With `--usage-interval 0` the worker
+still samples CPU and enforces the limit locally.
+
+Hybrid-LinUCB's full feature set includes the reported share of CPU used
+by other programs. The feature layout has changed from 12 to 13 values,
+so previously saved full-feature state needs to be retrained.
+
+Use **Settings → Cluster scheduling** in the dashboard to apply these
+thresholds and the yield delay to running workers. Workers pick up the
+cluster policy on their next heartbeat. Turning off the cluster policy
+restores each worker's local flags. The same panel changes the scheduler
+for new compile dispatches. A coordinator with a data directory saves
+these settings in its database and restores them when it starts.
+
 ### Retry with Exponential Backoff
 
 ```

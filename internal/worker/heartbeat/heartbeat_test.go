@@ -126,3 +126,33 @@ func TestRun_FailedHeartbeatKeepsGoing(t *testing.T) {
 	}}
 	runFor(t, c, &fakeWorker{}, 0, func() bool { _, hb := c.counts(); return hb >= 4 })
 }
+
+func TestRun_AppliesAndClearsUsagePolicy(t *testing.T) {
+	var calls int
+	coordinator := &fakeCoordinator{heartbeat: func() (*pb.HeartbeatResponse, error) {
+		calls++
+		resp := &pb.HeartbeatResponse{}
+		if calls == 1 {
+			resp.UsagePolicy = &pb.WorkerUsagePolicy{LimitPercent: 80}
+		}
+		return resp, nil
+	}}
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	var applied []*pb.WorkerUsagePolicy
+	Run(ctx, Config{
+		Coordinator: coordinator,
+		Worker:      &fakeWorker{},
+		WorkerID:    "w1",
+		Interval:    time.Millisecond,
+		ApplyUsagePolicy: func(policy *pb.WorkerUsagePolicy) {
+			applied = append(applied, policy)
+			if len(applied) == 2 {
+				cancel()
+			}
+		},
+	})
+	if len(applied) < 2 || applied[0].GetLimitPercent() != 80 || applied[1] != nil {
+		t.Fatalf("applied settings = %v, want the override followed by local settings", applied)
+	}
+}

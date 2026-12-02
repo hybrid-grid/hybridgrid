@@ -249,6 +249,7 @@ message HandshakeResponse {
   string message = 2;
   string assigned_worker_id = 3;
   int32 heartbeat_interval_seconds = 4;
+  WorkerUsagePolicy usage_policy = 5;
 }
 
 // A liveness ping from a registered worker. It carries no capabilities, so it
@@ -264,6 +265,14 @@ message HeartbeatResponse {
   // registry): the worker must Handshake again.
   bool reregister = 1;
   int32 heartbeat_interval_seconds = 2;
+  WorkerUsagePolicy usage_policy = 3;
+}
+
+// A coordinator override for the worker's local CPU policy.
+message WorkerUsagePolicy {
+  double limit_percent = 1;
+  double resume_percent = 2;
+  uint32 yield_after_seconds = 3;
 }
 
 // ============================================================
@@ -744,6 +753,12 @@ message WorkerUsageReport {
   uint64 memory_total_bytes = 5;
   double load1 = 6;                 // 1-minute load average; 0 if unsupported
   int64 sampled_at_ms = 7;
+  // What everything but this worker and the processes it started uses,
+  // 0..100: the machine owner's own work.
+  double foreign_cpu_percent = 8;
+  // The owner's use is over the worker's --limit-usage: the worker refuses
+  // new work until it falls below the resume threshold.
+  bool owner_busy = 9;
 }
 
 message ReportUsageResponse {

@@ -50,6 +50,7 @@ type compileRetry struct {
 type compileAttempt struct {
 	worker           *registry.WorkerInfo
 	dispatchInfo     scheduler.DispatchInfo
+	selection        schedulerSelection
 	resp             *pb.CompileResponse
 	workerLatency    time.Duration
 	queueTime        time.Duration
@@ -62,7 +63,7 @@ type compileAttempt struct {
 
 func (st *compileRun) captureAttempt() compileAttempt {
 	return compileAttempt{
-		worker: st.worker, dispatchInfo: st.dispatchInfo, resp: st.resp,
+		worker: st.worker, dispatchInfo: st.dispatchInfo, selection: st.selection, resp: st.resp,
 		workerLatency: st.workerLatency, queueTime: st.queueTime,
 		taskStartTime: st.taskStartTime, activeAtDispatch: st.activeAtDispatch,
 		dispatchSeq: st.dispatchSeq, dispatchTS: st.dispatchTS, candidates: st.candidates,
@@ -71,6 +72,7 @@ func (st *compileRun) captureAttempt() compileAttempt {
 
 func (st *compileRun) restoreAttempt(a compileAttempt) {
 	st.worker, st.dispatchInfo, st.resp, st.err = a.worker, a.dispatchInfo, a.resp, nil
+	st.selection = a.selection
 	st.workerLatency, st.queueTime = a.workerLatency, a.queueTime
 	st.taskStartTime, st.activeAtDispatch = a.taskStartTime, a.activeAtDispatch
 	st.dispatchSeq, st.dispatchTS, st.candidates = a.dispatchSeq, a.dispatchTS, a.candidates

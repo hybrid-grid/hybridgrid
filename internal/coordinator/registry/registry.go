@@ -50,6 +50,24 @@ type WorkerInfo struct {
 	SuccessfulTasks int64
 	FailedTasks     int64
 	AvgCompileTime  time.Duration
+
+	// Live use reported by the worker (ReportUsage): what everything but
+	// the worker uses (its owner's work, 0..100), whether that is over the
+	// worker's --limit-usage, and when it was reported.
+	ForeignCPUPercent float64
+	OwnerBusy         bool
+	UsageAt           time.Time
+}
+
+// WorkerUsageFreshness covers several default usage reporting intervals.
+const WorkerUsageFreshness = 15 * time.Second
+
+// RecentForeignCPUPercent returns the latest available CPU estimate.
+func (w *WorkerInfo) RecentForeignCPUPercent(now time.Time) float64 {
+	if w.UsageAt.IsZero() || now.Before(w.UsageAt) || now.Sub(w.UsageAt) >= WorkerUsageFreshness {
+		return 0
+	}
+	return w.ForeignCPUPercent
 }
 
 // IsHealthy returns true if the worker is considered healthy.
@@ -322,6 +340,32 @@ func (r *InMemoryRegistry) UpdateHeartbeat(id string) error {
 		worker.State = WorkerStateIdle
 	}
 	return nil
+}
+
+// UpdateUsage records a worker's live use: the share of the CPU its owner's
+// work takes, and whether that is over the worker's limit.
+func (r *InMemoryRegistry) UpdateUsage(id string, foreignCPUPercent float64, ownerBusy bool, at time.Time) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	worker, ok := r.workers[id]
+	if !ok {
+		return fmt.Errorf("worker %s not found", id)
+	}
+	worker.ForeignCPUPercent, worker.OwnerBusy, worker.UsageAt = foreignCPUPercent, ownerBusy, at
+	return nil
+}
+
+// OwnerBusyIDs returns the IDs with a recent busy report.
+func (r *InMemoryRegistry) OwnerBusyIDs(since time.Time) []string {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	var ids []string
+	for id, worker := range r.workers {
+		if worker.OwnerBusy && worker.UsageAt.After(since) {
+			ids = append(ids, id)
+		}
+	}
+	return ids
 }
 
 // IncrementTasks increments the active task count.
