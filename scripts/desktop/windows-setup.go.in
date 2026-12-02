@@ -1,0 +1,111 @@
+package main
+
+import (
+	"archive/zip"
+	"bytes"
+	"crypto/sha256"
+	_ "embed"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"syscall"
+	"unsafe"
+)
+
+//go:embed payload.zip
+var payload []byte
+
+func main() {
+	if err := install(); err != nil {
+		user32 := syscall.NewLazyDLL("user32.dll")
+		message := user32.NewProc("MessageBoxW")
+		title, _ := syscall.UTF16PtrFromString("Hybrid-Grid")
+		body, _ := syscall.UTF16PtrFromString(err.Error())
+		message.Call(0, uintptr(unsafe.Pointer(body)), uintptr(unsafe.Pointer(title)), 0x10)
+	}
+}
+
+func install() error {
+	root, err := os.UserCacheDir()
+	if err != nil {
+		return err
+	}
+	digest := sha256.Sum256(payload)
+	base := filepath.Join(root, "HybridGrid", "Desktop", "bin")
+	dest := filepath.Join(base, fmt.Sprintf("%x", digest[:12]))
+	program := filepath.Join(dest, "hg-desktop.exe")
+	if _, err := os.Stat(program); errors.Is(err, os.ErrNotExist) {
+		if err := os.MkdirAll(base, 0o700); err != nil {
+			return err
+		}
+		stage, err := os.MkdirTemp(base, ".install-")
+		if err != nil {
+			return err
+		}
+		defer os.RemoveAll(stage)
+		if err := extract(stage); err != nil {
+			return err
+		}
+		if err := os.Rename(stage, dest); err != nil {
+			if _, check := os.Stat(program); check != nil {
+				return err
+			}
+		}
+	} else if err != nil {
+		return err
+	}
+	createShortcut(program)
+	return exec.Command(program).Start()
+}
+
+func extract(dest string) error {
+	archive, err := zip.NewReader(bytes.NewReader(payload), int64(len(payload)))
+	if err != nil {
+		return err
+	}
+	allowed := map[string]bool{"hg-desktop.exe": true, "hg-worker.exe": true, "hg-coord.exe": true, "hg-dashboard.exe": true}
+	for _, file := range archive.File {
+		if !allowed[file.Name] || !file.Mode().IsRegular() {
+			return fmt.Errorf("unexpected installer entry %q", file.Name)
+		}
+		delete(allowed, file.Name)
+		if err := extractFile(dest, file); err != nil {
+			return err
+		}
+	}
+	if len(allowed) != 0 {
+		return fmt.Errorf("installer is incomplete")
+	}
+	return nil
+}
+
+func extractFile(dest string, file *zip.File) error {
+	out, err := os.OpenFile(filepath.Join(dest, file.Name), os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o700)
+	if err != nil {
+		return err
+	}
+	src, err := file.Open()
+	if err != nil {
+		out.Close()
+		return err
+	}
+	_, copyErr := io.Copy(out, src)
+	return errors.Join(copyErr, src.Close(), out.Close())
+}
+
+func createShortcut(program string) {
+	const script = `
+$shell = New-Object -ComObject WScript.Shell
+$programs = [Environment]::GetFolderPath('Programs')
+$link = $shell.CreateShortcut((Join-Path $programs 'Hybrid-Grid.lnk'))
+$link.TargetPath = $env:HG_DESKTOP_PROGRAM
+$link.Save()
+`
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script)
+	cmd.Env = append(os.Environ(), "HG_DESKTOP_PROGRAM="+program)
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	_ = cmd.Run()
+}

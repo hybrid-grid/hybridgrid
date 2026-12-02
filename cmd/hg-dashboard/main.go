@@ -82,6 +82,7 @@ Quick start:
 		tlsKey               string
 		tlsCA                string
 		allowedOrigins       []string
+		listenHost           string
 	)
 
 	serveCmd := &cobra.Command{
@@ -106,6 +107,7 @@ Quick start:
 
 			cfg := ui.DefaultConfig()
 			cfg.Port = port
+			cfg.ListenHost = listenHost
 			cfg.CoordinatorAddress = coordinator
 			cfg.WorkerConnectAddress = workerConnectAddress
 			cfg.AuthToken = coordinatorTok
@@ -141,6 +143,7 @@ Quick start:
 		},
 	}
 
+	serveCmd.Flags().StringVar(&listenHost, "listen-host", "", "Address to bind the dashboard HTTP server")
 	serveCmd.Flags().IntVar(&port, "port", 8081, "HTTP port for the dashboard server (coordinator ops keeps 8080)")
 	serveCmd.Flags().StringVar(&workerConnectAddress, "worker-connect-address", "", "Coordinator host:port reachable by workers (for Docker or NAT, :port uses the dashboard hostname)")
 	serveCmd.Flags().StringVar(&coordinator, "coordinator", "localhost:9000", "coordinator gRPC TelemetryService address")

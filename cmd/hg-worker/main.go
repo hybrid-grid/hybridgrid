@@ -196,6 +196,9 @@ It executes build tasks received from the coordinator.`,
 			localPolicy := ownerguard.Config{Limit: limitUsage, Resume: resumeUsage, YieldAfter: yieldAfter}
 			cfg.OwnerGuard = ownerguard.NewManaged(localPolicy)
 			applyUsagePolicy := usagePolicyHandler(cfg.OwnerGuard, localPolicy)
+			if localOnly, _ := cmd.Flags().GetBool("local-usage-policy"); localOnly {
+				applyUsagePolicy = func(*pb.WorkerUsagePolicy) {}
+			}
 			cfg.OwnerGuard.OnChange(func(busy bool, foreign float64) {
 				if busy {
 					log.Warn().Float64("other_cpu_percent", foreign).Msg("The machine's owner needs it: refusing new work")
@@ -452,6 +455,7 @@ It executes build tasks received from the coordinator.`,
 	serveCmd.Flags().String("advertise-address", "", "Address to advertise to coordinator (default: hostname:port)")
 	serveCmd.Flags().String("token", "", "Authentication token")
 	serveCmd.Flags().Int("max-parallel", 0, "Max parallel tasks (0 = auto)")
+	serveCmd.Flags().Bool("local-usage-policy", false, "Keep the local CPU policy when the coordinator publishes an override")
 	serveCmd.Flags().Float64("limit-usage", 0, "Refuse new work while other programs (the machine owner's) use this percent of the CPU or more, e.g. 80 (0 disables)")
 	serveCmd.Flags().Float64("resume-usage", 0, "Accept work again below this CPU percentage (0 = limit minus 15 points, with a floor of half the limit)")
 	serveCmd.Flags().Duration("yield-after", 2*time.Minute, "Give a running Flutter/Unity build back once the owner has needed the machine this long, with --limit-usage (0 never)")

@@ -14,9 +14,10 @@ package ui
 import (
 	"context"
 	"embed"
-	"fmt"
 	"io/fs"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -73,6 +74,7 @@ type Config struct {
 	CoordinatorAddress   string
 	WorkerConnectAddress string
 	Port                 int
+	ListenHost           string
 	AuthToken            string
 	ReadTimeout          time.Duration
 	WriteTimeout         time.Duration
@@ -131,7 +133,7 @@ func New(cfg Config, client Client) *Server {
 	}
 
 	s.server = &http.Server{
-		Addr:         fmt.Sprintf(":%d", cfg.Port),
+		Addr:         net.JoinHostPort(cfg.ListenHost, strconv.Itoa(cfg.Port)),
 		Handler:      s.routes(),
 		ReadTimeout:  cfg.ReadTimeout,
 		WriteTimeout: cfg.WriteTimeout,
