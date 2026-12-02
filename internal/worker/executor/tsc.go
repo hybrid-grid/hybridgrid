@@ -14,6 +14,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/depslayer"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/proctree"
 )
 
 // TscExecutor type-checks and emits one TypeScript project with
@@ -67,7 +68,7 @@ func (e *TscExecutor) Execute(ctx context.Context, req *Request) (*Result, error
 	}
 
 	argv := e.command(workDir, project)
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd := proctree.CommandContext(ctx, argv[0], argv[1:]...)
 	cmd.Dir = workDir
 	stdout := newLimitedBuffer(maxFlutterLogBytes)
 	stderr := newLimitedBuffer(maxFlutterLogBytes)

@@ -13,6 +13,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/rustdist"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/proctree"
 )
 
 // ErrRustcMismatch means the worker's rustc is not the exact compiler
@@ -104,7 +105,7 @@ func (e *RustcExecutor) Execute(ctx context.Context, req *Request) (*Result, err
 	}
 	args = append(args, "--remap-path-prefix="+work+"=")
 
-	cmd := exec.CommandContext(ctx, e.rustc, args...)
+	cmd := proctree.CommandContext(ctx, e.rustc, args...)
 	cmd.Dir = cwd
 	cmd.Env = rustcEnv(os.Environ(), cfg.GetEnv())
 	stdout := newLimitedBuffer(maxRustcLogBytes)
