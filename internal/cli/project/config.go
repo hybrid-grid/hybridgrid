@@ -65,6 +65,9 @@ type Client struct {
 	// BuildTimeout bounds one Flutter or Unity build on a worker
 	// (HG_BUILD_TIMEOUT, --build-timeout).
 	BuildTimeout Duration `yaml:"build_timeout"`
+	// RustcTimeout bounds one crate compiled on a worker by the cargo
+	// wrapper (HG_RUSTC_TIMEOUT).
+	RustcTimeout Duration `yaml:"rustc_timeout"`
 	// Direct sends sources straight to the scheduled worker (--direct).
 	Direct *bool `yaml:"direct"`
 	// Fallback compiles locally when the cluster is unavailable.
