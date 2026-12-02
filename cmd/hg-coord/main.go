@@ -97,6 +97,7 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			resultCacheMaxMB, _ := cmd.Flags().GetInt64("result-cache-max-mb")
 			dispatchQueueTimeout, _ := cmd.Flags().GetDuration("dispatch-queue-timeout")
 			slowRatio, _ := cmd.Flags().GetFloat64("slow-ratio")
+			hedgeFactor, _ := cmd.Flags().GetFloat64("hedge-factor")
 			heartbeatTTL, _ := cmd.Flags().GetDuration("heartbeat-ttl")
 			if heartbeatTTL < 3*time.Second {
 				return fmt.Errorf("--heartbeat-ttl must be at least 3s, got %v", heartbeatTTL)
@@ -132,6 +133,9 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			}
 			if math.IsNaN(slowRatio) || (slowRatio > 0 && slowRatio < 1.5) {
 				return fmt.Errorf("invalid --slow-ratio %v; must be 0 (off) or at least 1.5", slowRatio)
+			}
+			if math.IsNaN(hedgeFactor) || (hedgeFactor > 0 && hedgeFactor < 1) {
+				return fmt.Errorf("invalid --hedge-factor %v; must be 0 (off) or at least 1", hedgeFactor)
 			}
 			if schedulerType == "external" && schedulerPluginAddr == "" {
 				return fmt.Errorf("--scheduler=external requires --scheduler-plugin-addr")
@@ -240,6 +244,7 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			cfg.TaskLogPath = taskLogPath
 			cfg.DispatchQueueTimeout = dispatchQueueTimeout
 			cfg.SlowRatio = slowRatio
+			cfg.HedgeFactor = hedgeFactor
 			cfg.BuilderCacheDir = builderCacheDir
 			cfg.EpsilonValue = epsilonValue
 			cfg.AlphaValue = alphaValue
@@ -561,6 +566,7 @@ func registerServeFlags(cmd *cobra.Command) {
 	cmd.Flags().Duration("heartbeat-ttl", 20*time.Second, "A worker silent for this long is taken out of scheduling; workers report every third of it")
 	cmd.Flags().Duration("dispatch-queue-timeout", 30*time.Second, "How long an over-capacity compile waits in the dispatch queue before failing (0 disables queueing)")
 	cmd.Flags().Float64("slow-ratio", 3, "Avoid a worker running this many times slower than its own usual speed, e.g. while its owner runs a heavy job (0 disables)")
+	cmd.Flags().Float64("hedge-factor", 3, "Let a direct compile's client also compile locally once the worker is this many times past the p90 of comparable compiles; first result wins (0 disables; needs --slow-ratio)")
 	cmd.Flags().String("tls-cert", "", "Path to TLS certificate file (PEM format)")
 	cmd.Flags().String("tls-key", "", "Path to TLS private key file (PEM format)")
 	cmd.Flags().String("tls-ca", "", "Path to CA certificate for client verification (mTLS)")

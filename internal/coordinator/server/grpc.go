@@ -112,6 +112,11 @@ type Config struct {
 	// must run before new work avoids it (internal/coordinator/slowness).
 	// Zero or negative disables slow-worker detection.
 	SlowRatio float64
+	// HedgeFactor sets when a direct compile's client may also compile
+	// locally: after HedgeFactor times the p90 of comparable compiles, plus
+	// hedgeSlack (hedge.go). Zero or negative disables hedging. It needs
+	// slow-worker detection, whose duration reference it reads.
+	HedgeFactor float64
 }
 
 // DefaultConfig returns sensible defaults.
@@ -136,6 +141,7 @@ func DefaultConfig() Config {
 
 		DispatchQueueTimeout: 30 * time.Second,
 		SlowRatio:            slowness.DefaultConfig().Ratio,
+		HedgeFactor:          defaultHedgeFactor,
 	}
 }
 

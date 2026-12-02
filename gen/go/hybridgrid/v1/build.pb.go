@@ -4265,6 +4265,11 @@ type DirectAssignment struct {
 	WorkerId      string                 `protobuf:"bytes,2,opt,name=worker_id,json=workerId,proto3" json:"worker_id,omitempty"`
 	WorkerAddress string                 `protobuf:"bytes,3,opt,name=worker_address,json=workerAddress,proto3" json:"worker_address,omitempty"`
 	Lease         string                 `protobuf:"bytes,4,opt,name=lease,proto3" json:"lease,omitempty"`
+	// When the worker has not answered this long after the client sent the
+	// source, the client may also compile locally and keep whichever result
+	// comes first (a hedged request). 0: no hedging for this attempt. A
+	// client that wins locally reports the attempt with error_code CANCELLED.
+	HedgeAfterMs  int64 `protobuf:"varint,5,opt,name=hedge_after_ms,json=hedgeAfterMs,proto3" json:"hedge_after_ms,omitempty"`
 	unknownFields protoimpl.UnknownFields
 	sizeCache     protoimpl.SizeCache
 }
@@ -4325,6 +4330,13 @@ func (x *DirectAssignment) GetLease() string {
 		return x.Lease
 	}
 	return ""
+}
+
+func (x *DirectAssignment) GetHedgeAfterMs() int64 {
+	if x != nil {
+		return x.HedgeAfterMs
+	}
+	return 0
 }
 
 // The compile is settled. attempt names the attempt whose object file the
@@ -5672,12 +5684,13 @@ const file_hybridgrid_v1_build_proto_rawDesc = "" +
 	"\x16DirectCompileDirective\x129\n" +
 	"\x06assign\x18\x01 \x01(\v2\x1f.hybridgrid.v1.DirectAssignmentH\x00R\x06assign\x129\n" +
 	"\x05final\x18\x02 \x01(\v2!.hybridgrid.v1.DirectCompileFinalH\x00R\x05finalB\x05\n" +
-	"\x03msg\"\x86\x01\n" +
+	"\x03msg\"\xac\x01\n" +
 	"\x10DirectAssignment\x12\x18\n" +
 	"\aattempt\x18\x01 \x01(\x05R\aattempt\x12\x1b\n" +
 	"\tworker_id\x18\x02 \x01(\tR\bworkerId\x12%\n" +
 	"\x0eworker_address\x18\x03 \x01(\tR\rworkerAddress\x12\x14\n" +
-	"\x05lease\x18\x04 \x01(\tR\x05lease\"j\n" +
+	"\x05lease\x18\x04 \x01(\tR\x05lease\x12$\n" +
+	"\x0ehedge_after_ms\x18\x05 \x01(\x03R\fhedgeAfterMs\"j\n" +
 	"\x12DirectCompileFinal\x12\x18\n" +
 	"\aattempt\x18\x01 \x01(\x05R\aattempt\x12:\n" +
 	"\bresponse\x18\x02 \x01(\v2\x1e.hybridgrid.v1.CompileResponseR\bresponse\"\x0f\n" +

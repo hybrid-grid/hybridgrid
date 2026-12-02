@@ -266,6 +266,29 @@ normal duration rather than a fixed timeout (LATE, OSDI'08; Mantri,
 OSDI'10) and avoid struggling nodes rather than piling work on them
 (Wrangler, SoCC'14).
 
+### Hedged Compiles
+
+Avoiding slow workers helps the next task; a compile already stuck on one
+is hedged (Dean & Barroso, "The Tail at Scale", CACM 2013):
+
+- Each direct-compile assignment carries `hedge_after_ms`:
+  `--hedge-factor` (default 3, `0` disables) × the p90 of comparable
+  compiles, plus 2 s for upload, queueing and download. An assignment to a
+  worker already known to be slow hedges after the 2 s alone. With no
+  trusted reference (or `--slow-ratio 0`) there is no hedging.
+- When the worker has not answered by then, `hgbuild` also compiles the
+  same preprocessed unit locally. The first good result wins and the other
+  run is cancelled. A local compile error does not win: the worker's
+  verdict is awaited.
+- A local win is reported to the coordinator as the attempt being
+  cancelled (`hedged: compiled locally first`): no failover, no retry, and
+  the scheduler's reward and the slow-worker detector count it against the
+  worker.
+- Local hedges are bounded across `hgbuild` processes (`make -j` starts
+  one per compile) by lock files in `<cache dir>/hedge`: at most a quarter
+  of the cores. Without a free slot the worker is left to finish. Windows
+  does not hedge yet.
+
 ### Retry with Exponential Backoff
 
 ```

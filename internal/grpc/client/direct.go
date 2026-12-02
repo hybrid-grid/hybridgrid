@@ -67,7 +67,13 @@ func (c *Client) compileDirect(ctx context.Context, req *pb.CompileRequest) (*pb
 		if a == nil {
 			return nil, status.Error(codes.Internal, "unexpected direct compile directive")
 		}
-		msg := c.runAssignment(ctx, req, a, results)
+		msg, won := c.runAssignment(ctx, req, a, results)
+		if won != nil {
+			// The local hedge finished first: tell the coordinator and
+			// keep it, without waiting for the final directive.
+			_ = stream.Send(msg)
+			return won, nil
+		}
 		if err := stream.Send(msg); err != nil {
 			return nil, recvError(stream, err)
 		}
@@ -76,8 +82,10 @@ func (c *Client) compileDirect(ctx context.Context, req *pb.CompileRequest) (*pb
 
 // runAssignment compiles on the assigned worker and returns the message
 // reporting it: the result, or a relay request when the worker cannot be
-// reached from here.
-func (c *Client) runAssignment(ctx context.Context, req *pb.CompileRequest, a *pb.DirectAssignment, results map[int32]*pb.CompileResponse) *pb.DirectCompileMessage {
+// reached from here. When the assignment allows hedging and ctx carries a
+// LocalHedge that finishes first, won is its response and the message
+// reports the attempt as hedged.
+func (c *Client) runAssignment(ctx context.Context, req *pb.CompileRequest, a *pb.DirectAssignment, results map[int32]*pb.CompileResponse) (msg *pb.DirectCompileMessage, won *pb.CompileResponse) {
 	req.Lease = a.GetLease()
 	relay := func() *pb.DirectCompileMessage {
 		return &pb.DirectCompileMessage{Msg: &pb.DirectCompileMessage_Relay{Relay: &pb.DirectAttemptRelay{
@@ -85,21 +93,32 @@ func (c *Client) runAssignment(ctx context.Context, req *pb.CompileRequest, a *p
 		}}}
 	}
 	if c.direct.isUnreachable(a.GetWorkerAddress()) {
-		return relay()
+		return relay(), nil
 	}
 	conn, err := c.direct.conn(a.GetWorkerAddress(), c.dialOpts)
 	if err != nil {
 		c.direct.markUnreachable(a.GetWorkerAddress())
-		return relay()
+		return relay(), nil
 	}
 
-	resp, err := pb.NewBuildServiceClient(conn).Compile(ctx, req)
+	call := func(ctx context.Context) (*pb.CompileResponse, error) {
+		return pb.NewBuildServiceClient(conn).Compile(ctx, req)
+	}
+	after := time.Duration(a.GetHedgeAfterMs()) * time.Millisecond
+	won, resp, err := raceHedge(ctx, after, call, localHedgeFrom(ctx))
+	if won != nil {
+		return &pb.DirectCompileMessage{Msg: &pb.DirectCompileMessage_Result{Result: &pb.DirectAttemptResult{
+			Attempt:      a.GetAttempt(),
+			ErrorCode:    int32(codes.Canceled),
+			ErrorMessage: hedgedMessage,
+		}}}, won
+	}
 	if status.Code(err) == codes.Unavailable && ctx.Err() == nil {
 		// Not reachable from this client, or gone. Either way the
 		// coordinator can tell: it forwards the request itself and fails
 		// over if the worker is really down.
 		c.direct.markUnreachable(a.GetWorkerAddress())
-		return relay()
+		return relay(), nil
 	}
 	result := &pb.DirectAttemptResult{Attempt: a.GetAttempt()}
 	if err != nil {
@@ -109,7 +128,7 @@ func (c *Client) runAssignment(ctx context.Context, req *pb.CompileRequest, a *p
 		results[a.GetAttempt()] = resp
 		result.Response = withoutObject(resp)
 	}
-	return &pb.DirectCompileMessage{Msg: &pb.DirectCompileMessage_Result{Result: result}}
+	return &pb.DirectCompileMessage{Msg: &pb.DirectCompileMessage_Result{Result: result}}, nil
 }
 
 // directStart is the opening message: the request without its source.

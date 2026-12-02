@@ -41,6 +41,10 @@ type Service struct {
 	// ("" disables the disk cache). See compilerIdentity.
 	probeIdentity func(ctx context.Context, compiler, cacheDir string) (toolchain.Identity, error)
 	identityDir   string
+
+	// hedgeDir holds the lock files that bound concurrent local hedges
+	// across hgbuild processes ("" disables hedging); see hedge.go.
+	hedgeDir string
 }
 
 // Config holds build service configuration.
@@ -137,6 +141,7 @@ func New(cfg Config) (*Service, error) {
 		retryDelay:    cfg.RetryDelay,
 		probeIdentity: toolchain.ProbeCached,
 		identityDir:   identityDir,
+		hedgeDir:      filepath.Join(cfg.CacheDir, "hedge"),
 	}, nil
 }
 
@@ -318,11 +323,15 @@ func (s *Service) Build(ctx context.Context, req *Request) (*Result, error) {
 			}
 
 			if s.verbose {
+				msg := "[remote] Compilation complete"
+				if result.WorkerID == hedgeWorkerID {
+					msg = "[hedge] The worker was late; compiled locally first"
+				}
 				log.Info().
 					Str("file", req.SourceFile).
 					Str("worker", result.WorkerID).
 					Dur("compile_time", result.CompilationTime).
-					Msg("[remote] Compilation complete")
+					Msg(msg)
 			}
 			return result, nil
 		}
@@ -537,6 +546,9 @@ func (s *Service) compilerIdentity(compilerName string) *pb.CompilerIdentity {
 
 func (s *Service) compileRemotePreprocessed(ctx context.Context, req *Request, preprocessed []byte) (*remoteResult, error) {
 	compileReq := s.newPreprocessedRequest(req, preprocessed)
+	if hedge := s.localHedge(req, preprocessed); hedge != nil {
+		ctx = client.WithLocalHedge(ctx, hedge)
+	}
 
 	var lastErr error
 	delay := s.retryDelay
