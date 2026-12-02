@@ -3,12 +3,10 @@ package main
 import (
 	"context"
 	"crypto/subtle"
-	"embed"
 	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
-	"html/template"
 	"io/fs"
 	"log"
 	"net"
@@ -20,10 +18,9 @@ import (
 	"strings"
 	"syscall"
 	"time"
-)
 
-//go:embed web
-var assets embed.FS
+	"github.com/h3nr1-d14z/hybridgrid/internal/observability/ui"
+)
 
 func main() {
 	if err := run(); err != nil {
@@ -144,21 +141,29 @@ func launch(dir, program string, background bool, offset int) error {
 	return nil
 }
 
-var page = template.Must(template.ParseFS(assets, "web/index.html"))
-
 func (app *desktop) routes(host, key, cookieName string) http.Handler {
-	files, _ := fs.Sub(assets, "web")
+	assets := ui.WebAssets()
+	files := http.FileServerFS(assets)
 	mux := http.NewServeMux()
-	mux.Handle("GET /assets/", http.StripPrefix("/assets/", http.FileServer(http.FS(files))))
-	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) {
+	mux.Handle("GET /assets/", files)
+	mux.Handle("GET /favicon.svg", files)
+	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, _ *http.Request) {
+		page, err := fs.ReadFile(assets, "desktop.html")
+		if err != nil {
+			http.Error(w, "desktop frontend is unavailable; rebuild the web assets", http.StatusServiceUnavailable)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write(page)
+	})
+	mux.HandleFunc("GET /api/settings", func(w http.ResponseWriter, _ *http.Request) {
 		app.mu.Lock()
-		model := struct {
+		defer app.mu.Unlock()
+		writeJSON(w, struct {
 			settings
-			WebConsole  string
-			ClusterPort int
-		}{app.cfg, app.ports.webConsole(), app.ports.coordinator}
-		app.mu.Unlock()
-		_ = page.Execute(w, model)
+			WebConsole  string `json:"web_console"`
+			ClusterPort int    `json:"cluster_port"`
+		}{app.cfg, app.ports.webConsole(), app.ports.coordinator})
 	})
 	mux.HandleFunc("GET /api/status", app.status)
 	mux.HandleFunc("GET /api/tray", func(w http.ResponseWriter, r *http.Request) {

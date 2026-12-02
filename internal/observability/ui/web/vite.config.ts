@@ -20,5 +20,11 @@ export default defineConfig({
   build: {
     outDir: 'dist',
     emptyOutDir: true,
+    rolldownOptions: {
+      input: {
+        dashboard: new URL('./index.html', import.meta.url).pathname,
+        desktop: new URL('./desktop.html', import.meta.url).pathname,
+      },
+    },
   },
 })

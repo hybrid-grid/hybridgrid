@@ -52,6 +52,8 @@ func TestControlCenter_RequiresLocalSessionAndRejectsCrossSiteWrite(t *testing.T
 		{"invalid host", http.MethodGet, "/?key=example-key", "", "other.example", false, http.StatusForbidden},
 		{"session setup", http.MethodGet, "/?key=example-key", "", host, false, http.StatusSeeOther},
 		{"protected page", http.MethodGet, "/", "", host, true, http.StatusOK},
+		{"settings require session", http.MethodGet, "/api/settings", "", host, false, http.StatusUnauthorized},
+		{"settings with session", http.MethodGet, "/api/settings", "", host, true, http.StatusOK},
 		{"cross-site write", http.MethodPost, "/service", "https://external.example", host, true, http.StatusForbidden},
 	} {
 		t.Run(tt.name, func(t *testing.T) {

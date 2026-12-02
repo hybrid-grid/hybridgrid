@@ -141,6 +141,12 @@ func New(cfg Config, client Client) *Server {
 	return s
 }
 
+// WebAssets returns the built Control and desktop frontend files.
+func WebAssets() fs.FS {
+	assets, _ := fs.Sub(assetsFS, "web/dist")
+	return assets
+}
+
 // routes wires every HTTP concern the SPA, REST API and WebSocket
 // need. It mirrors the path table the embedded dashboard exposed so
 // existing clients keep working unchanged against the new binary.
@@ -174,8 +180,7 @@ func (s *Server) routes() http.Handler {
 	mux.Handle("POST /api/v1/admin/runtime-settings", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handleSetRuntimeSettings)))
 	mux.HandleFunc("/ws", s.handleWebSocket)
 
-	assetsContent, _ := fs.Sub(assetsFS, "web/dist")
-	mux.Handle("/", spaHandler(assetsContent))
+	mux.Handle("/", spaHandler(WebAssets()))
 
 	return mux
 }

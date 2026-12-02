@@ -13,8 +13,11 @@ import (
 )
 
 type sample struct {
-	CPU    float64 `json:"cpu"`
-	Memory float64 `json:"memory"`
+	At               int64   `json:"at_ms"`
+	CPU              float64 `json:"cpu_percent"`
+	MemoryUsedBytes  uint64  `json:"memory_used_bytes"`
+	MemoryTotalBytes uint64  `json:"memory_total_bytes"`
+	Load             float64 `json:"load1"`
 }
 
 type desktopStatus struct {
@@ -89,12 +92,11 @@ func (app *desktop) readTelemetry(ctx context.Context, cfg settings, out *deskto
 			continue
 		}
 		series := worker.GetSamples()
-		for _, point := range series[max(0, len(series)-60):] {
-			memory := 0.0
-			if point.GetMemoryTotalBytes() != 0 {
-				memory = 100 * float64(point.GetMemoryUsedBytes()) / float64(point.GetMemoryTotalBytes())
-			}
-			out.Samples = append(out.Samples, sample{CPU: point.GetCpuPercent(), Memory: memory})
+		for _, point := range series {
+			out.Samples = append(out.Samples, sample{
+				At: point.GetAtMs(), CPU: point.GetCpuPercent(), MemoryUsedBytes: point.GetMemoryUsedBytes(),
+				MemoryTotalBytes: point.GetMemoryTotalBytes(), Load: point.GetLoad1(),
+			})
 		}
 	}
 }

@@ -46,10 +46,19 @@ interface WorkerUsageProps {
  * USAGE_STALE_MS is shown as stale rather than as current.
  */
 export function WorkerUsage({ worker, variant = 'card', className }: WorkerUsageProps) {
+  const { samples, latest } = useWorkerUsage(worker)
+  return <ResourceUsage samples={samples} latest={latest} variant={variant} className={className} />
+}
+
+export function ResourceUsage({
+  samples,
+  latest = samples.at(-1),
+  variant = 'detail',
+  className,
+}: Omit<WorkerUsageProps, 'worker'> & { samples: UsageSample[]; latest?: UsageSample }) {
   const t = useT()
   const relativeTime = useRelativeTime()
   const now = useNow(2000)
-  const { samples, latest } = useWorkerUsage(worker)
   const fresh = latest ? isFresh(latest.at_ms, now) : false
 
   if (!latest) {
