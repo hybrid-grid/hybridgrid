@@ -2,6 +2,7 @@ package executor
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/exec"
@@ -13,6 +14,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/proctree"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/progress"
 )
 
 const maxUnityLogBytes = 256 * 1024
@@ -83,7 +85,9 @@ func (e *UnityExecutor) Execute(ctx context.Context, req *Request) (*Result, err
 		return nil, err
 	}
 
-	cmd := proctree.CommandContext(execCtx, e.command, args...)
+	buildCtx, stopBuild := context.WithCancelCause(execCtx)
+	defer stopBuild(nil)
+	cmd := proctree.CommandContext(buildCtx, e.command, args...)
 	if unityConfig.DistributedIl2Cpp {
 		if req.TargetPlatform != pb.TargetPlatform_PLATFORM_LINUX || unityConfig.ScriptingBackend != "il2cpp" || req.CoordinatorAddr == "" {
 			return nil, fmt.Errorf("distributed build requires a coordinator and Linux IL2CPP")
@@ -112,7 +116,7 @@ func (e *UnityExecutor) Execute(ctx context.Context, req *Request) (*Result, err
 				return nil, fmt.Errorf("unity editor %q is not installed", version)
 			}
 		}
-		cmd = proctree.CommandContext(execCtx, launcher, append([]string{editor}, args...)...)
+		cmd = proctree.CommandContext(buildCtx, launcher, append([]string{editor}, args...)...)
 		cmd.Env = append(os.Environ(), "HG_COORDINATOR="+req.CoordinatorAddr, "HG_BUILD_ID="+req.BuildID, "HG_NO_FALLBACK=1")
 	}
 	cmd.Dir = workDir
@@ -123,8 +127,11 @@ func (e *UnityExecutor) Execute(ctx context.Context, req *Request) (*Result, err
 	cmd.Stderr = stderr
 
 	start := time.Now()
-	err = cmd.Run()
+	err = runCmdWatched(buildCtx, stopBuild, cmd, req.Progress, logPath)
 	buildTime := time.Since(start)
+	if errors.Is(err, progress.ErrGiveBack) {
+		return nil, fmt.Errorf("unity build: %w", err)
+	}
 
 	unityLog := readUnityLog(logPath)
 	result := &Result{

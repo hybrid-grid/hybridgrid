@@ -4,6 +4,7 @@ import { useEffect, useState, type ComponentType } from 'react'
 import { Segmented } from '@/components/FilterControls'
 import { PageHeader } from '@/components/PageHeader'
 import { Panel } from '@/components/Panel'
+import { RuntimeSettingsPanel } from '@/components/RuntimeSettingsPanel'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogBody, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { useT } from '@/lib/i18n'
@@ -29,6 +30,7 @@ function SettingsPage() {
   return (
     <div className="flex flex-col gap-4">
       <PageHeader eyebrow={t('settings.eyebrow')} title={t('settings.title')} />
+      <RuntimeSettingsPanel />
       <AppearancePanel />
       <DataPanel />
     </div>

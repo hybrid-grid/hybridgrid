@@ -25,6 +25,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/blobcache"
 	"github.com/h3nr1-d14z/hybridgrid/internal/capability"
 	"github.com/h3nr1-d14z/hybridgrid/internal/depslayer"
+	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/giveback"
 	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/interceptors"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/tracing"
 	"github.com/h3nr1-d14z/hybridgrid/internal/security/lease"
@@ -32,6 +33,8 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/builders"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/cas"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/executor"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/ownerguard"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/progress"
 )
 
 // Config holds the worker gRPC server configuration.
@@ -40,6 +43,14 @@ type Config struct {
 	Port            int
 	MaxConcurrent   int
 	DefaultTimeout  time.Duration
+	// BuildStallTimeout gives a Flutter or Unity build back to the
+	// coordinator, to be re-run elsewhere, when it shows no progress (no
+	// output, no CPU use) for this long. Zero disables it.
+	BuildStallTimeout time.Duration
+	// OwnerGuard, when set, makes the worker step aside while the machine's
+	// owner needs it (--limit-usage): new work is refused and long builds
+	// are given back. Nil disables it.
+	OwnerGuard      *ownerguard.Guard
 	TLS             hgtls.Config
 	Tracing         tracing.Config
 	EnableRequestID bool
@@ -109,6 +120,8 @@ func DefaultConfig() Config {
 		MaxConcurrent:   4,
 		DefaultTimeout:  120 * time.Second,
 		EnableRequestID: true,
+
+		BuildStallTimeout: 5 * time.Minute,
 	}
 }
 
@@ -332,6 +345,12 @@ func (s *Server) Compile(ctx context.Context, req *pb.CompileRequest) (*pb.Compi
 		return nil, status.Errorf(codes.PermissionDenied, "compile not scheduled here: %v", err)
 	}
 
+	if s.config.OwnerGuard.Busy() {
+		// A capacity rejection: the coordinator tries another worker.
+		span.SetStatus(otelcodes.Error, "owner busy")
+		return nil, status.Error(codes.ResourceExhausted, "the machine's owner needs it")
+	}
+
 	// Check concurrency limit
 	active := atomic.AddInt64(&s.activeTasks, 1)
 	defer atomic.AddInt64(&s.activeTasks, -1)
@@ -461,6 +480,9 @@ func (s *Server) build(ctx context.Context, req *pb.BuildRequest, in buildInput)
 	if req.TaskId == "" {
 		return nil, status.Error(codes.InvalidArgument, "task_id required")
 	}
+	if err := s.checkBuildCapacity(); err != nil {
+		return nil, err
+	}
 	if req.CustomBuilder != "" {
 		return s.handleCustomBuild(ctx, req, in)
 	}
@@ -533,9 +555,14 @@ func (s *Server) build(ctx context.Context, req *pb.BuildRequest, in buildInput)
 		OutputsFile:     in.outputsFile,
 		TimeoutSeconds:  req.TimeoutSeconds,
 		Timeout:         timeout,
+		Progress:        s.buildWatch(),
 	})
 	if err != nil {
 		atomic.AddInt64(&s.failedTasks, 1)
+		if errors.Is(err, progress.ErrGiveBack) {
+			log.Warn().Err(err).Str("task_id", req.TaskId).Msg("Giving the build back to the coordinator")
+			return nil, giveback.New(givebackReason(err), err.Error())
+		}
 		if rustConfig != nil {
 			// The rustc wrapper must tell a compile error (a response)
 			// from not being able to compile here (an error), which it

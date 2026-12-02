@@ -104,6 +104,7 @@ func (d *directSession) forward(ctx context.Context, st *compileRun) (*pb.Compil
 		WorkerId:      st.worker.ID,
 		WorkerAddress: st.worker.Address,
 		Lease:         signed,
+		HedgeAfterMs:  d.server.hedgeAfter(st).Milliseconds(),
 	}}}); err != nil {
 		return nil, status.Errorf(codes.Canceled, "client gone: %v", err)
 	}

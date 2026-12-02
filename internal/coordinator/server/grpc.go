@@ -20,6 +20,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/resilience"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/scheduler"
+	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/slowness"
 	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/interceptors"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/metrics"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/tracing"
@@ -107,6 +108,15 @@ type Config struct {
 	// SchedulerPluginTimeout bounds each plugin Select call. Default
 	// 50ms when zero.
 	SchedulerPluginTimeout time.Duration
+	// SlowRatio is how many times slower than its own usual speed a worker
+	// must run before new work avoids it (internal/coordinator/slowness).
+	// Zero or negative disables slow-worker detection.
+	SlowRatio float64
+	// HedgeFactor sets when a direct compile's client may also compile
+	// locally: after HedgeFactor times the p90 of comparable compiles, plus
+	// hedgeSlack (hedge.go). Zero or negative disables hedging. It needs
+	// slow-worker detection, whose duration reference it reads.
+	HedgeFactor float64
 }
 
 // DefaultConfig returns sensible defaults.
@@ -130,6 +140,8 @@ func DefaultConfig() Config {
 		EwmaAlphaValue:    0.2,
 
 		DispatchQueueTimeout: 30 * time.Second,
+		SlowRatio:            slowness.DefaultConfig().Ratio,
+		HedgeFactor:          defaultHedgeFactor,
 	}
 }
 
@@ -249,6 +261,30 @@ func newScheduler(cfg Config, reg registry.Registry, cm *resilience.CircuitManag
 	}
 }
 
+func describeScheduler(cfg Config, sched scheduler.Scheduler) string {
+	schedulerParams := ""
+	if withParams, ok := sched.(interface{ Params() string }); ok {
+		schedulerParams = withParams.Params()
+	} else {
+		// Schedulers without a Params() method: derive from cfg for
+		// provenance display.
+		switch cfg.SchedulerType {
+		case "hybrid-linucb", "hybrid-linucb-d":
+			schedulerParams = fmt.Sprintf("alpha=%s warm_start=%d load_penalty=%s",
+				strconv.FormatFloat(cfg.AlphaValue, 'g', -1, 64),
+				cfg.WarmStartTasks,
+				strconv.FormatFloat(cfg.LoadPenaltyValue, 'g', -1, 64))
+		case "epsilon-greedy":
+			eps := cfg.EpsilonValue
+			if eps == 0 {
+				eps = 0.1 // Sutton & Barto §2.3 default, same as newScheduler
+			}
+			schedulerParams = "epsilon=" + strconv.FormatFloat(eps, 'g', -1, 64)
+		}
+	}
+	return schedulerParams
+}
+
 // TaskEvent represents a task event for the dashboard.
 type TaskEvent struct {
 	ID        string
@@ -309,7 +345,9 @@ type Server struct {
 	scheduler       scheduler.Scheduler
 	schedulerView   *excludingRegistry // registry view the scheduler reads; hides failed, toolchain-mismatched and quarantined workers (nil without New)
 	quarantine      *workerQuarantine  // workers repeatedly failing compiles that others complete
+	slowness        *slowness.Tracker  // workers running well below their usual speed; nil disables
 	schedulerParams string
+	runtime         runtimeSettings
 	circuitManager  *resilience.CircuitManager
 	eventNotifier   EventNotifier
 	telemetry       *telemetry.Service
@@ -384,26 +422,7 @@ func New(cfg Config) *Server {
 	quarantine := newWorkerQuarantine()
 	schedulerView.quarantine = quarantine
 	sched := newScheduler(cfg, schedulerView, circuitMgr)
-	schedulerParams := ""
-	if withParams, ok := sched.(interface{ Params() string }); ok {
-		schedulerParams = withParams.Params()
-	} else {
-		// Schedulers without a Params() method: derive from cfg for
-		// provenance display.
-		switch cfg.SchedulerType {
-		case "hybrid-linucb", "hybrid-linucb-d":
-			schedulerParams = fmt.Sprintf("alpha=%s warm_start=%d load_penalty=%s",
-				strconv.FormatFloat(cfg.AlphaValue, 'g', -1, 64),
-				cfg.WarmStartTasks,
-				strconv.FormatFloat(cfg.LoadPenaltyValue, 'g', -1, 64))
-		case "epsilon-greedy":
-			eps := cfg.EpsilonValue
-			if eps == 0 {
-				eps = 0.1 // Sutton & Barto §2.3 default, same as newScheduler
-			}
-			schedulerParams = "epsilon=" + strconv.FormatFloat(eps, 'g', -1, 64)
-		}
-	}
+	schedulerParams := describeScheduler(cfg, sched)
 	log.Info().Str("scheduler", cfg.SchedulerType).Msg("Scheduler initialized")
 
 	taskLogger, err := NewTaskLogger(cfg.TaskLogPath)
@@ -461,6 +480,7 @@ func New(cfg Config) *Server {
 		unityCache:      make(map[string]*unityCacheEntry),
 		dispatchCh:      make(chan *dispatchRequest, dispatchQueueSize),
 		dispatchSignal:  make(chan struct{}),
+		slowness:        newSlownessTracker(cfg.SlowRatio),
 	}
 	if cfg.BuilderCacheDir != "" {
 		// 512MB / 30 days mirrors the CLI cache defaults; builder
@@ -582,6 +602,7 @@ func (s *Server) Stop() {
 	}
 	// After the dispatch loop has drained: no outcome can arrive anymore,
 	// so the final save holds everything learned.
+	s.closeRuntimeSettings()
 	if s.learner != nil {
 		s.learner.close()
 	}
@@ -616,7 +637,8 @@ func (s *Server) SetEventNotifier(notifier EventNotifier) {
 // consumers (telemetry, dashboard) can label builds with the policy
 // that produced them.
 func (s *Server) SchedulerInfo() (string, string) {
-	return s.config.SchedulerType, s.schedulerParams
+	selection := s.activeScheduler()
+	return selection.name, selection.params
 }
 
 // SetTelemetry attaches a telemetry service to the coordinator gRPC

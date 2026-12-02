@@ -329,6 +329,7 @@ func buildCompletionEvent(meta buildTaskMeta, workerID string, startedAt, comple
 // completion event (which carries meta.buildID as given).
 func (s *Server) finishWorkerBuild(meta buildTaskMeta, workerID string, startedAt time.Time, queueWait time.Duration, resp *pb.BuildResponse, err error) {
 	s.registry.DecrementTasks(workerID, buildSucceeded(resp, err), time.Duration(0))
+	s.observeBuildTimeout(workerID, err)
 	// A slot just freed — queued cpp Compile() waiters can use it
 	// (ActiveTasks accounting is shared across build types).
 	s.signalDispatchCapacity()

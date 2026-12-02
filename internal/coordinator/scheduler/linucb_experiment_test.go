@@ -255,7 +255,7 @@ func TestLinUCB_CandidateDiagnostics(t *testing.T) {
 	bestP := math.Inf(-1)
 	bestIndex := -1
 	for i, d := range info.Candidates {
-		if d.Address != workers[i].Address || len(d.X) != 12 || d.ArmCount != 0 {
+		if d.Address != workers[i].Address || len(d.X) != featureDim() || d.ArmCount != 0 {
 			t.Fatalf("candidate %d mismatch: %+v", i, d)
 		}
 		nearExperiment(t, d.P, d.Mean-d.LoadPenalty+d.Bonus)

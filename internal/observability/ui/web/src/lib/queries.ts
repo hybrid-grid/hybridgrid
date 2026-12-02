@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRealtimeStore } from '@/store/useRealtimeStore'
 import { useUsageStore } from '@/store/useUsageStore'
 import { ApiError, api } from './api'
-import type { DataGroupId } from './types'
+import type { DataGroupId, RuntimeSettingsUpdate } from './types'
 
 export const queryKeys = {
   stats: ['stats'] as const,
@@ -14,6 +14,26 @@ export const queryKeys = {
   // Under ['builds', id] so the live socket's ['builds'] invalidation refreshes it.
   artifacts: (buildId: string) => ['builds', buildId, 'artifacts'] as const,
   dataInfo: ['admin', 'data'] as const,
+  runtimeSettings: ['admin', 'runtime-settings'] as const,
+}
+
+export function useRuntimeSettings() {
+  return useQuery({
+    queryKey: queryKeys.runtimeSettings,
+    queryFn: api.runtimeSettings,
+  })
+}
+
+export function useSaveRuntimeSettings() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (settings: RuntimeSettingsUpdate) => api.setRuntimeSettings(settings),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(queryKeys.runtimeSettings, settings)
+      void queryClient.invalidateQueries({ queryKey: queryKeys.dataInfo })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.stats })
+    },
+  })
 }
 
 export function useDataInfo() {

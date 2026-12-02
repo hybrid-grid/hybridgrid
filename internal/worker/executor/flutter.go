@@ -7,6 +7,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -20,6 +21,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/proctree"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/progress"
 )
 
 const maxFlutterLogBytes = 256 * 1024
@@ -150,7 +152,10 @@ func (e *FlutterExecutor) Execute(ctx context.Context, req *Request) (*Result, e
 		// A cache problem must not fail the build; it just runs uncached.
 		log.Warn().Err(err).Str("task_id", req.TaskID).Msg("Gradle remote cache not configured")
 	}
-	if err := runFlutterPubGet(execCtx, e.command, workDir, e.buildEnv(), pubGetOut, pubGetErr); err != nil {
+	if err := runFlutterPubGet(execCtx, req.Progress, e.command, workDir, e.buildEnv(), pubGetOut, pubGetErr); err != nil {
+		if errors.Is(err, progress.ErrGiveBack) {
+			return nil, fmt.Errorf("flutter pub get: %w", err)
+		}
 		result := &Result{
 			Success:  false,
 			ExitCode: 1,
@@ -163,7 +168,9 @@ func (e *FlutterExecutor) Execute(ctx context.Context, req *Request) (*Result, e
 	}
 
 	args := buildFlutterArgs(outputType, modeFlag, flutterConfig)
-	cmd := proctree.CommandContext(execCtx, e.command, args...)
+	buildCtx, stopBuild := context.WithCancelCause(execCtx)
+	defer stopBuild(nil)
+	cmd := proctree.CommandContext(buildCtx, e.command, args...)
 	cmd.Dir = workDir
 	cmd.Env = e.buildEnv()
 
@@ -173,8 +180,11 @@ func (e *FlutterExecutor) Execute(ctx context.Context, req *Request) (*Result, e
 	cmd.Stderr = stderr
 
 	start := time.Now()
-	err = cmd.Run()
+	err = runCmdWatched(buildCtx, stopBuild, cmd, req.Progress)
 	buildTime := time.Since(start)
+	if errors.Is(err, progress.ErrGiveBack) {
+		return nil, fmt.Errorf("flutter build: %w", err)
+	}
 
 	result := &Result{
 		Stdout:          pubGetOut.String() + stdout.String(),
@@ -217,13 +227,15 @@ func (e *FlutterExecutor) Execute(ctx context.Context, req *Request) (*Result, e
 	return result, nil
 }
 
-func runFlutterPubGet(ctx context.Context, flutterCmd, workDir string, env []string, stdout, stderr *limitedBuffer) error {
+func runFlutterPubGet(ctx context.Context, watch progress.Config, flutterCmd, workDir string, env []string, stdout, stderr *limitedBuffer) error {
+	ctx, stop := context.WithCancelCause(ctx)
+	defer stop(nil)
 	cmd := proctree.CommandContext(ctx, flutterCmd, "pub", "get")
 	cmd.Dir = workDir
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr
 	cmd.Env = env
-	return cmd.Run()
+	return runCmdWatched(ctx, stop, cmd, watch)
 }
 
 // flutterGradleOpts runs each build's Gradle in a single-use daemon that

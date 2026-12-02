@@ -73,10 +73,14 @@ func compileReward(success bool, resp *pb.CompileResponse, requestTimeout time.D
 // recordSchedulerReward feeds the outcome back to online-learning
 // schedulers; it is a no-op for schedulers that do not learn.
 func (s *Server) recordSchedulerReward(st *compileRun, success bool) {
-	if learner, ok := s.scheduler.(scheduler.LearningScheduler); ok {
+	selection := st.selection
+	if selection.updates == nil {
+		selection = s.activeScheduler()
+	}
+	if learner, ok := selection.sched.(scheduler.LearningScheduler); ok {
 		reward := compileReward(success, st.resp, s.config.RequestTimeout)
 		learner.RecordOutcome(st.worker.ID, reward, success, st.taskCtx)
-		atomic.AddInt64(&s.learnerUpdates, 1)
+		atomic.AddInt64(selection.updates, 1)
 	}
 }
 
@@ -87,6 +91,10 @@ func (s *Server) logTaskCompleted(st *compileRun, success bool, totalDuration ti
 		return
 	}
 	req, worker, resp := st.req, st.worker, st.resp
+	selection := st.selection
+	if selection.updates == nil {
+		selection = s.activeScheduler()
+	}
 	var (
 		workerCPUCores   int32
 		workerCPUMillis  int32
@@ -107,6 +115,7 @@ func (s *Server) logTaskCompleted(st *compileRun, success bool, totalDuration ti
 		compileTimeMs = resp.CompilationTimeMs
 		exitCode = resp.ExitCode
 	}
+	expected, _, _ := s.slowness.Expected(slowClassCompile, st.sizes.total())
 	s.taskLogger.Log(&TaskLogRecord{
 		TS:                          time.Now().UTC(),
 		Event:                       "task_completed",
@@ -120,8 +129,8 @@ func (s *Server) logTaskCompleted(st *compileRun, success bool, totalDuration ti
 		TaskID:                      req.TaskId,
 		BuildType:                   "cpp",
 		BuildID:                     st.buildID,
-		Scheduler:                   s.config.SchedulerType,
-		SchedulerParams:             s.schedulerParams,
+		Scheduler:                   selection.name,
+		SchedulerParams:             selection.params,
 		WorkerID:                    worker.ID,
 		WorkerArch:                  workerNativeArch,
 		WorkerNativeArch:            workerNativeArch,
@@ -144,6 +153,10 @@ func (s *Server) logTaskCompleted(st *compileRun, success bool, totalDuration ti
 		Success:                     success,
 		ExitCode:                    exitCode,
 		FromCache:                   false,
+		ExpectedCompileMs:           expected.Milliseconds(),
+		WorkerSlowFactor:            s.slowness.Factor(worker.ID),
+		WorkerSlow:                  s.slowness.IsSlow(worker.ID),
+		WorkerForeignCPUPercent:     worker.RecentForeignCPUPercent(st.dispatchTS),
 		QValueAtDispatch:            st.dispatchInfo.QValueAtDispatch,
 		WasExploration:              st.dispatchInfo.WasExploration,
 	})

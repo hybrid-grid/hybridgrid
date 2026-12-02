@@ -64,6 +64,8 @@ type Client interface {
 	DownloadArtifact(ctx context.Context, in *pb.DownloadTelemetryArtifactRequest, opts ...grpc.CallOption) (grpc.ServerStreamingClient[pb.TelemetryArtifactChunk], error)
 	GetDataInfo(ctx context.Context, in *pb.GetDataInfoRequest, opts ...grpc.CallOption) (*pb.GetDataInfoResponse, error)
 	ResetData(ctx context.Context, in *pb.ResetDataRequest, opts ...grpc.CallOption) (*pb.ResetDataResponse, error)
+	GetRuntimeSettings(ctx context.Context, in *pb.GetRuntimeSettingsRequest, opts ...grpc.CallOption) (*pb.RuntimeSettings, error)
+	SetRuntimeSettings(ctx context.Context, in *pb.SetRuntimeSettingsRequest, opts ...grpc.CallOption) (*pb.RuntimeSettings, error)
 }
 
 // Config holds the standalone dashboard server's configuration.
@@ -166,6 +168,8 @@ func (s *Server) routes() http.Handler {
 
 	mux.HandleFunc("GET /api/v1/admin/data", s.handleDataInfo)
 	mux.HandleFunc("POST /api/v1/admin/reset", s.handleDataReset)
+	mux.HandleFunc("GET /api/v1/admin/runtime-settings", s.handleRuntimeSettings)
+	mux.Handle("POST /api/v1/admin/runtime-settings", http.NewCrossOriginProtection().Handler(http.HandlerFunc(s.handleSetRuntimeSettings)))
 	mux.HandleFunc("/ws", s.handleWebSocket)
 
 	assetsContent, _ := fs.Sub(assetsFS, "web/dist")

@@ -6,6 +6,8 @@ import type {
   ConsoleOutput,
   DataGroupId,
   DataInfo,
+  RuntimeSettings,
+  RuntimeSettingsUpdate,
   Stats,
   TasksResponse,
   WorkersResponse,
@@ -57,6 +59,9 @@ export const api = {
     getJSON<ConsoleOutput>(`/api/v1/tasks/${encodeURIComponent(taskId)}/console`),
   artifacts: (buildId: string): Promise<ArtifactsResponse> =>
     getJSON<ArtifactsResponse>(`/api/v1/builds/${encodeURIComponent(buildId)}/artifacts`),
+  runtimeSettings: () => getJSON<RuntimeSettings>('/api/v1/admin/runtime-settings'),
+  setRuntimeSettings: (settings: RuntimeSettingsUpdate) =>
+    postJSON<RuntimeSettings>('/api/v1/admin/runtime-settings', settings),
   dataInfo: (): Promise<DataInfo> => getJSON<DataInfo>('/api/v1/admin/data'),
   /** Deletes the named groups; the server requires confirm === "RESET". */
   resetData: (groups: DataGroupId[], confirm: string): Promise<{ groups: DataGroupId[] }> =>

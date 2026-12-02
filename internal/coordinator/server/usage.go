@@ -27,9 +27,11 @@ func (s *Server) ReportUsage(_ context.Context, req *pb.WorkerUsageReport) (*pb.
 	if _, ok := s.registry.Get(req.GetWorkerId()); !ok {
 		return &pb.ReportUsageResponse{Accepted: false}, nil
 	}
+	now := time.Now()
 	if s.telemetry != nil {
-		s.telemetry.RecordUsage(req.GetWorkerId(), sanitizeUsage(req, time.Now()))
+		s.telemetry.RecordUsage(req.GetWorkerId(), sanitizeUsage(req, now))
 	}
+	s.recordOwnerUsage(req.GetWorkerId(), req.GetForeignCpuPercent(), req.GetOwnerBusy(), now)
 	return &pb.ReportUsageResponse{Accepted: true}, nil
 }
 

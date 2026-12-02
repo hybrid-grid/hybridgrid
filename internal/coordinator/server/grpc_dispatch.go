@@ -98,6 +98,7 @@ type dispatchRequest struct {
 type dispatchResult struct {
 	worker           *registry.WorkerInfo
 	info             scheduler.DispatchInfo
+	selection        schedulerSelection
 	activeAtDispatch int32
 	seq              int64
 	dispatchTS       time.Time
@@ -111,6 +112,7 @@ type dispatchResult struct {
 // in Stop(). See dispatchRequest's doc comment for why this exists.
 func (s *Server) dispatchLoop() {
 	for req := range s.dispatchCh {
+		selection := s.activeScheduler()
 		var candidates []DispatchCandidate
 		var (
 			worker *registry.WorkerInfo
@@ -121,9 +123,9 @@ func (s *Server) dispatchLoop() {
 			worker, err = s.selectByFilter(req.filter, req.label)
 		} else {
 			candidates = s.snapshotCandidates(req.buildType, req.arch, req.clientOS)
-			worker, info, err = s.selectExcluding(req)
+			worker, info, err = s.selectExcluding(req, selection.sched)
 		}
-		result := dispatchResult{worker: worker, info: info, candidates: candidates, err: err}
+		result := dispatchResult{worker: worker, info: info, selection: selection, candidates: candidates, err: err}
 		if err == nil {
 			// Read-then-book, both on this single goroutine: no other
 			// goroutine can interleave a selection between this read
@@ -146,12 +148,26 @@ func (s *Server) dispatchLoop() {
 // from its registry view (see excludingRegistry). A scheduler that still
 // returns an excluded worker — one not built on that view — is treated as
 // finding no worker, so exclusion holds for every scheduler.
-func (s *Server) selectExcluding(req *dispatchRequest) (*registry.WorkerInfo, scheduler.DispatchInfo, error) {
+func (s *Server) selectExcluding(req *dispatchRequest, sched scheduler.Scheduler) (*registry.WorkerInfo, scheduler.DispatchInfo, error) {
+	// Avoid slow workers when someone else can take the task.
+	if exclude := withoutSlow(req.exclude, s.slowWorkerIDs()); exclude != nil {
+		avoiding := *req
+		avoiding.exclude = exclude
+		if worker, info, err := s.selectOnce(&avoiding, sched); err == nil {
+			return worker, info, nil
+		}
+	}
+	return s.selectOnce(req, sched)
+}
+
+// selectOnce runs the scheduler on the registry view that hides req's
+// excluded, incompatible and quarantined workers.
+func (s *Server) selectOnce(req *dispatchRequest, sched scheduler.Scheduler) (*registry.WorkerInfo, scheduler.DispatchInfo, error) {
 	if (len(req.exclude) > 0 || req.keep != nil || req.quarantine) && s.schedulerView != nil {
 		s.schedulerView.setView(req.exclude, req.keep, req.quarantine)
 		defer s.schedulerView.setView(nil, nil, false)
 	}
-	worker, info, err := scheduler.SelectWith(s.scheduler, req.buildType, req.arch, req.clientOS, req.ctx)
+	worker, info, err := scheduler.SelectWith(sched, req.buildType, req.arch, req.clientOS, req.ctx)
 	if err == nil {
 		for _, id := range req.exclude {
 			if worker.ID == id {
@@ -220,6 +236,18 @@ func matchesDispatchCapability(caps *pb.WorkerCapabilities, buildType pb.BuildTy
 // IncrementTasks booking are atomic with respect to every other
 // dispatch.
 func (s *Server) selectByFilter(filter func(*registry.WorkerInfo) bool, label string) (*registry.WorkerInfo, error) {
+	// Avoid slow workers when someone else can take the build.
+	if slow := s.slowWorkerIDs(); len(slow) > 0 {
+		if w, err := s.selectByFilterOnce(notSlow(filter, slow), label); err == nil {
+			return w, nil
+		}
+	}
+	return s.selectByFilterOnce(filter, label)
+}
+
+// selectByFilterOnce picks the least-loaded healthy worker with a free slot
+// that filter accepts.
+func (s *Server) selectByFilterOnce(filter func(*registry.WorkerInfo) bool, label string) (*registry.WorkerInfo, error) {
 	var best *registry.WorkerInfo
 	for _, w := range s.registry.List() {
 		if !w.IsHealthy(s.config.HeartbeatTTL) || !filter(w) {

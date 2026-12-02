@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"gonum.org/v1/gonum/mat"
 
@@ -819,7 +820,7 @@ func (s *LinUCBScheduler) eligibleWorkers(buildType pb.BuildType, arch pb.Archit
 // featureDim is the fixed feature-vector dimension. Increasing this
 // requires a one-time rebuild of all arm states.
 //
-// Layout (12 dims) — derived from the paper-skeleton.md §3.3 design but
+// Layout (13 dims) — derived from the paper-skeleton.md §3.3 design but
 // pruned per code-review finding CRITICAL-2: build-type one-hot dims
 // were always set to (1, 0, 0) under the current Compile() path,
 // making them perfectly collinear with the bias. Removing them keeps
@@ -844,7 +845,21 @@ func (s *LinUCBScheduler) eligibleWorkers(buildType pb.BuildType, arch pb.Archit
 //	[9]   task language is C++                                      (1.0 / 0.0)
 //	[10]  log(1 + raw_source_size_bytes) / log(1 + 1 MiB)           (≈ [0, 1])
 //	[11]  worker success rate, Laplace-smoothed (s+1)/(s+f+2)
-func featureDim() int { return 12 }
+//	[12]  CPU share the worker's owner uses / 100 (0 without a recent
+//	      report). Unlike the hardware dims it changes while a worker
+//	      is in service, so it varies within an arm and the model can learn
+//	      how much a busy owner slows that worker down.
+func featureDim() int { return 13 }
+
+// ownerCPUFeature maps the CPU share a worker's owner uses (0..100) to
+// feature [12], in [0, 1].
+func ownerCPUFeature(w *registry.WorkerInfo) float64 {
+	v := w.RecentForeignCPUPercent(time.Now()) / 100
+	if math.IsNaN(v) || v < 0 {
+		return 0
+	}
+	return math.Min(v, 1)
+}
 
 // sizeNormDenom is log1p of a "typical big translation unit" — a 4 MiB
 // preprocessed source. Using this denominator keeps the size feature
@@ -1011,6 +1026,8 @@ func (s *LinUCBScheduler) featureVector(w *registry.WorkerInfo, targetArch pb.Ar
 	// rate) so the column is never constant.
 	total := w.SuccessfulTasks + w.FailedTasks
 	x.SetVec(11, float64(w.SuccessfulTasks+1)/float64(total+2))
+
+	x.SetVec(12, ownerCPUFeature(w))
 
 	return x
 }
