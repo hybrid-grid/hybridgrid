@@ -207,7 +207,7 @@ Environment:
 	rootCmd.PersistentFlags().BoolVar(&insecure, "insecure", true, "use insecure connection")
 	rootCmd.PersistentFlags().BoolVar(&noFallback, "no-fallback", false, "disable local fallback when coordinator is unavailable")
 	rootCmd.PersistentFlags().BoolVar(&direct, "direct", true, "send compile sources straight to the scheduled worker; false routes them through the coordinator (env "+noDirectEnv+"=1)")
-	rootCmd.PersistentFlags().DurationVar(&timeout, "timeout", 2*time.Minute, "connection timeout")
+	rootCmd.PersistentFlags().DurationVar(&timeout, "timeout", 2*time.Minute, "how long to wait for a coordinator request, including one remote compile (env "+timeoutEnv+" overrides it for compiles); flutter and unity builds use --build-timeout")
 	rootCmd.PersistentFlags().BoolVarP(&verbose, "verbose", "v", false, "verbose output")
 	rootCmd.PersistentFlags().StringVar(&tlsCert, "tls-cert", "", "Path to TLS certificate file (PEM format)")
 	rootCmd.PersistentFlags().StringVar(&tlsKey, "tls-key", "", "Path to TLS private key file (PEM format)")
@@ -589,8 +589,9 @@ func newFlutterCmd() *cobra.Command {
 			cfg := newClientConfig(address, requestTimeout)
 			return client.New(cfg)
 		},
-		RequestTimeout: 25 * time.Minute,
-		BuildTimeout:   20 * time.Minute,
+		// RequestTimeout follows the build timeout (--build-timeout,
+		// HG_BUILD_TIMEOUT) when the command runs.
+		BuildTimeout: 20 * time.Minute,
 	}
 
 	return flutter.NewCommand(deps)
@@ -697,8 +698,9 @@ func newUnityCmd() *cobra.Command {
 			cfg := newClientConfig(address, requestTimeout)
 			return client.New(cfg)
 		},
-		RequestTimeout: 25 * time.Minute,
-		BuildTimeout:   30 * time.Minute,
+		// RequestTimeout follows the build timeout (--build-timeout,
+		// HG_BUILD_TIMEOUT) when the command runs.
+		BuildTimeout: 30 * time.Minute,
 	}
 
 	return unity.NewCommand(deps)

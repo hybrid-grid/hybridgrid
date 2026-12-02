@@ -45,8 +45,9 @@ version: 1
 client:
   coordinator: ${HG_COORDINATOR:-auto}  # host:port, or auto for mDNS discovery   (--coordinator)
   token: ${HG_TOKEN}                    # cluster token                            (HG_TOKEN)
-  timeout: 2m                           # connection/request timeout               (--timeout)
+  timeout: 2m                           # one coordinator request or compile       (--timeout)
   compile_timeout: 10m                  # one remote compile                       (HG_TIMEOUT)
+  build_timeout: 45m                    # one Flutter/Unity build on a worker      (HG_BUILD_TIMEOUT, --build-timeout)
   direct: true                          # sources straight to the worker           (--direct)
   fallback: true                        # compile locally if the cluster is down   (--no-fallback)
   verbose: false                        #                                          (--verbose)

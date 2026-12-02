@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/h3nr1-d14z/hybridgrid/internal/cli/buildtimeout"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/project"
 )
 
@@ -25,7 +26,7 @@ func resetClientGlobals(t *testing.T) {
 		insecure, tlsCert, tlsKey, tlsCA = saved.insecure, saved.tlsCert, saved.tlsKey, saved.tlsCA
 		projectCfg = nil
 	})
-	for _, k := range []string{"HG_COORDINATOR", "HG_TOKEN", timeoutEnv, noDirectEnv, noFallbackEnv, "HG_VERBOSE", cacheDirEnv, noCacheEnv, cacheMaxMBEnv, cacheTTLHoursEnv} {
+	for _, k := range []string{"HG_COORDINATOR", "HG_TOKEN", timeoutEnv, buildtimeout.Env, noDirectEnv, noFallbackEnv, "HG_VERBOSE", cacheDirEnv, noCacheEnv, cacheMaxMBEnv, cacheTTLHoursEnv} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
@@ -50,6 +51,7 @@ client:
   token: cfg-token
   timeout: 45s
   compile_timeout: 7m
+  build_timeout: 50m
   direct: false
   fallback: false
   verbose: true
@@ -79,6 +81,9 @@ func TestApplyProjectClient_FillsUnsetOptions(t *testing.T) {
 	}
 	if os.Getenv("HG_TOKEN") != "cfg-token" || os.Getenv(timeoutEnv) != "7m0s" {
 		t.Fatalf("token/compile timeout not exported: %q %q", os.Getenv("HG_TOKEN"), os.Getenv(timeoutEnv))
+	}
+	if got := os.Getenv(buildtimeout.Env); got != "50m0s" {
+		t.Fatalf("build timeout not exported: %q", got)
 	}
 	bc := clientBuildConfig()
 	if !bc.DisableCache || bc.CacheDir != filepath.Join(cfg.Dir, ".hgcache") || bc.CacheMaxSize != 512 || bc.CacheTTLHours != 12 {

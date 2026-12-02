@@ -84,8 +84,9 @@ version: 1
 client:
   coordinator: ${HG_COORDINATOR:-auto}  # host:port, or auto for mDNS discovery
   token: ${HG_TOKEN:-}                  # cluster token, if the coordinator has one
-  # timeout: 2m                         # connection/request timeout
+  # timeout: 2m                         # one coordinator request or remote compile
   # compile_timeout: 10m                # one remote compile (large units, qemu)
+  # build_timeout: 45m                  # one Flutter or Unity build on a worker
   # direct: true                        # sources straight to workers
   # fallback: true                      # compile locally if the cluster is down
   # verbose: false

@@ -56,11 +56,15 @@ type Client struct {
 	// Coordinator is host:port, or "auto" (or empty) for mDNS discovery.
 	Coordinator string `yaml:"coordinator"`
 	Token       string `yaml:"token"`
-	// Timeout is the connection/request timeout (--timeout).
+	// Timeout bounds one coordinator request, including one remote
+	// compile (--timeout).
 	Timeout Duration `yaml:"timeout"`
 	// CompileTimeout bounds one remote compile of the compiler wrappers
 	// (HG_TIMEOUT).
 	CompileTimeout Duration `yaml:"compile_timeout"`
+	// BuildTimeout bounds one Flutter or Unity build on a worker
+	// (HG_BUILD_TIMEOUT, --build-timeout).
+	BuildTimeout Duration `yaml:"build_timeout"`
 	// Direct sends sources straight to the scheduled worker (--direct).
 	Direct *bool `yaml:"direct"`
 	// Fallback compiles locally when the cluster is unavailable.

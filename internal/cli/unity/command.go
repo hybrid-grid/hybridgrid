@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/cli/buildtimeout"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
 	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
@@ -85,6 +86,12 @@ func NewCommand(deps Dependencies) *cobra.Command {
 				backend = "il2cpp"
 			}
 
+			timeout, _ := cmd.Flags().GetDuration(buildtimeout.FlagName)
+			deps, err := withBuildTimeout(deps, timeout, cmd.Flags().Changed(buildtimeout.FlagName))
+			if err != nil {
+				return err
+			}
+
 			outputDir, _ := cmd.Flags().GetString("output")
 			req, proj, err := buildRequest(projectPath, platform, strings.TrimSpace(unityVersion), buildMethod, backend, deps.BuildTimeout, outputDir)
 			if err != nil {
@@ -111,6 +118,7 @@ func NewCommand(deps Dependencies) *cobra.Command {
 	buildCmd.Flags().String("unity-version", "", "Unity editor version")
 	buildCmd.Flags().String("scripting-backend", "", "scripting backend (mono, il2cpp)")
 	buildCmd.Flags().StringP("output", "o", "", "write the built player files into this directory")
+	buildCmd.Flags().Duration(buildtimeout.FlagName, deps.BuildTimeout, "how long the build may run on a worker (env "+buildtimeout.Env+")")
 
 	_ = buildCmd.MarkFlagRequired("project")
 	_ = buildCmd.MarkFlagRequired("build-method")
@@ -182,6 +190,18 @@ func buildRequest(projectPath string, platform pb.TargetPlatform, unityVersion, 
 	}
 
 	return req, proj, nil
+}
+
+// withBuildTimeout sets the build timeout from the flag or the environment
+// and makes the client wait long enough for a build that uses all of it.
+func withBuildTimeout(deps Dependencies, flag time.Duration, flagSet bool) (Dependencies, error) {
+	build, err := buildtimeout.Resolve(flag, flagSet, deps.BuildTimeout)
+	if err != nil {
+		return deps, err
+	}
+	deps.BuildTimeout = build
+	deps.RequestTimeout = buildtimeout.Wait(build)
+	return deps, nil
 }
 
 func runBuild(ctx context.Context, deps Dependencies, req *pb.BuildRequest, proj *projectsync.Project) (*projectsync.Result, error) {

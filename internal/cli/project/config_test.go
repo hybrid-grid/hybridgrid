@@ -19,6 +19,7 @@ client:
   token: ${HG_TOKEN}
   timeout: 90s
   compile_timeout: 10m
+  build_timeout: 45m
   direct: false
   fallback: true
   verbose: true
@@ -71,7 +72,7 @@ func TestParse_FullConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := cfg.Client
-	if c.Coordinator != "auto" || c.Token != "s3cret" || time.Duration(c.Timeout) != 90*time.Second || time.Duration(c.CompileTimeout) != 10*time.Minute {
+	if c.Coordinator != "auto" || c.Token != "s3cret" || time.Duration(c.Timeout) != 90*time.Second || time.Duration(c.CompileTimeout) != 10*time.Minute || time.Duration(c.BuildTimeout) != 45*time.Minute {
 		t.Fatalf("client = %+v", c)
 	}
 	if c.Direct == nil || *c.Direct || c.Fallback == nil || !*c.Fallback || c.TLS.CA != "certs/ca.pem" || *c.Tracing.SampleRate != 0.5 {
