@@ -12,6 +12,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/tracing"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/progress"
 )
 
 // Result represents the outcome of a compilation execution.
@@ -73,6 +74,9 @@ type Request struct {
 	// not returned in Result.ArtifactArchive: outputs of any size never
 	// sit whole in memory.
 	OutputsFile string
+	// Progress watches long project builds (Flutter, Unity) and gives them
+	// back when they stall; the zero value watches nothing.
+	Progress progress.Config
 }
 
 // Executor defines the interface for compilation executors.

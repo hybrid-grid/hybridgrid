@@ -11,6 +11,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
+	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/giveback"
 )
 
 // countingWorker starts a test worker that answers every Build with reply
@@ -182,5 +183,38 @@ func TestBuild_OnlyWorkerFails_NoFailoverTarget(t *testing.T) {
 	}
 	if w, _ := s.registry.Get("only"); w.ActiveTasks != 0 {
 		t.Fatalf("slot leaked: %d", w.ActiveTasks)
+	}
+}
+
+// TestBuild_StalledBuildIsGivenBack: a worker that hands a stalled build
+// back is alive, so it stays schedulable and its circuit untouched, but it
+// is marked slow and the build is re-run on another worker.
+func TestBuild_StalledBuildIsGivenBack(t *testing.T) {
+	s, client, cleanup := setupTestServer(t, Config{Port: 0, HeartbeatTTL: 30 * time.Second, SlowRatio: 3})
+	defer cleanup()
+	stuckAddr, stuckCalls := countingWorker(t, func() (*pb.BuildResponse, error) {
+		return nil, giveback.New(giveback.ReasonStalled, "flutter build: build given back: stalled: no output and no CPU use for 5m0s")
+	})
+	goodAddr, goodCalls := countingWorker(t, completed)
+	addFlutterWorker(t, s, "stuck", stuckAddr)
+	addFlutterWorker(t, s, "good", goodAddr)
+	bookOthers(t, s, "good")
+
+	resp, err := client.Build(context.Background(), newFlutterBuildRequest("stall-1", "cafe0a"))
+	if err != nil {
+		t.Fatalf("Build: %v", err)
+	}
+	if resp.Status != pb.TaskStatus_STATUS_COMPLETED || *stuckCalls != 1 || *goodCalls != 1 {
+		t.Fatalf("status=%v stuck=%d good=%d, want the build re-run on the good worker", resp.Status, *stuckCalls, *goodCalls)
+	}
+	stuck, _ := s.registry.Get("stuck")
+	if stuck.State == registry.WorkerStateUnhealthy {
+		t.Fatal("a worker that gave a build back was marked unhealthy")
+	}
+	if s.circuitManager.IsOpen("stuck") {
+		t.Fatal("a give-back opened the worker's circuit")
+	}
+	if !s.slowness.IsSlow("stuck") {
+		t.Fatal("a worker whose build stalled was not marked slow")
 	}
 }

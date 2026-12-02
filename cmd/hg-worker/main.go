@@ -178,6 +178,7 @@ It executes build tasks received from the coordinator.`,
 			cfg.CoordinatorAddr = coordinator
 			cfg.Port = port
 			cfg.MaxConcurrent = maxParallel
+			cfg.BuildStallTimeout, _ = cmd.Flags().GetDuration("build-stall-timeout")
 			if requireLease && token == "" {
 				return fmt.Errorf("--require-lease needs --token: leases are signed with the cluster token")
 			}
@@ -424,6 +425,7 @@ It executes build tasks received from the coordinator.`,
 	serveCmd.Flags().String("advertise-address", "", "Address to advertise to coordinator (default: hostname:port)")
 	serveCmd.Flags().String("token", "", "Authentication token")
 	serveCmd.Flags().Int("max-parallel", 0, "Max parallel tasks (0 = auto)")
+	serveCmd.Flags().Duration("build-stall-timeout", 5*time.Minute, "Give a Flutter/Unity build back to the coordinator, to re-run elsewhere, after this long without output or CPU use (0 disables)")
 	serveCmd.Flags().Duration("discovery-timeout", 10*time.Second, "mDNS discovery timeout")
 	serveCmd.Flags().String("tls-cert", "", "Path to TLS certificate file (PEM format)")
 	serveCmd.Flags().String("tls-key", "", "Path to TLS private key file (PEM format)")

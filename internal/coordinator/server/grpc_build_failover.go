@@ -13,6 +13,7 @@ import (
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
+	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/giveback"
 )
 
 // maxBuildFailovers bounds how many times one archive build (Flutter, Unity,
@@ -61,6 +62,7 @@ func (s *Server) runBuildWithFailover(ctx context.Context, b buildRun, worker *r
 		}
 
 		s.abandonWorkerBuild(worker, err)
+		s.observeBuildTimeout(worker.ID, err)
 		failed = append(failed, worker.ID)
 		next, nextConn, wait, nerr := s.nextBuildWorker(ctx, b, failed)
 		if nerr != nil {
@@ -92,6 +94,13 @@ func isBuildWorkerFailure(ctx context.Context, err error) bool {
 // types and is only skipped by this build.
 func (s *Server) abandonWorkerBuild(worker *registry.WorkerInfo, err error) {
 	s.registry.DecrementTasks(worker.ID, false, 0)
+	if giveback.ReasonOf(err) != "" {
+		// The worker is alive and chose to hand the build back (it stalled,
+		// or its owner needs the machine): not a failure of the worker's
+		// health. Routing around it is the slow-worker tracker's job.
+		s.signalDispatchCapacity()
+		return
+	}
 	if status.Code(err) == codes.Unavailable || errors.Is(err, errWorkerDial) {
 		_ = s.registry.UpdateState(worker.ID, registry.WorkerStateUnhealthy)
 	}
