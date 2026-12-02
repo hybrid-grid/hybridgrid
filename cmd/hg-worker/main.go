@@ -193,7 +193,9 @@ It executes build tasks received from the coordinator.`,
 			if yieldAfter < 0 {
 				return fmt.Errorf("--yield-after must be nonnegative")
 			}
-			cfg.OwnerGuard = ownerguard.New(ownerguard.Config{Limit: limitUsage, Resume: resumeUsage, YieldAfter: yieldAfter})
+			localPolicy := ownerguard.Config{Limit: limitUsage, Resume: resumeUsage, YieldAfter: yieldAfter}
+			cfg.OwnerGuard = ownerguard.NewManaged(localPolicy)
+			applyUsagePolicy := usagePolicyHandler(cfg.OwnerGuard, localPolicy)
 			cfg.OwnerGuard.OnChange(func(busy bool, foreign float64) {
 				if busy {
 					log.Warn().Float64("other_cpu_percent", foreign).Msg("The machine's owner needs it: refusing new work")
@@ -355,6 +357,8 @@ It executes build tasks received from the coordinator.`,
 				return fmt.Errorf("worker registration rejected: %s", resp.Message)
 			}
 
+			applyUsagePolicy(resp.GetUsagePolicy())
+
 			log.Info().
 				Str("worker_id", resp.AssignedWorkerId).
 				Int32("heartbeat_interval", resp.HeartbeatIntervalSeconds).
@@ -409,13 +413,14 @@ It executes build tasks received from the coordinator.`,
 				cancelHeartbeat()
 			}()
 			go heartbeat.Run(hbCtx, heartbeat.Config{
-				Coordinator:  cli,
-				Worker:       srv,
-				WorkerID:     resp.AssignedWorkerId,
-				AuthToken:    token,
-				Address:      workerAddr,
-				Interval:     time.Duration(resp.HeartbeatIntervalSeconds) * time.Second,
-				RefreshEvery: capabilityRefresh,
+				Coordinator:      cli,
+				Worker:           srv,
+				WorkerID:         resp.AssignedWorkerId,
+				AuthToken:        token,
+				Address:          workerAddr,
+				Interval:         time.Duration(resp.HeartbeatIntervalSeconds) * time.Second,
+				RefreshEvery:     capabilityRefresh,
+				ApplyUsagePolicy: applyUsagePolicy,
 			})
 
 			// Live CPU/memory for the dashboard's per-worker charts.

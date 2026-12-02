@@ -46,6 +46,8 @@ type Config struct {
 	Interval time.Duration
 	// RefreshEvery is how often toolchains are re-detected; 0 disables it.
 	RefreshEvery time.Duration
+	// ApplyUsagePolicy receives the override, or nil to use local settings.
+	ApplyUsagePolicy func(*pb.WorkerUsagePolicy)
 }
 
 // Run reports to the coordinator until ctx is done.
@@ -77,6 +79,9 @@ func Run(ctx context.Context, cfg Config) {
 		default:
 			log.Debug().Str("reason", reason).Msg("Handshake sent")
 			setInterval(resp.GetHeartbeatIntervalSeconds())
+			if cfg.ApplyUsagePolicy != nil {
+				cfg.ApplyUsagePolicy(resp.GetUsagePolicy())
+			}
 		}
 	}
 
@@ -113,6 +118,9 @@ func Run(ctx context.Context, cfg Config) {
 				handshake("coordinator lost the worker")
 			default:
 				setInterval(resp.GetHeartbeatIntervalSeconds())
+				if cfg.ApplyUsagePolicy != nil {
+					cfg.ApplyUsagePolicy(resp.GetUsagePolicy())
+				}
 			}
 		}
 	}

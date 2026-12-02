@@ -1565,6 +1565,179 @@ func (x *StreamTelemetryEventsRequest) GetAuthToken() string {
 	return ""
 }
 
+type GetRuntimeSettingsRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	AuthToken     string                 `protobuf:"bytes,1,opt,name=auth_token,json=authToken,proto3" json:"auth_token,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetRuntimeSettingsRequest) Reset() {
+	*x = GetRuntimeSettingsRequest{}
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetRuntimeSettingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetRuntimeSettingsRequest) ProtoMessage() {}
+
+func (x *GetRuntimeSettingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetRuntimeSettingsRequest.ProtoReflect.Descriptor instead.
+func (*GetRuntimeSettingsRequest) Descriptor() ([]byte, []int) {
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *GetRuntimeSettingsRequest) GetAuthToken() string {
+	if x != nil {
+		return x.AuthToken
+	}
+	return ""
+}
+
+type SetRuntimeSettingsRequest struct {
+	state     protoimpl.MessageState `protogen:"open.v1"`
+	AuthToken string                 `protobuf:"bytes,1,opt,name=auth_token,json=authToken,proto3" json:"auth_token,omitempty"`
+	Scheduler string                 `protobuf:"bytes,2,opt,name=scheduler,proto3" json:"scheduler,omitempty"`
+	// Absent uses each worker's local configuration.
+	UsagePolicy   *WorkerUsagePolicy `protobuf:"bytes,3,opt,name=usage_policy,json=usagePolicy,proto3" json:"usage_policy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *SetRuntimeSettingsRequest) Reset() {
+	*x = SetRuntimeSettingsRequest{}
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *SetRuntimeSettingsRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*SetRuntimeSettingsRequest) ProtoMessage() {}
+
+func (x *SetRuntimeSettingsRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use SetRuntimeSettingsRequest.ProtoReflect.Descriptor instead.
+func (*SetRuntimeSettingsRequest) Descriptor() ([]byte, []int) {
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *SetRuntimeSettingsRequest) GetAuthToken() string {
+	if x != nil {
+		return x.AuthToken
+	}
+	return ""
+}
+
+func (x *SetRuntimeSettingsRequest) GetScheduler() string {
+	if x != nil {
+		return x.Scheduler
+	}
+	return ""
+}
+
+func (x *SetRuntimeSettingsRequest) GetUsagePolicy() *WorkerUsagePolicy {
+	if x != nil {
+		return x.UsagePolicy
+	}
+	return nil
+}
+
+type RuntimeSettings struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Scheduler     string                 `protobuf:"bytes,1,opt,name=scheduler,proto3" json:"scheduler,omitempty"`
+	Schedulers    []string               `protobuf:"bytes,2,rep,name=schedulers,proto3" json:"schedulers,omitempty"`
+	UsagePolicy   *WorkerUsagePolicy     `protobuf:"bytes,3,opt,name=usage_policy,json=usagePolicy,proto3" json:"usage_policy,omitempty"`
+	Persistent    bool                   `protobuf:"varint,4,opt,name=persistent,proto3" json:"persistent,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RuntimeSettings) Reset() {
+	*x = RuntimeSettings{}
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RuntimeSettings) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RuntimeSettings) ProtoMessage() {}
+
+func (x *RuntimeSettings) ProtoReflect() protoreflect.Message {
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RuntimeSettings.ProtoReflect.Descriptor instead.
+func (*RuntimeSettings) Descriptor() ([]byte, []int) {
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *RuntimeSettings) GetScheduler() string {
+	if x != nil {
+		return x.Scheduler
+	}
+	return ""
+}
+
+func (x *RuntimeSettings) GetSchedulers() []string {
+	if x != nil {
+		return x.Schedulers
+	}
+	return nil
+}
+
+func (x *RuntimeSettings) GetUsagePolicy() *WorkerUsagePolicy {
+	if x != nil {
+		return x.UsagePolicy
+	}
+	return nil
+}
+
+func (x *RuntimeSettings) GetPersistent() bool {
+	if x != nil {
+		return x.Persistent
+	}
+	return false
+}
+
 type TelemetryArtifactFile struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Path          string                 `protobuf:"bytes,1,opt,name=path,proto3" json:"path,omitempty"`
@@ -1575,7 +1748,7 @@ type TelemetryArtifactFile struct {
 
 func (x *TelemetryArtifactFile) Reset() {
 	*x = TelemetryArtifactFile{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[19]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[22]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1587,7 +1760,7 @@ func (x *TelemetryArtifactFile) String() string {
 func (*TelemetryArtifactFile) ProtoMessage() {}
 
 func (x *TelemetryArtifactFile) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[19]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[22]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1600,7 +1773,7 @@ func (x *TelemetryArtifactFile) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryArtifactFile.ProtoReflect.Descriptor instead.
 func (*TelemetryArtifactFile) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{19}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{22}
 }
 
 func (x *TelemetryArtifactFile) GetPath() string {
@@ -1634,7 +1807,7 @@ type TelemetryArtifact struct {
 
 func (x *TelemetryArtifact) Reset() {
 	*x = TelemetryArtifact{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[20]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[23]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1646,7 +1819,7 @@ func (x *TelemetryArtifact) String() string {
 func (*TelemetryArtifact) ProtoMessage() {}
 
 func (x *TelemetryArtifact) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[20]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[23]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1659,7 +1832,7 @@ func (x *TelemetryArtifact) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryArtifact.ProtoReflect.Descriptor instead.
 func (*TelemetryArtifact) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{20}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{23}
 }
 
 func (x *TelemetryArtifact) GetBuildId() string {
@@ -1721,7 +1894,7 @@ type ListTelemetryArtifactsRequest struct {
 
 func (x *ListTelemetryArtifactsRequest) Reset() {
 	*x = ListTelemetryArtifactsRequest{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[21]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[24]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1733,7 +1906,7 @@ func (x *ListTelemetryArtifactsRequest) String() string {
 func (*ListTelemetryArtifactsRequest) ProtoMessage() {}
 
 func (x *ListTelemetryArtifactsRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[21]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[24]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1746,7 +1919,7 @@ func (x *ListTelemetryArtifactsRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTelemetryArtifactsRequest.ProtoReflect.Descriptor instead.
 func (*ListTelemetryArtifactsRequest) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{21}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{24}
 }
 
 func (x *ListTelemetryArtifactsRequest) GetAuthToken() string {
@@ -1772,7 +1945,7 @@ type ListTelemetryArtifactsResponse struct {
 
 func (x *ListTelemetryArtifactsResponse) Reset() {
 	*x = ListTelemetryArtifactsResponse{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[22]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[25]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1784,7 +1957,7 @@ func (x *ListTelemetryArtifactsResponse) String() string {
 func (*ListTelemetryArtifactsResponse) ProtoMessage() {}
 
 func (x *ListTelemetryArtifactsResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[22]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[25]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1797,7 +1970,7 @@ func (x *ListTelemetryArtifactsResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTelemetryArtifactsResponse.ProtoReflect.Descriptor instead.
 func (*ListTelemetryArtifactsResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{22}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{25}
 }
 
 func (x *ListTelemetryArtifactsResponse) GetArtifacts() []*TelemetryArtifact {
@@ -1818,7 +1991,7 @@ type DownloadTelemetryArtifactRequest struct {
 
 func (x *DownloadTelemetryArtifactRequest) Reset() {
 	*x = DownloadTelemetryArtifactRequest{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[23]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[26]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1830,7 +2003,7 @@ func (x *DownloadTelemetryArtifactRequest) String() string {
 func (*DownloadTelemetryArtifactRequest) ProtoMessage() {}
 
 func (x *DownloadTelemetryArtifactRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[23]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[26]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1843,7 +2016,7 @@ func (x *DownloadTelemetryArtifactRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DownloadTelemetryArtifactRequest.ProtoReflect.Descriptor instead.
 func (*DownloadTelemetryArtifactRequest) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{23}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{26}
 }
 
 func (x *DownloadTelemetryArtifactRequest) GetAuthToken() string {
@@ -1877,7 +2050,7 @@ type TelemetryArtifactChunk struct {
 
 func (x *TelemetryArtifactChunk) Reset() {
 	*x = TelemetryArtifactChunk{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[24]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[27]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1889,7 +2062,7 @@ func (x *TelemetryArtifactChunk) String() string {
 func (*TelemetryArtifactChunk) ProtoMessage() {}
 
 func (x *TelemetryArtifactChunk) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[24]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[27]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1902,7 +2075,7 @@ func (x *TelemetryArtifactChunk) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryArtifactChunk.ProtoReflect.Descriptor instead.
 func (*TelemetryArtifactChunk) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{24}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{27}
 }
 
 func (x *TelemetryArtifactChunk) GetArtifact() *TelemetryArtifact {
@@ -1932,7 +2105,7 @@ type TelemetryUsageSample struct {
 
 func (x *TelemetryUsageSample) Reset() {
 	*x = TelemetryUsageSample{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[25]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[28]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1944,7 +2117,7 @@ func (x *TelemetryUsageSample) String() string {
 func (*TelemetryUsageSample) ProtoMessage() {}
 
 func (x *TelemetryUsageSample) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[25]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[28]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1957,7 +2130,7 @@ func (x *TelemetryUsageSample) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryUsageSample.ProtoReflect.Descriptor instead.
 func (*TelemetryUsageSample) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{25}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{28}
 }
 
 func (x *TelemetryUsageSample) GetAtMs() int64 {
@@ -2005,7 +2178,7 @@ type TelemetryWorkerUsage struct {
 
 func (x *TelemetryWorkerUsage) Reset() {
 	*x = TelemetryWorkerUsage{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[26]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[29]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2017,7 +2190,7 @@ func (x *TelemetryWorkerUsage) String() string {
 func (*TelemetryWorkerUsage) ProtoMessage() {}
 
 func (x *TelemetryWorkerUsage) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[26]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[29]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2030,7 +2203,7 @@ func (x *TelemetryWorkerUsage) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use TelemetryWorkerUsage.ProtoReflect.Descriptor instead.
 func (*TelemetryWorkerUsage) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{26}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{29}
 }
 
 func (x *TelemetryWorkerUsage) GetWorkerId() string {
@@ -2056,7 +2229,7 @@ type ListTelemetryWorkerUsageRequest struct {
 
 func (x *ListTelemetryWorkerUsageRequest) Reset() {
 	*x = ListTelemetryWorkerUsageRequest{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[27]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[30]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2068,7 +2241,7 @@ func (x *ListTelemetryWorkerUsageRequest) String() string {
 func (*ListTelemetryWorkerUsageRequest) ProtoMessage() {}
 
 func (x *ListTelemetryWorkerUsageRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[27]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[30]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2081,7 +2254,7 @@ func (x *ListTelemetryWorkerUsageRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTelemetryWorkerUsageRequest.ProtoReflect.Descriptor instead.
 func (*ListTelemetryWorkerUsageRequest) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{27}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{30}
 }
 
 func (x *ListTelemetryWorkerUsageRequest) GetAuthToken() string {
@@ -2100,7 +2273,7 @@ type ListTelemetryWorkerUsageResponse struct {
 
 func (x *ListTelemetryWorkerUsageResponse) Reset() {
 	*x = ListTelemetryWorkerUsageResponse{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[28]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[31]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2112,7 +2285,7 @@ func (x *ListTelemetryWorkerUsageResponse) String() string {
 func (*ListTelemetryWorkerUsageResponse) ProtoMessage() {}
 
 func (x *ListTelemetryWorkerUsageResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[28]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[31]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2125,7 +2298,7 @@ func (x *ListTelemetryWorkerUsageResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListTelemetryWorkerUsageResponse.ProtoReflect.Descriptor instead.
 func (*ListTelemetryWorkerUsageResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{28}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{31}
 }
 
 func (x *ListTelemetryWorkerUsageResponse) GetWorkers() []*TelemetryWorkerUsage {
@@ -2144,7 +2317,7 @@ type GetDataInfoRequest struct {
 
 func (x *GetDataInfoRequest) Reset() {
 	*x = GetDataInfoRequest{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[29]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[32]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2156,7 +2329,7 @@ func (x *GetDataInfoRequest) String() string {
 func (*GetDataInfoRequest) ProtoMessage() {}
 
 func (x *GetDataInfoRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[29]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[32]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2169,7 +2342,7 @@ func (x *GetDataInfoRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDataInfoRequest.ProtoReflect.Descriptor instead.
 func (*GetDataInfoRequest) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{29}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{32}
 }
 
 func (x *GetDataInfoRequest) GetAuthToken() string {
@@ -2197,7 +2370,7 @@ type DataGroup struct {
 
 func (x *DataGroup) Reset() {
 	*x = DataGroup{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[30]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[33]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2209,7 +2382,7 @@ func (x *DataGroup) String() string {
 func (*DataGroup) ProtoMessage() {}
 
 func (x *DataGroup) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[30]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[33]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2222,7 +2395,7 @@ func (x *DataGroup) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use DataGroup.ProtoReflect.Descriptor instead.
 func (*DataGroup) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{30}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{33}
 }
 
 func (x *DataGroup) GetId() string {
@@ -2265,7 +2438,7 @@ type GetDataInfoResponse struct {
 
 func (x *GetDataInfoResponse) Reset() {
 	*x = GetDataInfoResponse{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[31]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[34]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2277,7 +2450,7 @@ func (x *GetDataInfoResponse) String() string {
 func (*GetDataInfoResponse) ProtoMessage() {}
 
 func (x *GetDataInfoResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[31]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[34]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2290,7 +2463,7 @@ func (x *GetDataInfoResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use GetDataInfoResponse.ProtoReflect.Descriptor instead.
 func (*GetDataInfoResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{31}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{34}
 }
 
 func (x *GetDataInfoResponse) GetGroups() []*DataGroup {
@@ -2324,7 +2497,7 @@ type ResetDataRequest struct {
 
 func (x *ResetDataRequest) Reset() {
 	*x = ResetDataRequest{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[32]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[35]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2336,7 +2509,7 @@ func (x *ResetDataRequest) String() string {
 func (*ResetDataRequest) ProtoMessage() {}
 
 func (x *ResetDataRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[32]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[35]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2349,7 +2522,7 @@ func (x *ResetDataRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetDataRequest.ProtoReflect.Descriptor instead.
 func (*ResetDataRequest) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{32}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{35}
 }
 
 func (x *ResetDataRequest) GetAuthToken() string {
@@ -2376,7 +2549,7 @@ type ResetDataResponse struct {
 
 func (x *ResetDataResponse) Reset() {
 	*x = ResetDataResponse{}
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[33]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[36]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -2388,7 +2561,7 @@ func (x *ResetDataResponse) String() string {
 func (*ResetDataResponse) ProtoMessage() {}
 
 func (x *ResetDataResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[33]
+	mi := &file_hybridgrid_v1_telemetry_proto_msgTypes[36]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -2401,7 +2574,7 @@ func (x *ResetDataResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ResetDataResponse.ProtoReflect.Descriptor instead.
 func (*ResetDataResponse) Descriptor() ([]byte, []int) {
-	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{33}
+	return file_hybridgrid_v1_telemetry_proto_rawDescGZIP(), []int{36}
 }
 
 func (x *ResetDataResponse) GetGroups() []string {
@@ -2415,7 +2588,7 @@ var File_hybridgrid_v1_telemetry_proto protoreflect.FileDescriptor
 
 const file_hybridgrid_v1_telemetry_proto_rawDesc = "" +
 	"\n" +
-	"\x1dhybridgrid/v1/telemetry.proto\x12\rhybridgrid.v1\"\xa2\x06\n" +
+	"\x1dhybridgrid/v1/telemetry.proto\x12\rhybridgrid.v1\x1a\x19hybridgrid/v1/build.proto\"\xa2\x06\n" +
 	"\x0eTelemetryStats\x12\x1f\n" +
 	"\vtotal_tasks\x18\x01 \x01(\x03R\n" +
 	"totalTasks\x12#\n" +
@@ -2562,7 +2735,24 @@ const file_hybridgrid_v1_telemetry_proto_rawDesc = "" +
 	"\fpayload_json\x18\x03 \x01(\tR\vpayloadJson\"=\n" +
 	"\x1cStreamTelemetryEventsRequest\x12\x1d\n" +
 	"\n" +
-	"auth_token\x18\x01 \x01(\tR\tauthToken\"J\n" +
+	"auth_token\x18\x01 \x01(\tR\tauthToken\":\n" +
+	"\x19GetRuntimeSettingsRequest\x12\x1d\n" +
+	"\n" +
+	"auth_token\x18\x01 \x01(\tR\tauthToken\"\x9d\x01\n" +
+	"\x19SetRuntimeSettingsRequest\x12\x1d\n" +
+	"\n" +
+	"auth_token\x18\x01 \x01(\tR\tauthToken\x12\x1c\n" +
+	"\tscheduler\x18\x02 \x01(\tR\tscheduler\x12C\n" +
+	"\fusage_policy\x18\x03 \x01(\v2 .hybridgrid.v1.WorkerUsagePolicyR\vusagePolicy\"\xb4\x01\n" +
+	"\x0fRuntimeSettings\x12\x1c\n" +
+	"\tscheduler\x18\x01 \x01(\tR\tscheduler\x12\x1e\n" +
+	"\n" +
+	"schedulers\x18\x02 \x03(\tR\n" +
+	"schedulers\x12C\n" +
+	"\fusage_policy\x18\x03 \x01(\v2 .hybridgrid.v1.WorkerUsagePolicyR\vusagePolicy\x12\x1e\n" +
+	"\n" +
+	"persistent\x18\x04 \x01(\bR\n" +
+	"persistent\"J\n" +
 	"\x15TelemetryArtifactFile\x12\x12\n" +
 	"\x04path\x18\x01 \x01(\tR\x04path\x12\x1d\n" +
 	"\n" +
@@ -2626,7 +2816,8 @@ const file_hybridgrid_v1_telemetry_proto_rawDesc = "" +
 	"auth_token\x18\x01 \x01(\tR\tauthToken\x12\x16\n" +
 	"\x06groups\x18\x02 \x03(\tR\x06groups\"+\n" +
 	"\x11ResetDataResponse\x12\x16\n" +
-	"\x06groups\x18\x01 \x03(\tR\x06groups2\xb8\t\n" +
+	"\x06groups\x18\x01 \x03(\tR\x06groups2\xf8\n" +
+	"\n" +
 	"\x10TelemetryService\x12]\n" +
 	"\bGetStats\x12'.hybridgrid.v1.GetTelemetryStatsRequest\x1a(.hybridgrid.v1.GetTelemetryStatsResponse\x12f\n" +
 	"\vListWorkers\x12*.hybridgrid.v1.ListTelemetryWorkersRequest\x1a+.hybridgrid.v1.ListTelemetryWorkersResponse\x12`\n" +
@@ -2641,7 +2832,9 @@ const file_hybridgrid_v1_telemetry_proto_rawDesc = "" +
 	"\rListArtifacts\x12,.hybridgrid.v1.ListTelemetryArtifactsRequest\x1a-.hybridgrid.v1.ListTelemetryArtifactsResponse\x12l\n" +
 	"\x10DownloadArtifact\x12/.hybridgrid.v1.DownloadTelemetryArtifactRequest\x1a%.hybridgrid.v1.TelemetryArtifactChunk0\x01\x12T\n" +
 	"\vGetDataInfo\x12!.hybridgrid.v1.GetDataInfoRequest\x1a\".hybridgrid.v1.GetDataInfoResponse\x12N\n" +
-	"\tResetData\x12\x1f.hybridgrid.v1.ResetDataRequest\x1a .hybridgrid.v1.ResetDataResponseBDZBgithub.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1;hybridgridv1b\x06proto3"
+	"\tResetData\x12\x1f.hybridgrid.v1.ResetDataRequest\x1a .hybridgrid.v1.ResetDataResponse\x12^\n" +
+	"\x12GetRuntimeSettings\x12(.hybridgrid.v1.GetRuntimeSettingsRequest\x1a\x1e.hybridgrid.v1.RuntimeSettings\x12^\n" +
+	"\x12SetRuntimeSettings\x12(.hybridgrid.v1.SetRuntimeSettingsRequest\x1a\x1e.hybridgrid.v1.RuntimeSettingsBDZBgithub.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1;hybridgridv1b\x06proto3"
 
 var (
 	file_hybridgrid_v1_telemetry_proto_rawDescOnce sync.Once
@@ -2655,7 +2848,7 @@ func file_hybridgrid_v1_telemetry_proto_rawDescGZIP() []byte {
 	return file_hybridgrid_v1_telemetry_proto_rawDescData
 }
 
-var file_hybridgrid_v1_telemetry_proto_msgTypes = make([]protoimpl.MessageInfo, 35)
+var file_hybridgrid_v1_telemetry_proto_msgTypes = make([]protoimpl.MessageInfo, 38)
 var file_hybridgrid_v1_telemetry_proto_goTypes = []any{
 	(*TelemetryStats)(nil),                   // 0: hybridgrid.v1.TelemetryStats
 	(*TelemetryWorker)(nil),                  // 1: hybridgrid.v1.TelemetryWorker
@@ -2676,22 +2869,26 @@ var file_hybridgrid_v1_telemetry_proto_goTypes = []any{
 	(*GetTelemetryConsoleResponse)(nil),      // 16: hybridgrid.v1.GetTelemetryConsoleResponse
 	(*TelemetryEvent)(nil),                   // 17: hybridgrid.v1.TelemetryEvent
 	(*StreamTelemetryEventsRequest)(nil),     // 18: hybridgrid.v1.StreamTelemetryEventsRequest
-	(*TelemetryArtifactFile)(nil),            // 19: hybridgrid.v1.TelemetryArtifactFile
-	(*TelemetryArtifact)(nil),                // 20: hybridgrid.v1.TelemetryArtifact
-	(*ListTelemetryArtifactsRequest)(nil),    // 21: hybridgrid.v1.ListTelemetryArtifactsRequest
-	(*ListTelemetryArtifactsResponse)(nil),   // 22: hybridgrid.v1.ListTelemetryArtifactsResponse
-	(*DownloadTelemetryArtifactRequest)(nil), // 23: hybridgrid.v1.DownloadTelemetryArtifactRequest
-	(*TelemetryArtifactChunk)(nil),           // 24: hybridgrid.v1.TelemetryArtifactChunk
-	(*TelemetryUsageSample)(nil),             // 25: hybridgrid.v1.TelemetryUsageSample
-	(*TelemetryWorkerUsage)(nil),             // 26: hybridgrid.v1.TelemetryWorkerUsage
-	(*ListTelemetryWorkerUsageRequest)(nil),  // 27: hybridgrid.v1.ListTelemetryWorkerUsageRequest
-	(*ListTelemetryWorkerUsageResponse)(nil), // 28: hybridgrid.v1.ListTelemetryWorkerUsageResponse
-	(*GetDataInfoRequest)(nil),               // 29: hybridgrid.v1.GetDataInfoRequest
-	(*DataGroup)(nil),                        // 30: hybridgrid.v1.DataGroup
-	(*GetDataInfoResponse)(nil),              // 31: hybridgrid.v1.GetDataInfoResponse
-	(*ResetDataRequest)(nil),                 // 32: hybridgrid.v1.ResetDataRequest
-	(*ResetDataResponse)(nil),                // 33: hybridgrid.v1.ResetDataResponse
-	nil,                                      // 34: hybridgrid.v1.DataGroup.StatsEntry
+	(*GetRuntimeSettingsRequest)(nil),        // 19: hybridgrid.v1.GetRuntimeSettingsRequest
+	(*SetRuntimeSettingsRequest)(nil),        // 20: hybridgrid.v1.SetRuntimeSettingsRequest
+	(*RuntimeSettings)(nil),                  // 21: hybridgrid.v1.RuntimeSettings
+	(*TelemetryArtifactFile)(nil),            // 22: hybridgrid.v1.TelemetryArtifactFile
+	(*TelemetryArtifact)(nil),                // 23: hybridgrid.v1.TelemetryArtifact
+	(*ListTelemetryArtifactsRequest)(nil),    // 24: hybridgrid.v1.ListTelemetryArtifactsRequest
+	(*ListTelemetryArtifactsResponse)(nil),   // 25: hybridgrid.v1.ListTelemetryArtifactsResponse
+	(*DownloadTelemetryArtifactRequest)(nil), // 26: hybridgrid.v1.DownloadTelemetryArtifactRequest
+	(*TelemetryArtifactChunk)(nil),           // 27: hybridgrid.v1.TelemetryArtifactChunk
+	(*TelemetryUsageSample)(nil),             // 28: hybridgrid.v1.TelemetryUsageSample
+	(*TelemetryWorkerUsage)(nil),             // 29: hybridgrid.v1.TelemetryWorkerUsage
+	(*ListTelemetryWorkerUsageRequest)(nil),  // 30: hybridgrid.v1.ListTelemetryWorkerUsageRequest
+	(*ListTelemetryWorkerUsageResponse)(nil), // 31: hybridgrid.v1.ListTelemetryWorkerUsageResponse
+	(*GetDataInfoRequest)(nil),               // 32: hybridgrid.v1.GetDataInfoRequest
+	(*DataGroup)(nil),                        // 33: hybridgrid.v1.DataGroup
+	(*GetDataInfoResponse)(nil),              // 34: hybridgrid.v1.GetDataInfoResponse
+	(*ResetDataRequest)(nil),                 // 35: hybridgrid.v1.ResetDataRequest
+	(*ResetDataResponse)(nil),                // 36: hybridgrid.v1.ResetDataResponse
+	nil,                                      // 37: hybridgrid.v1.DataGroup.StatsEntry
+	(*WorkerUsagePolicy)(nil),                // 38: hybridgrid.v1.WorkerUsagePolicy
 }
 var file_hybridgrid_v1_telemetry_proto_depIdxs = []int32{
 	0,  // 0: hybridgrid.v1.GetTelemetryStatsResponse.stats:type_name -> hybridgrid.v1.TelemetryStats
@@ -2701,42 +2898,48 @@ var file_hybridgrid_v1_telemetry_proto_depIdxs = []int32{
 	3,  // 4: hybridgrid.v1.GetTelemetryBuildResponse.build:type_name -> hybridgrid.v1.TelemetryBuild
 	2,  // 5: hybridgrid.v1.GetTelemetryBuildResponse.tasks:type_name -> hybridgrid.v1.TelemetryTask
 	4,  // 6: hybridgrid.v1.GetTelemetryConsoleResponse.console:type_name -> hybridgrid.v1.TelemetryConsole
-	19, // 7: hybridgrid.v1.TelemetryArtifact.files:type_name -> hybridgrid.v1.TelemetryArtifactFile
-	20, // 8: hybridgrid.v1.ListTelemetryArtifactsResponse.artifacts:type_name -> hybridgrid.v1.TelemetryArtifact
-	20, // 9: hybridgrid.v1.TelemetryArtifactChunk.artifact:type_name -> hybridgrid.v1.TelemetryArtifact
-	25, // 10: hybridgrid.v1.TelemetryWorkerUsage.samples:type_name -> hybridgrid.v1.TelemetryUsageSample
-	26, // 11: hybridgrid.v1.ListTelemetryWorkerUsageResponse.workers:type_name -> hybridgrid.v1.TelemetryWorkerUsage
-	34, // 12: hybridgrid.v1.DataGroup.stats:type_name -> hybridgrid.v1.DataGroup.StatsEntry
-	30, // 13: hybridgrid.v1.GetDataInfoResponse.groups:type_name -> hybridgrid.v1.DataGroup
-	5,  // 14: hybridgrid.v1.TelemetryService.GetStats:input_type -> hybridgrid.v1.GetTelemetryStatsRequest
-	7,  // 15: hybridgrid.v1.TelemetryService.ListWorkers:input_type -> hybridgrid.v1.ListTelemetryWorkersRequest
-	9,  // 16: hybridgrid.v1.TelemetryService.ListTasks:input_type -> hybridgrid.v1.ListTelemetryTasksRequest
-	11, // 17: hybridgrid.v1.TelemetryService.ListBuilds:input_type -> hybridgrid.v1.ListTelemetryBuildsRequest
-	13, // 18: hybridgrid.v1.TelemetryService.GetBuild:input_type -> hybridgrid.v1.GetTelemetryBuildRequest
-	15, // 19: hybridgrid.v1.TelemetryService.GetConsole:input_type -> hybridgrid.v1.GetTelemetryConsoleRequest
-	18, // 20: hybridgrid.v1.TelemetryService.StreamEvents:input_type -> hybridgrid.v1.StreamTelemetryEventsRequest
-	27, // 21: hybridgrid.v1.TelemetryService.ListWorkerUsage:input_type -> hybridgrid.v1.ListTelemetryWorkerUsageRequest
-	21, // 22: hybridgrid.v1.TelemetryService.ListArtifacts:input_type -> hybridgrid.v1.ListTelemetryArtifactsRequest
-	23, // 23: hybridgrid.v1.TelemetryService.DownloadArtifact:input_type -> hybridgrid.v1.DownloadTelemetryArtifactRequest
-	29, // 24: hybridgrid.v1.TelemetryService.GetDataInfo:input_type -> hybridgrid.v1.GetDataInfoRequest
-	32, // 25: hybridgrid.v1.TelemetryService.ResetData:input_type -> hybridgrid.v1.ResetDataRequest
-	6,  // 26: hybridgrid.v1.TelemetryService.GetStats:output_type -> hybridgrid.v1.GetTelemetryStatsResponse
-	8,  // 27: hybridgrid.v1.TelemetryService.ListWorkers:output_type -> hybridgrid.v1.ListTelemetryWorkersResponse
-	10, // 28: hybridgrid.v1.TelemetryService.ListTasks:output_type -> hybridgrid.v1.ListTelemetryTasksResponse
-	12, // 29: hybridgrid.v1.TelemetryService.ListBuilds:output_type -> hybridgrid.v1.ListTelemetryBuildsResponse
-	14, // 30: hybridgrid.v1.TelemetryService.GetBuild:output_type -> hybridgrid.v1.GetTelemetryBuildResponse
-	16, // 31: hybridgrid.v1.TelemetryService.GetConsole:output_type -> hybridgrid.v1.GetTelemetryConsoleResponse
-	17, // 32: hybridgrid.v1.TelemetryService.StreamEvents:output_type -> hybridgrid.v1.TelemetryEvent
-	28, // 33: hybridgrid.v1.TelemetryService.ListWorkerUsage:output_type -> hybridgrid.v1.ListTelemetryWorkerUsageResponse
-	22, // 34: hybridgrid.v1.TelemetryService.ListArtifacts:output_type -> hybridgrid.v1.ListTelemetryArtifactsResponse
-	24, // 35: hybridgrid.v1.TelemetryService.DownloadArtifact:output_type -> hybridgrid.v1.TelemetryArtifactChunk
-	31, // 36: hybridgrid.v1.TelemetryService.GetDataInfo:output_type -> hybridgrid.v1.GetDataInfoResponse
-	33, // 37: hybridgrid.v1.TelemetryService.ResetData:output_type -> hybridgrid.v1.ResetDataResponse
-	26, // [26:38] is the sub-list for method output_type
-	14, // [14:26] is the sub-list for method input_type
-	14, // [14:14] is the sub-list for extension type_name
-	14, // [14:14] is the sub-list for extension extendee
-	0,  // [0:14] is the sub-list for field type_name
+	38, // 7: hybridgrid.v1.SetRuntimeSettingsRequest.usage_policy:type_name -> hybridgrid.v1.WorkerUsagePolicy
+	38, // 8: hybridgrid.v1.RuntimeSettings.usage_policy:type_name -> hybridgrid.v1.WorkerUsagePolicy
+	22, // 9: hybridgrid.v1.TelemetryArtifact.files:type_name -> hybridgrid.v1.TelemetryArtifactFile
+	23, // 10: hybridgrid.v1.ListTelemetryArtifactsResponse.artifacts:type_name -> hybridgrid.v1.TelemetryArtifact
+	23, // 11: hybridgrid.v1.TelemetryArtifactChunk.artifact:type_name -> hybridgrid.v1.TelemetryArtifact
+	28, // 12: hybridgrid.v1.TelemetryWorkerUsage.samples:type_name -> hybridgrid.v1.TelemetryUsageSample
+	29, // 13: hybridgrid.v1.ListTelemetryWorkerUsageResponse.workers:type_name -> hybridgrid.v1.TelemetryWorkerUsage
+	37, // 14: hybridgrid.v1.DataGroup.stats:type_name -> hybridgrid.v1.DataGroup.StatsEntry
+	33, // 15: hybridgrid.v1.GetDataInfoResponse.groups:type_name -> hybridgrid.v1.DataGroup
+	5,  // 16: hybridgrid.v1.TelemetryService.GetStats:input_type -> hybridgrid.v1.GetTelemetryStatsRequest
+	7,  // 17: hybridgrid.v1.TelemetryService.ListWorkers:input_type -> hybridgrid.v1.ListTelemetryWorkersRequest
+	9,  // 18: hybridgrid.v1.TelemetryService.ListTasks:input_type -> hybridgrid.v1.ListTelemetryTasksRequest
+	11, // 19: hybridgrid.v1.TelemetryService.ListBuilds:input_type -> hybridgrid.v1.ListTelemetryBuildsRequest
+	13, // 20: hybridgrid.v1.TelemetryService.GetBuild:input_type -> hybridgrid.v1.GetTelemetryBuildRequest
+	15, // 21: hybridgrid.v1.TelemetryService.GetConsole:input_type -> hybridgrid.v1.GetTelemetryConsoleRequest
+	18, // 22: hybridgrid.v1.TelemetryService.StreamEvents:input_type -> hybridgrid.v1.StreamTelemetryEventsRequest
+	30, // 23: hybridgrid.v1.TelemetryService.ListWorkerUsage:input_type -> hybridgrid.v1.ListTelemetryWorkerUsageRequest
+	24, // 24: hybridgrid.v1.TelemetryService.ListArtifacts:input_type -> hybridgrid.v1.ListTelemetryArtifactsRequest
+	26, // 25: hybridgrid.v1.TelemetryService.DownloadArtifact:input_type -> hybridgrid.v1.DownloadTelemetryArtifactRequest
+	32, // 26: hybridgrid.v1.TelemetryService.GetDataInfo:input_type -> hybridgrid.v1.GetDataInfoRequest
+	35, // 27: hybridgrid.v1.TelemetryService.ResetData:input_type -> hybridgrid.v1.ResetDataRequest
+	19, // 28: hybridgrid.v1.TelemetryService.GetRuntimeSettings:input_type -> hybridgrid.v1.GetRuntimeSettingsRequest
+	20, // 29: hybridgrid.v1.TelemetryService.SetRuntimeSettings:input_type -> hybridgrid.v1.SetRuntimeSettingsRequest
+	6,  // 30: hybridgrid.v1.TelemetryService.GetStats:output_type -> hybridgrid.v1.GetTelemetryStatsResponse
+	8,  // 31: hybridgrid.v1.TelemetryService.ListWorkers:output_type -> hybridgrid.v1.ListTelemetryWorkersResponse
+	10, // 32: hybridgrid.v1.TelemetryService.ListTasks:output_type -> hybridgrid.v1.ListTelemetryTasksResponse
+	12, // 33: hybridgrid.v1.TelemetryService.ListBuilds:output_type -> hybridgrid.v1.ListTelemetryBuildsResponse
+	14, // 34: hybridgrid.v1.TelemetryService.GetBuild:output_type -> hybridgrid.v1.GetTelemetryBuildResponse
+	16, // 35: hybridgrid.v1.TelemetryService.GetConsole:output_type -> hybridgrid.v1.GetTelemetryConsoleResponse
+	17, // 36: hybridgrid.v1.TelemetryService.StreamEvents:output_type -> hybridgrid.v1.TelemetryEvent
+	31, // 37: hybridgrid.v1.TelemetryService.ListWorkerUsage:output_type -> hybridgrid.v1.ListTelemetryWorkerUsageResponse
+	25, // 38: hybridgrid.v1.TelemetryService.ListArtifacts:output_type -> hybridgrid.v1.ListTelemetryArtifactsResponse
+	27, // 39: hybridgrid.v1.TelemetryService.DownloadArtifact:output_type -> hybridgrid.v1.TelemetryArtifactChunk
+	34, // 40: hybridgrid.v1.TelemetryService.GetDataInfo:output_type -> hybridgrid.v1.GetDataInfoResponse
+	36, // 41: hybridgrid.v1.TelemetryService.ResetData:output_type -> hybridgrid.v1.ResetDataResponse
+	21, // 42: hybridgrid.v1.TelemetryService.GetRuntimeSettings:output_type -> hybridgrid.v1.RuntimeSettings
+	21, // 43: hybridgrid.v1.TelemetryService.SetRuntimeSettings:output_type -> hybridgrid.v1.RuntimeSettings
+	30, // [30:44] is the sub-list for method output_type
+	16, // [16:30] is the sub-list for method input_type
+	16, // [16:16] is the sub-list for extension type_name
+	16, // [16:16] is the sub-list for extension extendee
+	0,  // [0:16] is the sub-list for field type_name
 }
 
 func init() { file_hybridgrid_v1_telemetry_proto_init() }
@@ -2744,13 +2947,14 @@ func file_hybridgrid_v1_telemetry_proto_init() {
 	if File_hybridgrid_v1_telemetry_proto != nil {
 		return
 	}
+	file_hybridgrid_v1_build_proto_init()
 	type x struct{}
 	out := protoimpl.TypeBuilder{
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_hybridgrid_v1_telemetry_proto_rawDesc), len(file_hybridgrid_v1_telemetry_proto_rawDesc)),
 			NumEnums:      0,
-			NumMessages:   35,
+			NumMessages:   38,
 			NumExtensions: 0,
 			NumServices:   1,
 		},

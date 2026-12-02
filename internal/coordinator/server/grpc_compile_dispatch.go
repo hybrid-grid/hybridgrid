@@ -62,6 +62,7 @@ type compileRun struct {
 	// Outputs of the last dispatch attempt.
 	worker           *registry.WorkerInfo
 	dispatchInfo     scheduler.DispatchInfo
+	selection        schedulerSelection
 	resp             *pb.CompileResponse
 	err              error
 	workerLatency    time.Duration
@@ -310,6 +311,7 @@ func (s *Server) bookAndAnnounce(ctx context.Context, span trace.Span, st *compi
 	req := st.req
 	worker := selection.worker
 	st.worker, st.dispatchInfo, st.activeAtDispatch = worker, selection.info, selection.activeAtDispatch
+	st.selection = selection.selection
 	st.unbooked = false
 	st.rewarded = false
 

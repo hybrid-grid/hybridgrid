@@ -106,3 +106,29 @@ func TestYield(t *testing.T) {
 		t.Fatal("YieldAfter 0 gave a build back")
 	}
 }
+
+func TestGuard_ConfigureWhileRunning(t *testing.T) {
+	g := NewManaged(Config{})
+	c := &clock{t: time.Unix(1_000_000, 0)}
+	g.now = c.now
+	g.Observe(95)
+	if g.Busy() {
+		t.Fatal("local guard should be disabled")
+	}
+
+	policy := Config{Limit: 80, YieldAfter: time.Minute}
+	g.Configure(policy)
+	g.Observe(95)
+	if !g.Busy() || g.Yield() != nil {
+		t.Fatal("expected a busy guard before its yield deadline")
+	}
+	c.advance(time.Minute)
+	g.Configure(policy)
+	if !IsOwnerBusy(g.Yield()) {
+		t.Fatal("heartbeat with identical policy reset the yield timer")
+	}
+	g.Configure(Config{})
+	if g.Busy() || g.Yield() != nil {
+		t.Fatal("disabled policy did not release the guard")
+	}
+}

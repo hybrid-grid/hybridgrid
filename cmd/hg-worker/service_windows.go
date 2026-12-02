@@ -22,6 +22,7 @@ import (
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/client"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/heartbeat"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/ownerguard"
 	workerserver "github.com/h3nr1-d14z/hybridgrid/internal/worker/server"
 )
 
@@ -71,6 +72,9 @@ func (s *workerService) Execute(args []string, r <-chan svc.ChangeRequest, chang
 	cfg.Port = s.port
 	cfg.MaxConcurrent = s.maxParallel
 
+	localPolicy := ownerguard.Config{}
+	cfg.OwnerGuard = ownerguard.NewManaged(localPolicy)
+	applyUsagePolicy := usagePolicyHandler(cfg.OwnerGuard, localPolicy)
 	srv := workerserver.New(cfg)
 	caps := srv.Capabilities()
 	caps.WorkerId = fmt.Sprintf("worker-%s", hostname)
@@ -114,6 +118,8 @@ func (s *workerService) Execute(args []string, r <-chan svc.ChangeRequest, chang
 		return false, 1
 	}
 
+	applyUsagePolicy(resp.GetUsagePolicy())
+
 	log.Info().
 		Str("worker_id", resp.AssignedWorkerId).
 		Int32("heartbeat_interval", resp.HeartbeatIntervalSeconds).
@@ -154,17 +160,18 @@ func (s *workerService) Execute(args []string, r <-chan svc.ChangeRequest, chang
 		cancelHeartbeat()
 	}()
 	go heartbeat.Run(hbCtx, heartbeat.Config{
-		Coordinator:  cli,
-		Worker:       srv,
-		WorkerID:     resp.AssignedWorkerId,
-		AuthToken:    s.token,
-		Address:      workerAddr,
-		Interval:     time.Duration(resp.HeartbeatIntervalSeconds) * time.Second,
-		RefreshEvery: heartbeat.DefaultRefresh,
+		Coordinator:      cli,
+		Worker:           srv,
+		WorkerID:         resp.AssignedWorkerId,
+		AuthToken:        s.token,
+		Address:          workerAddr,
+		Interval:         time.Duration(resp.HeartbeatIntervalSeconds) * time.Second,
+		RefreshEvery:     heartbeat.DefaultRefresh,
+		ApplyUsagePolicy: applyUsagePolicy,
 	})
 
 	// Live CPU/memory for the dashboard's per-worker charts.
-	go runUsageReporter(cli, regReq.GetCapabilities().GetWorkerId(), s.token, defaultUsageInterval, nil, stopHeartbeat)
+	go runUsageReporter(cli, regReq.GetCapabilities().GetWorkerId(), s.token, defaultUsageInterval, cfg.OwnerGuard, stopHeartbeat)
 
 	changes <- svc.Status{State: svc.Running, Accepts: cmdsAccepted}
 

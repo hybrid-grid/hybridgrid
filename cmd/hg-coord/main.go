@@ -389,9 +389,13 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 						return err
 					}
 				}
+				if err := srv.EnableRuntimeSettings(db); err != nil {
+					return err
+				}
 			}
 			// The dashboard can inspect and reset what the coordinator keeps.
 			teleSvc.SetDataAdmin(srv)
+			teleSvc.SetRuntimeAdmin(srv)
 			switch {
 			case buildHistoryPath != "":
 				// An explicit history file keeps its old behaviour.

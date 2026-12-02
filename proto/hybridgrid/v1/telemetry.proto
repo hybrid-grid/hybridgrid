@@ -2,10 +2,12 @@ syntax = "proto3";
 
 package hybridgrid.v1;
 
+import "hybridgrid/v1/build.proto";
+
 option go_package = "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1;hybridgridv1";
 
 // ============================================================
-// Telemetry: read-only observation plane
+// Telemetry and dashboard administration
 // ============================================================
 //
 // The Telemetry service exposes the coordinator's aggregate state
@@ -15,7 +17,6 @@ option go_package = "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1;hybri
 // third-party UI in any stack — is built against; the coordinator
 // itself no longer embeds a user interface.
 //
-// Read-only by design: no RPC here can alter build-plane state.
 // Authentication mirrors the build plane: when the coordinator is
 // configured with a token, every request must carry it.
 
@@ -250,6 +251,26 @@ service TelemetryService {
 
   // Deletes the named data groups.
   rpc ResetData(ResetDataRequest) returns (ResetDataResponse);
+  rpc GetRuntimeSettings(GetRuntimeSettingsRequest) returns (RuntimeSettings);
+  rpc SetRuntimeSettings(SetRuntimeSettingsRequest) returns (RuntimeSettings);
+}
+
+message GetRuntimeSettingsRequest {
+  string auth_token = 1;
+}
+
+message SetRuntimeSettingsRequest {
+  string auth_token = 1;
+  string scheduler = 2;
+  // Absent uses each worker's local configuration.
+  WorkerUsagePolicy usage_policy = 3;
+}
+
+message RuntimeSettings {
+  string scheduler = 1;
+  repeated string schedulers = 2;
+  WorkerUsagePolicy usage_policy = 3;
+  bool persistent = 4;
 }
 
 message TelemetryArtifactFile {

@@ -19,18 +19,20 @@ import (
 const _ = grpc.SupportPackageIsVersion9
 
 const (
-	TelemetryService_GetStats_FullMethodName         = "/hybridgrid.v1.TelemetryService/GetStats"
-	TelemetryService_ListWorkers_FullMethodName      = "/hybridgrid.v1.TelemetryService/ListWorkers"
-	TelemetryService_ListTasks_FullMethodName        = "/hybridgrid.v1.TelemetryService/ListTasks"
-	TelemetryService_ListBuilds_FullMethodName       = "/hybridgrid.v1.TelemetryService/ListBuilds"
-	TelemetryService_GetBuild_FullMethodName         = "/hybridgrid.v1.TelemetryService/GetBuild"
-	TelemetryService_GetConsole_FullMethodName       = "/hybridgrid.v1.TelemetryService/GetConsole"
-	TelemetryService_StreamEvents_FullMethodName     = "/hybridgrid.v1.TelemetryService/StreamEvents"
-	TelemetryService_ListWorkerUsage_FullMethodName  = "/hybridgrid.v1.TelemetryService/ListWorkerUsage"
-	TelemetryService_ListArtifacts_FullMethodName    = "/hybridgrid.v1.TelemetryService/ListArtifacts"
-	TelemetryService_DownloadArtifact_FullMethodName = "/hybridgrid.v1.TelemetryService/DownloadArtifact"
-	TelemetryService_GetDataInfo_FullMethodName      = "/hybridgrid.v1.TelemetryService/GetDataInfo"
-	TelemetryService_ResetData_FullMethodName        = "/hybridgrid.v1.TelemetryService/ResetData"
+	TelemetryService_GetStats_FullMethodName           = "/hybridgrid.v1.TelemetryService/GetStats"
+	TelemetryService_ListWorkers_FullMethodName        = "/hybridgrid.v1.TelemetryService/ListWorkers"
+	TelemetryService_ListTasks_FullMethodName          = "/hybridgrid.v1.TelemetryService/ListTasks"
+	TelemetryService_ListBuilds_FullMethodName         = "/hybridgrid.v1.TelemetryService/ListBuilds"
+	TelemetryService_GetBuild_FullMethodName           = "/hybridgrid.v1.TelemetryService/GetBuild"
+	TelemetryService_GetConsole_FullMethodName         = "/hybridgrid.v1.TelemetryService/GetConsole"
+	TelemetryService_StreamEvents_FullMethodName       = "/hybridgrid.v1.TelemetryService/StreamEvents"
+	TelemetryService_ListWorkerUsage_FullMethodName    = "/hybridgrid.v1.TelemetryService/ListWorkerUsage"
+	TelemetryService_ListArtifacts_FullMethodName      = "/hybridgrid.v1.TelemetryService/ListArtifacts"
+	TelemetryService_DownloadArtifact_FullMethodName   = "/hybridgrid.v1.TelemetryService/DownloadArtifact"
+	TelemetryService_GetDataInfo_FullMethodName        = "/hybridgrid.v1.TelemetryService/GetDataInfo"
+	TelemetryService_ResetData_FullMethodName          = "/hybridgrid.v1.TelemetryService/ResetData"
+	TelemetryService_GetRuntimeSettings_FullMethodName = "/hybridgrid.v1.TelemetryService/GetRuntimeSettings"
+	TelemetryService_SetRuntimeSettings_FullMethodName = "/hybridgrid.v1.TelemetryService/SetRuntimeSettings"
 )
 
 // TelemetryServiceClient is the client API for TelemetryService service.
@@ -66,6 +68,8 @@ type TelemetryServiceClient interface {
 	GetDataInfo(ctx context.Context, in *GetDataInfoRequest, opts ...grpc.CallOption) (*GetDataInfoResponse, error)
 	// Deletes the named data groups.
 	ResetData(ctx context.Context, in *ResetDataRequest, opts ...grpc.CallOption) (*ResetDataResponse, error)
+	GetRuntimeSettings(ctx context.Context, in *GetRuntimeSettingsRequest, opts ...grpc.CallOption) (*RuntimeSettings, error)
+	SetRuntimeSettings(ctx context.Context, in *SetRuntimeSettingsRequest, opts ...grpc.CallOption) (*RuntimeSettings, error)
 }
 
 type telemetryServiceClient struct {
@@ -214,6 +218,26 @@ func (c *telemetryServiceClient) ResetData(ctx context.Context, in *ResetDataReq
 	return out, nil
 }
 
+func (c *telemetryServiceClient) GetRuntimeSettings(ctx context.Context, in *GetRuntimeSettingsRequest, opts ...grpc.CallOption) (*RuntimeSettings, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RuntimeSettings)
+	err := c.cc.Invoke(ctx, TelemetryService_GetRuntimeSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+func (c *telemetryServiceClient) SetRuntimeSettings(ctx context.Context, in *SetRuntimeSettingsRequest, opts ...grpc.CallOption) (*RuntimeSettings, error) {
+	cOpts := append([]grpc.CallOption{grpc.StaticMethod()}, opts...)
+	out := new(RuntimeSettings)
+	err := c.cc.Invoke(ctx, TelemetryService_SetRuntimeSettings_FullMethodName, in, out, cOpts...)
+	if err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
 // TelemetryServiceServer is the server API for TelemetryService service.
 // All implementations must embed UnimplementedTelemetryServiceServer
 // for forward compatibility.
@@ -247,6 +271,8 @@ type TelemetryServiceServer interface {
 	GetDataInfo(context.Context, *GetDataInfoRequest) (*GetDataInfoResponse, error)
 	// Deletes the named data groups.
 	ResetData(context.Context, *ResetDataRequest) (*ResetDataResponse, error)
+	GetRuntimeSettings(context.Context, *GetRuntimeSettingsRequest) (*RuntimeSettings, error)
+	SetRuntimeSettings(context.Context, *SetRuntimeSettingsRequest) (*RuntimeSettings, error)
 	mustEmbedUnimplementedTelemetryServiceServer()
 }
 
@@ -292,6 +318,12 @@ func (UnimplementedTelemetryServiceServer) GetDataInfo(context.Context, *GetData
 }
 func (UnimplementedTelemetryServiceServer) ResetData(context.Context, *ResetDataRequest) (*ResetDataResponse, error) {
 	return nil, status.Error(codes.Unimplemented, "method ResetData not implemented")
+}
+func (UnimplementedTelemetryServiceServer) GetRuntimeSettings(context.Context, *GetRuntimeSettingsRequest) (*RuntimeSettings, error) {
+	return nil, status.Error(codes.Unimplemented, "method GetRuntimeSettings not implemented")
+}
+func (UnimplementedTelemetryServiceServer) SetRuntimeSettings(context.Context, *SetRuntimeSettingsRequest) (*RuntimeSettings, error) {
+	return nil, status.Error(codes.Unimplemented, "method SetRuntimeSettings not implemented")
 }
 func (UnimplementedTelemetryServiceServer) mustEmbedUnimplementedTelemetryServiceServer() {}
 func (UnimplementedTelemetryServiceServer) testEmbeddedByValue()                          {}
@@ -516,6 +548,42 @@ func _TelemetryService_ResetData_Handler(srv interface{}, ctx context.Context, d
 	return interceptor(ctx, in, info, handler)
 }
 
+func _TelemetryService_GetRuntimeSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(GetRuntimeSettingsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TelemetryServiceServer).GetRuntimeSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TelemetryService_GetRuntimeSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TelemetryServiceServer).GetRuntimeSettings(ctx, req.(*GetRuntimeSettingsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
+func _TelemetryService_SetRuntimeSettings_Handler(srv interface{}, ctx context.Context, dec func(interface{}) error, interceptor grpc.UnaryServerInterceptor) (interface{}, error) {
+	in := new(SetRuntimeSettingsRequest)
+	if err := dec(in); err != nil {
+		return nil, err
+	}
+	if interceptor == nil {
+		return srv.(TelemetryServiceServer).SetRuntimeSettings(ctx, in)
+	}
+	info := &grpc.UnaryServerInfo{
+		Server:     srv,
+		FullMethod: TelemetryService_SetRuntimeSettings_FullMethodName,
+	}
+	handler := func(ctx context.Context, req interface{}) (interface{}, error) {
+		return srv.(TelemetryServiceServer).SetRuntimeSettings(ctx, req.(*SetRuntimeSettingsRequest))
+	}
+	return interceptor(ctx, in, info, handler)
+}
+
 // TelemetryService_ServiceDesc is the grpc.ServiceDesc for TelemetryService service.
 // It's only intended for direct use with grpc.RegisterService,
 // and not to be introspected or modified (even as a copy)
@@ -562,6 +630,14 @@ var TelemetryService_ServiceDesc = grpc.ServiceDesc{
 		{
 			MethodName: "ResetData",
 			Handler:    _TelemetryService_ResetData_Handler,
+		},
+		{
+			MethodName: "GetRuntimeSettings",
+			Handler:    _TelemetryService_GetRuntimeSettings_Handler,
+		},
+		{
+			MethodName: "SetRuntimeSettings",
+			Handler:    _TelemetryService_SetRuntimeSettings_Handler,
 		},
 	},
 	Streams: []grpc.StreamDesc{

@@ -30,9 +30,10 @@ const (
 	BucketConsole = "console"
 	// BucketCounters holds the coordinator's running totals.
 	BucketCounters = "counters"
+	BucketSettings = "settings"
 )
 
-var allBuckets = []string{BucketLearner, BucketTasks, BucketTaskMeta, BucketConsole, BucketCounters}
+var allBuckets = []string{BucketLearner, BucketTasks, BucketTaskMeta, BucketConsole, BucketCounters, BucketSettings}
 
 // ErrNotFound is returned by Get for a missing key.
 var ErrNotFound = errors.New("not found")

@@ -58,8 +58,21 @@ type Guard struct {
 
 // New returns a guard, or nil when cfg.Limit disables it.
 func New(cfg Config) *Guard {
-	if cfg.Limit <= 0 || math.IsNaN(cfg.Limit) {
+	cfg = normalized(cfg)
+	if cfg.Limit == 0 {
 		return nil
+	}
+	return &Guard{cfg: cfg, now: time.Now}
+}
+
+// NewManaged creates a guard that can be enabled or disabled while running.
+func NewManaged(cfg Config) *Guard {
+	return &Guard{cfg: normalized(cfg), now: time.Now}
+}
+
+func normalized(cfg Config) Config {
+	if !(cfg.Limit > 0) {
+		return Config{}
 	}
 	cfg.Limit = math.Min(cfg.Limit, 100)
 	if !(cfg.Resume > 0 && cfg.Resume < cfg.Limit) {
@@ -68,7 +81,39 @@ func New(cfg Config) *Guard {
 	if !(cfg.Alpha > 0 && cfg.Alpha <= 1) {
 		cfg.Alpha = 0.5
 	}
-	return &Guard{cfg: cfg, now: time.Now}
+	return cfg
+}
+
+// Configure applies new thresholds to the current observation. Repeated
+// copies of the same settings leave the smoothing and busy timer intact.
+func (g *Guard) Configure(cfg Config) {
+	cfg = normalized(cfg)
+	g.mu.Lock()
+	if g.cfg == cfg {
+		g.mu.Unlock()
+		return
+	}
+	was := g.busy
+	g.cfg = cfg
+	if cfg.Limit == 0 {
+		g.foreign, g.primed, g.busy = 0, false, false
+	} else if g.primed {
+		g.updateBusy()
+	}
+	fn, busy, foreign := g.onChange, g.busy, g.foreign
+	g.mu.Unlock()
+	if busy != was && fn != nil {
+		fn(busy, foreign)
+	}
+}
+
+func (g *Guard) updateBusy() {
+	switch {
+	case !g.busy && g.foreign >= g.cfg.Limit:
+		g.busy, g.busySince = true, g.now()
+	case g.busy && g.foreign < g.cfg.Resume:
+		g.busy = false
+	}
 }
 
 // OnChange registers fn, called (without the guard's lock) when the
@@ -88,18 +133,17 @@ func (g *Guard) Observe(foreignPercent float64) {
 		return
 	}
 	g.mu.Lock()
+	if g.cfg.Limit == 0 {
+		g.mu.Unlock()
+		return
+	}
 	if g.primed {
 		g.foreign = g.cfg.Alpha*foreignPercent + (1-g.cfg.Alpha)*g.foreign
 	} else {
 		g.foreign, g.primed = foreignPercent, true
 	}
 	was := g.busy
-	switch {
-	case !g.busy && g.foreign >= g.cfg.Limit:
-		g.busy, g.busySince = true, g.now()
-	case g.busy && g.foreign < g.cfg.Resume:
-		g.busy = false
-	}
+	g.updateBusy()
 	fn, busy, foreign := g.onChange, g.busy, g.foreign
 	g.mu.Unlock()
 	if busy != was && fn != nil {
@@ -131,12 +175,12 @@ func (g *Guard) Foreign() float64 {
 // owner has needed the machine for YieldAfter. It is a progress.Config
 // Yield function.
 func (g *Guard) Yield() error {
-	if g == nil || g.cfg.YieldAfter <= 0 {
+	if g == nil {
 		return nil
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if g.busy && g.now().Sub(g.busySince) >= g.cfg.YieldAfter {
+	if g.cfg.YieldAfter > 0 && g.busy && g.now().Sub(g.busySince) >= g.cfg.YieldAfter {
 		return fmt.Errorf("%w (other programs use %.0f%% of the CPU)", ErrOwnerBusy, g.foreign)
 	}
 	return nil

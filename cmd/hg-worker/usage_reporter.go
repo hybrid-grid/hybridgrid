@@ -72,3 +72,15 @@ func runUsageReporter(cli *client.Client, workerID, token string, interval time.
 		}
 	}
 }
+
+func usagePolicyHandler(guard *ownerguard.Guard, local ownerguard.Config) func(*pb.WorkerUsagePolicy) {
+	return func(policy *pb.WorkerUsagePolicy) {
+		cfg := local
+		if policy != nil {
+			cfg.Limit = policy.GetLimitPercent()
+			cfg.Resume = policy.GetResumePercent()
+			cfg.YieldAfter = time.Duration(policy.GetYieldAfterSeconds()) * time.Second
+		}
+		guard.Configure(cfg)
+	}
+}

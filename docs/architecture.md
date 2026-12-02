@@ -330,6 +330,13 @@ Hybrid-LinUCB's full feature set includes the reported share of CPU used
 by other programs. The feature layout has changed from 12 to 13 values,
 so previously saved full-feature state needs to be retrained.
 
+Use **Settings → Cluster scheduling** in the dashboard to apply these
+thresholds and the yield delay to running workers. Workers pick up the
+cluster policy on their next heartbeat. Turning off the cluster policy
+restores each worker's local flags. The same panel changes the scheduler
+for new compile dispatches. A coordinator with a data directory saves
+these settings in its database and restores them when it starts.
+
 ### Retry with Exponential Backoff
 
 ```

@@ -48,21 +48,28 @@ type learnerPersistence struct {
 // not fit the scheduler (another algorithm or feature layout) is ignored
 // with a warning: the scheduler then starts cold, as before.
 func (s *Server) EnableLearnerPersistence(st LearnerStore, key string) error {
+	s.runtime.learnerStore = st
 	sched, ok := s.scheduler.(scheduler.StatefulScheduler)
 	if !ok {
 		return nil
 	}
-	p := &learnerPersistence{sched: sched, store: st, key: key, stop: make(chan struct{}), done: make(chan struct{})}
-	p.updates = &s.learnerUpdates
-	if err := p.restore(); err != nil {
+	p, err := prepareLearnerPersistence(sched, st, key, &s.learnerUpdates)
+	if err != nil {
 		return err
 	}
-	// The outcome count continues from what the saved state was learned on.
-	atomic.StoreInt64(&s.learnerUpdates, p.restoredOutcomes)
-	p.saved.Store(p.restoredOutcomes)
 	s.learner = p
-	go p.loop(&s.learnerUpdates)
+	go p.loop(p.updates)
 	return nil
+}
+
+func prepareLearnerPersistence(sched scheduler.StatefulScheduler, st LearnerStore, key string, updates *int64) (*learnerPersistence, error) {
+	p := &learnerPersistence{sched: sched, store: st, key: key, updates: updates, stop: make(chan struct{}), done: make(chan struct{})}
+	if err := p.restore(); err != nil {
+		return nil, err
+	}
+	atomic.StoreInt64(updates, p.restoredOutcomes)
+	p.saved.Store(p.restoredOutcomes)
+	return p, nil
 }
 
 func (p *learnerPersistence) restore() error {

@@ -261,6 +261,30 @@ func newScheduler(cfg Config, reg registry.Registry, cm *resilience.CircuitManag
 	}
 }
 
+func describeScheduler(cfg Config, sched scheduler.Scheduler) string {
+	schedulerParams := ""
+	if withParams, ok := sched.(interface{ Params() string }); ok {
+		schedulerParams = withParams.Params()
+	} else {
+		// Schedulers without a Params() method: derive from cfg for
+		// provenance display.
+		switch cfg.SchedulerType {
+		case "hybrid-linucb", "hybrid-linucb-d":
+			schedulerParams = fmt.Sprintf("alpha=%s warm_start=%d load_penalty=%s",
+				strconv.FormatFloat(cfg.AlphaValue, 'g', -1, 64),
+				cfg.WarmStartTasks,
+				strconv.FormatFloat(cfg.LoadPenaltyValue, 'g', -1, 64))
+		case "epsilon-greedy":
+			eps := cfg.EpsilonValue
+			if eps == 0 {
+				eps = 0.1 // Sutton & Barto §2.3 default, same as newScheduler
+			}
+			schedulerParams = "epsilon=" + strconv.FormatFloat(eps, 'g', -1, 64)
+		}
+	}
+	return schedulerParams
+}
+
 // TaskEvent represents a task event for the dashboard.
 type TaskEvent struct {
 	ID        string
@@ -323,6 +347,7 @@ type Server struct {
 	quarantine      *workerQuarantine  // workers repeatedly failing compiles that others complete
 	slowness        *slowness.Tracker  // workers running well below their usual speed; nil disables
 	schedulerParams string
+	runtime         runtimeSettings
 	circuitManager  *resilience.CircuitManager
 	eventNotifier   EventNotifier
 	telemetry       *telemetry.Service
@@ -397,26 +422,7 @@ func New(cfg Config) *Server {
 	quarantine := newWorkerQuarantine()
 	schedulerView.quarantine = quarantine
 	sched := newScheduler(cfg, schedulerView, circuitMgr)
-	schedulerParams := ""
-	if withParams, ok := sched.(interface{ Params() string }); ok {
-		schedulerParams = withParams.Params()
-	} else {
-		// Schedulers without a Params() method: derive from cfg for
-		// provenance display.
-		switch cfg.SchedulerType {
-		case "hybrid-linucb", "hybrid-linucb-d":
-			schedulerParams = fmt.Sprintf("alpha=%s warm_start=%d load_penalty=%s",
-				strconv.FormatFloat(cfg.AlphaValue, 'g', -1, 64),
-				cfg.WarmStartTasks,
-				strconv.FormatFloat(cfg.LoadPenaltyValue, 'g', -1, 64))
-		case "epsilon-greedy":
-			eps := cfg.EpsilonValue
-			if eps == 0 {
-				eps = 0.1 // Sutton & Barto §2.3 default, same as newScheduler
-			}
-			schedulerParams = "epsilon=" + strconv.FormatFloat(eps, 'g', -1, 64)
-		}
-	}
+	schedulerParams := describeScheduler(cfg, sched)
 	log.Info().Str("scheduler", cfg.SchedulerType).Msg("Scheduler initialized")
 
 	taskLogger, err := NewTaskLogger(cfg.TaskLogPath)
@@ -596,6 +602,7 @@ func (s *Server) Stop() {
 	}
 	// After the dispatch loop has drained: no outcome can arrive anymore,
 	// so the final save holds everything learned.
+	s.closeRuntimeSettings()
 	if s.learner != nil {
 		s.learner.close()
 	}
@@ -630,7 +637,8 @@ func (s *Server) SetEventNotifier(notifier EventNotifier) {
 // consumers (telemetry, dashboard) can label builds with the policy
 // that produced them.
 func (s *Server) SchedulerInfo() (string, string) {
-	return s.config.SchedulerType, s.schedulerParams
+	selection := s.activeScheduler()
+	return selection.name, selection.params
 }
 
 // SetTelemetry attaches a telemetry service to the coordinator gRPC

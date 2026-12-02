@@ -87,11 +87,12 @@ func (s *Server) DataInfo() []telemetry.DataGroupInfo {
 		"cache_hits":    c.CacheHits,
 	}}
 
-	learner := telemetry.DataGroupInfo{ID: telemetry.DataLearner, Note: s.config.SchedulerType}
-	if _, ok := s.scheduler.(scheduler.StatefulScheduler); ok {
+	selection := s.activeScheduler()
+	learner := telemetry.DataGroupInfo{ID: telemetry.DataLearner, Note: selection.name}
+	if _, ok := selection.sched.(scheduler.StatefulScheduler); ok {
 		learner.Available = true
-		learner.Stats = map[string]int64{"outcomes": atomic.LoadInt64(&s.learnerUpdates)}
-		if s.learner != nil {
+		learner.Stats = map[string]int64{"outcomes": atomic.LoadInt64(selection.updates)}
+		if selection.learner != nil {
 			learner.Stats["persisted"] = 1
 		}
 	}
@@ -166,19 +167,20 @@ func (s *Server) resetHistory() error {
 }
 
 func (s *Server) resetLearner() error {
-	sched, ok := s.scheduler.(scheduler.StatefulScheduler)
+	selection := s.activeScheduler()
+	sched, ok := selection.sched.(scheduler.StatefulScheduler)
 	if !ok {
 		return nil
 	}
 	sched.ResetState()
-	atomic.StoreInt64(&s.learnerUpdates, 0)
-	if s.learner != nil {
+	atomic.StoreInt64(selection.updates, 0)
+	if selection.learner != nil {
 		// Overwrite the saved state now: a crash before the next periodic
 		// save must not bring the old knowledge back.
-		if err := s.learner.save(); err != nil {
+		if err := selection.learner.save(); err != nil {
 			return err
 		}
-		s.learner.saved.Store(0)
+		selection.learner.saved.Store(0)
 	}
 	return nil
 }

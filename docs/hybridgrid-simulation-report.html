@@ -1,0 +1,363 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Hybrid-Grid · Kiểm chứng chuyển build khi CPU bận</title>
+<style>
+:root {color-scheme:light;--navy:#14283a;--ink:#1a3040;--muted:#485f6f;--line:#d9e2e7;--paper:#fff;--base:#edf3f5;--green:#006357;--green-bg:#d9f1e8;--amber:#73440c;--amber-bg:#fff0d9}
+* {box-sizing:border-box}
+body {margin:0;background:var(--base);color:var(--ink);font:16px/1.58 system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif}
+.wrap {width:min(1100px,calc(100% - 48px));margin-inline:auto}
+header {background:var(--navy);color:white;padding:48px 0 45px;border-bottom:5px solid #57c9aa}
+.meta {display:flex;flex-wrap:wrap;gap:8px 16px;color:#c0d1d9;font-size:.9rem;font-weight:600}
+h1,h2 {margin:0;line-height:1.14;letter-spacing:-.045em}
+h1 {font-size:clamp(2.25rem,6vw,4.1rem);max-width:760px;margin-top:20px}
+h2 {font-size:clamp(1.45rem,3vw,2rem)}
+header p {color:#e3edf0;margin:15px 0 0;max-width:70ch}
+main {padding:25px 0 48px}
+.metrics {display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-bottom:16px}
+.metric,section {background:var(--paper);border:1px solid var(--line);border-radius:14px}
+.metric {padding:18px 20px}
+.metric strong {display:block;font-size:clamp(1.5rem,3vw,2.14rem);line-height:1.1;color:var(--green);font-variant-numeric:tabular-nums}
+.metric span {display:block;color:var(--muted);padding-top:6px;font-size:.92rem}
+section {padding:25px;margin-top:16px}
+p {margin:10px 0 0}
+.caption,.legend,figcaption {color:var(--muted);font-size:.925rem}
+.detail-grid {display:grid;gap:16px;grid-template-columns:1fr 1fr;align-items:start}
+figure {margin:16px 0 0}
+table {border-collapse:collapse;text-align:left;width:100%;font-size:.91rem;font-variant-numeric:tabular-nums}
+th,td {border-bottom:1px solid var(--line);padding:9px 7px;vertical-align:top}
+thead th {color:var(--muted);font-size:.79rem;font-weight:700;vertical-align:bottom}
+tbody th {font-weight:650}
+figcaption {margin-top:12px}
+.bar-wrap {display:grid;grid-template-columns:minmax(28px,1fr) 58px;gap:6px;align-items:center}
+.bar {height:10px;background:linear-gradient(to right,#007c6b var(--fill),#e6eef0 var(--fill));border-radius:4px;position:relative}
+.bar::before,.bar::after {content:"";position:absolute;top:-2px;bottom:-2px;width:1px;background:#754a14}
+.bar::before {left:65%}
+.bar::after {left:80%;width:2px}
+.pill {display:inline-block;border-radius:6px;padding:2px 7px;white-space:nowrap;font-weight:680;font-size:.78rem}
+.ready {background:var(--green-bg);color:var(--green)}
+.busy {background:var(--amber-bg);color:var(--amber)}
+.timeline {list-style:none;padding:0;margin:16px 0 0}
+.timeline li {display:grid;grid-template-columns:91px 1fr;gap:8px;padding:10px 0;border-bottom:1px solid var(--line)}
+.timeline time {font-weight:700;color:var(--green);font-variant-numeric:tabular-nums}
+.timeline p {font-size:.88rem;margin:1px 0 0;color:var(--muted)}
+.timeline strong {font-size:.96rem}
+.checks {margin-top:14px}
+.checks tbody th {width:24%}
+.checks td:last-child {width:90px}
+.test-ids {margin:6px 0}
+.test-ids summary {font-size:.82rem;font-weight:550}
+summary {cursor:pointer;color:var(--green);font-weight:680}
+summary:focus-visible {outline:3px solid #007c6b;outline-offset:3px}
+details ul {padding-left:1.2rem}
+details li code {overflow-wrap:anywhere}
+details.block {margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+pre {margin:8px 0 0;padding:14px;background:#edf3f5;color:var(--ink);overflow:auto;border-radius:7px;font-size:.83rem;tab-size:4}
+code {font-family:ui-monospace,SFMono-Regular,Consolas,monospace}
+footer {margin:16px 0 0;color:var(--muted);font-size:.85rem}
+@media(max-width:850px){.detail-grid{grid-template-columns:1fr}}
+@media(max-width:540px){.wrap{width:calc(100% - 24px)}header{padding:32px 0}.metrics{grid-template-columns:1fr;gap:8px}.metric{padding:13px 16px}section{padding:16px}.bar-wrap{grid-template-columns:minmax(20px,1fr) 49px;gap:4px}.checks th,.checks td{padding:8px 4px}.checks td:last-child{width:auto}.timeline li{grid-template-columns:75px 1fr}}
+@media print{body,section,.metric{background:white}header{background:white;color:var(--ink);padding:12px 0}header p,.meta{color:var(--ink)}section,.metric{box-shadow:none}tr,.timeline li{break-inside:avoid}}
+</style>
+</head>
+<body>
+<header>
+<div class="wrap">
+  <div class="meta"><span>Hybrid-Grid</span><span>Commit <code>a21be20</code></span><span>02/12/2026 · UTC+7</span></div>
+  <h1>Chuyển build khi máy chia sẻ cần CPU</h1>
+  <p>Worker A đã chạy build Flutter khi tải CPU giả lập vượt ngưỡng. A trả tác vụ về coordinator, B chạy lại và client nhận được một APK giả lập.</p>
+</div>
+</header>
+<main class="wrap">
+<div class="metrics" aria-label="Kết quả chính">
+  <div class="metric"><strong>1/1</strong><span>Lần mô phỏng chuyển build đầu cuối đạt</span></div>
+  <div class="metric"><strong>10,127 giây</strong><span>Từ lúc client gửi build đến khi nhận kết quả</span></div>
+  <div class="metric"><strong>180/180</strong><span>Lượt chọn đến worker rảnh trong bài kiểm tra điều phối</span></div>
+</div>
+<section>
+<h2>Thiết lập mô phỏng</h2>
+<p>Một coordinator và hai worker Go chạy trên macOS arm64. Client gọi coordinator bằng gRPC trong bộ nhớ. Coordinator gọi các worker qua TCP loopback. Một kịch bản shell thay cho Flutter SDK, phát tiến độ trong lần chạy ở A và tạo APK giả lập ở B.</p>
+<p>Mẫu CPU được nạp vào <code>OwnerGuard</code> theo thứ tự, ngay sau khi A bắt đầu build. Ngưỡng bận là 80%, ngưỡng nhận lại việc là 65%, và hệ số làm mượt là 0,5. <code>--yield-after</code> được rút xuống 300 ms, còn vòng theo dõi build giữ nhịp mặc định 10 giây. Khoảng hơn 10 giây trong lần chạy này phản ánh nhịp kiểm tra của vòng theo dõi.</p>
+</section>
+<div class="detail-grid">
+<section>
+<h2>Mẫu CPU và trạng thái của A</h2>
+<p class="caption">Hai vạch trên thanh lần lượt đánh dấu ngưỡng 65% và 80%.</p>
+<figure>
+<table aria-label="Các mẫu CPU ngoài worker và giá trị sau làm mượt">
+<thead><tr><th scope="col">Mẫu</th><th scope="col">CPU nạp</th><th scope="col">Sau làm mượt</th><th scope="col">Trạng thái</th></tr></thead>
+<tbody><tr><th scope="row">01</th><td>30%</td>
+<td><div class="bar-wrap"><div class="bar" aria-hidden="true" style="--fill:30%"></div><b>30%</b></div></td>
+<td><span class="pill ready">Sẵn sàng</span></td></tr><tr><th scope="row">02</th><td>100%</td>
+<td><div class="bar-wrap"><div class="bar" aria-hidden="true" style="--fill:65%"></div><b>65%</b></div></td>
+<td><span class="pill ready">Sẵn sàng</span></td></tr><tr><th scope="row">03</th><td>42%</td>
+<td><div class="bar-wrap"><div class="bar" aria-hidden="true" style="--fill:53.5%"></div><b>53,5%</b></div></td>
+<td><span class="pill ready">Sẵn sàng</span></td></tr><tr><th scope="row">04</th><td>95%</td>
+<td><div class="bar-wrap"><div class="bar" aria-hidden="true" style="--fill:74.25%"></div><b>74,25%</b></div></td>
+<td><span class="pill ready">Sẵn sàng</span></td></tr><tr><th scope="row">05</th><td>95%</td>
+<td><div class="bar-wrap"><div class="bar" aria-hidden="true" style="--fill:84.625%"></div><b>84,62%</b></div></td>
+<td><span class="pill busy">Bận</span></td></tr><tr><th scope="row">06</th><td>95%</td>
+<td><div class="bar-wrap"><div class="bar" aria-hidden="true" style="--fill:89.8125%"></div><b>89,81%</b></div></td>
+<td><span class="pill busy">Bận</span></td></tr><tr><th scope="row">07</th><td>72%</td>
+<td><div class="bar-wrap"><div class="bar" aria-hidden="true" style="--fill:80.90625%"></div><b>80,91%</b></div></td>
+<td><span class="pill busy">Bận</span></td></tr><tr><th scope="row">08</th><td>40%</td>
+<td><div class="bar-wrap"><div class="bar" aria-hidden="true" style="--fill:60.453125%"></div><b>60,45%</b></div></td>
+<td><span class="pill ready">Sẵn sàng</span></td></tr></tbody>
+</table>
+<figcaption>Mẫu 100% đã được làm mượt xuống 65%. Worker chỉ chuyển sang bận ở mẫu 05, khi giá trị làm mượt đạt 84,62%, rồi sẵn sàng trở lại sau khi xuống 60,45%.</figcaption>
+</figure>
+</section>
+<section>
+<h2>Diễn biến quan sát được</h2>
+<p class="caption">Thời gian tính từ lúc client gửi yêu cầu. Các mẫu CPU ban đầu được nạp liên tiếp ngay sau khi A bắt đầu build.</p>
+<ol class="timeline"><li><time datetime="PT0.004S">4 ms</time><div><strong>Coordinator giao build cho A</strong><p>A còn sẵn sàng khi nhận tác vụ.</p></div></li><li><time datetime="PT0.020S">20 ms</time><div><strong>Flutter giả lập bắt đầu chạy</strong><p>Test phát hiện tiến trình đã vào lệnh build. Tiến trình phát dòng Gradle định kỳ.</p></div></li><li><time datetime="PT0.020S">20 ms</time><div><strong>A chuyển sang trạng thái bận</strong><p>Chuỗi mẫu tải đưa mức CPU sau làm mượt lên 84,62%. Kiểm tra ngay sau đó xác nhận build chưa đủ điều kiện để trả về.</p></div></li><li><time datetime="PT10.095S">10.095 ms</time><div><strong>A trả build với mã OWNER_BUSY</strong><p>gRPC trả Unavailable kèm lý do OWNER_BUSY.</p></div></li><li><time datetime="PT10.099S">10.099 ms</time><div><strong>Coordinator giao lại cho B</strong><p>Khoảng cách đo được từ lúc A trả build đến lúc B nhận việc là 4 ms.</p></div></li><li><time datetime="PT10.127S">10.127 ms</time><div><strong>Client nhận STATUS_COMPLETED</strong><p>B tạo một APK giả lập. Test mở gói 2.048 byte và xác nhận nội dung của app-release.apk khớp dữ liệu giả lập.</p></div></li><li><time datetime="PT10.127S">10.127 ms</time><div><strong>A sẵn sàng trở lại</strong><p>Sau mẫu CPU hạ tải, coordinator xóa A khỏi danh sách cần tránh.</p></div></li></ol>
+</section>
+</div>
+<section>
+<h2>Kiểm tra bổ sung</h2>
+<p>15 bài kiểm tra được chạy ba lần với race detector. Mỗi bài đều đạt cả ba lần.</p>
+<table class="checks" aria-label="Kết quả kiểm tra bổ sung">
+<thead><tr><th scope="col">Tình huống</th><th scope="col">Kết quả quan sát</th><th scope="col">Số lượt</th></tr></thead>
+<tbody><tr><th scope="row">Chọn worker khi một máy bận</th><td>180/180 lượt chọn đều đến worker rảnh trên Least Loaded, P2C và Hybrid-LinUCB.
+<details class="test-ids"><summary>Tên test</summary><ul><li><code>TestReportUsage_OwnerBusyWorkerIsAvoided</code></li></ul></details></td>
+<td><span class="pill ready">3/3 đạt</span></td></tr><tr><th scope="row">Nhận và trả việc</th><td>Compile bị từ chối với ResourceExhausted. Build trực tiếp bị từ chối trước khi upload. Build được giao lại đúng một lần trong bài kiểm tra chuyển worker.
+<details class="test-ids"><summary>Tên test</summary><ul><li><code>TestCompile_RefusedWhileOwnerBusy</code></li><li><code>TestRunBuild_RejectsBusyWorkerBeforeSync</code></li><li><code>TestBuild_OwnerBusyGiveBack</code></li></ul></details></td>
+<td><span class="pill ready">9/9 đạt</span></td></tr><tr><th scope="row">Ngưỡng và độ mới</th><td>Mẫu tăng đột ngột được làm mượt. Build chỉ đủ điều kiện trả về sau ngưỡng thời gian. Báo cáo quá hạn không còn ảnh hưởng tới lựa chọn và đặc trưng CPU.
+<details class="test-ids"><summary>Tên test</summary><ul><li><code>TestHysteresis</code></li><li><code>TestYield</code></li><li><code>TestOwnerBusy_StaleReportExpires</code></li><li><code>TestLinUCB_OwnerCPUFeature</code></li></ul></details></td>
+<td><span class="pill ready">12/12 đạt</span></td></tr><tr><th scope="row">Tách nguồn tiêu thụ CPU</th><td>Tách được CPU của worker khỏi CPU bên ngoài trong mẫu kiểm soát. Tiến trình con thoát không xóa delta của các tiến trình còn chạy.
+<details class="test-ids"><summary>Tên test</summary><ul><li><code>TestSampleOwn_SplitsOwnAndForeignCPU</code></li><li><code>TestTreeSample_ExitedChildDoesNotEraseCPUProgress</code></li></ul></details></td>
+<td><span class="pill ready">6/6 đạt</span></td></tr><tr><th scope="row">Phân biệt kẹt với vẫn tiến triển</th><td>Build im lặng bị trả về. Build vẫn ghi tiến độ hoàn thành. Coordinator giao lại build có mã BUILD_STALLED.
+<details class="test-ids"><summary>Tên test</summary><ul><li><code>TestFlutterExecutor_GivesBackAStalledBuild</code></li><li><code>TestFlutterExecutor_SlowButTalkativeBuildIsNotStopped</code></li><li><code>TestBuild_StalledBuildIsGivenBack</code></li></ul></details></td>
+<td><span class="pill ready">9/9 đạt</span></td></tr><tr><th scope="row">Compile chậm và dự phòng</th><td>Coordinator phát hiện worker chậm dần. Bản compile dự phòng thắng khi worker không trả lời.
+<details class="test-ids"><summary>Tên test</summary><ul><li><code>TestObserveCompile_DetectsSlowdown</code></li><li><code>TestCompileDirect_HedgeWinsOverStuckWorker</code></li></ul></details></td>
+<td><span class="pill ready">6/6 đạt</span></td></tr></tbody>
+</table>
+</section>
+<section>
+<h2>Phạm vi kết quả</h2>
+<p>Sau khi trả build, A vẫn được coordinator ghi nhận là khỏe, vẫn có circuit breaker đóng và chỉ được đánh dấu bận. Coordinator bỏ dấu bận khi nhận báo cáo hạ tải.</p>
+<p>CPU được đưa vào bằng dữ liệu kiểm soát và APK do kịch bản tạo. Độ chính xác của phép đo CPU trên từng hệ điều hành, build Flutter hoặc Unity thật và thông lượng trong cụm production nằm ngoài lần mô phỏng này.</p>
+</section>
+<section>
+<h2>Nhật ký và cách chạy lại</h2>
+<details class="block"><summary>Sự kiện gốc của lần chạy</summary><pre><code>{&quot;elapsed_ms&quot;: 4, &quot;kind&quot;: &quot;attempt_started&quot;, &quot;worker&quot;: &quot;A&quot;}
+{&quot;elapsed_ms&quot;: 20, &quot;kind&quot;: &quot;flutter_started&quot;, &quot;worker&quot;: &quot;A&quot;}
+{&quot;busy&quot;: false, &quot;elapsed_ms&quot;: 20, &quot;kind&quot;: &quot;cpu_sample&quot;, &quot;raw&quot;: 30, &quot;smoothed&quot;: 30}
+{&quot;busy&quot;: false, &quot;elapsed_ms&quot;: 20, &quot;kind&quot;: &quot;cpu_sample&quot;, &quot;raw&quot;: 100, &quot;smoothed&quot;: 65}
+{&quot;busy&quot;: false, &quot;elapsed_ms&quot;: 20, &quot;kind&quot;: &quot;cpu_sample&quot;, &quot;raw&quot;: 42, &quot;smoothed&quot;: 53.5}
+{&quot;busy&quot;: false, &quot;elapsed_ms&quot;: 20, &quot;kind&quot;: &quot;cpu_sample&quot;, &quot;raw&quot;: 95, &quot;smoothed&quot;: 74.25}
+{&quot;busy&quot;: true, &quot;elapsed_ms&quot;: 20, &quot;kind&quot;: &quot;cpu_sample&quot;, &quot;raw&quot;: 95, &quot;smoothed&quot;: 84.625}
+{&quot;busy&quot;: true, &quot;elapsed_ms&quot;: 20, &quot;kind&quot;: &quot;cpu_sample&quot;, &quot;raw&quot;: 95, &quot;smoothed&quot;: 89.8125}
+{&quot;busy&quot;: true, &quot;elapsed_ms&quot;: 20, &quot;kind&quot;: &quot;cpu_sample&quot;, &quot;raw&quot;: 72, &quot;smoothed&quot;: 80.90625}
+{&quot;elapsed_ms&quot;: 20, &quot;eligible&quot;: false, &quot;kind&quot;: &quot;yield_check&quot;, &quot;minimum_busy_ms&quot;: 300}
+{&quot;elapsed_ms&quot;: 10095, &quot;grpc&quot;: &quot;Unavailable&quot;, &quot;kind&quot;: &quot;attempt_finished&quot;, &quot;reason&quot;: &quot;OWNER_BUSY&quot;, &quot;status&quot;: &quot;STATUS_UNSPECIFIED&quot;, &quot;worker&quot;: &quot;A&quot;}
+{&quot;elapsed_ms&quot;: 10099, &quot;kind&quot;: &quot;attempt_started&quot;, &quot;worker&quot;: &quot;B&quot;}
+{&quot;elapsed_ms&quot;: 10126, &quot;grpc&quot;: &quot;OK&quot;, &quot;kind&quot;: &quot;attempt_finished&quot;, &quot;reason&quot;: &quot;&quot;, &quot;status&quot;: &quot;STATUS_COMPLETED&quot;, &quot;worker&quot;: &quot;B&quot;}
+{&quot;archive_bytes&quot;: 2048, &quot;artifacts&quot;: 1, &quot;elapsed_ms&quot;: 10127, &quot;kind&quot;: &quot;client_completed&quot;, &quot;payload_matches&quot;: true, &quot;status&quot;: &quot;STATUS_COMPLETED&quot;, &quot;verified_file&quot;: &quot;app-release.apk&quot;}
+{&quot;busy&quot;: true, &quot;circuit_open&quot;: false, &quot;elapsed_ms&quot;: 10127, &quot;healthy&quot;: true, &quot;kind&quot;: &quot;classification&quot;, &quot;slow&quot;: false}
+{&quot;busy&quot;: false, &quot;elapsed_ms&quot;: 10127, &quot;kind&quot;: &quot;cpu_sample&quot;, &quot;raw&quot;: 40, &quot;smoothed&quot;: 60.453125}
+{&quot;avoided_workers&quot;: 0, &quot;elapsed_ms&quot;: 10127, &quot;kind&quot;: &quot;recovered&quot;, &quot;worker&quot;: &quot;A&quot;}</code></pre></details>
+<details class="block"><summary>Lệnh chạy 15 bài kiểm tra</summary><pre><code>go test -race -count=3 -run &#x27;Test(ReportUsage_OwnerBusyWorkerIsAvoided|Compile_RefusedWhileOwnerBusy|RunBuild_RejectsBusyWorkerBeforeSync|Build_OwnerBusyGiveBack|Hysteresis|Yield|OwnerBusy_StaleReportExpires|LinUCB_OwnerCPUFeature|SampleOwn_SplitsOwnAndForeignCPU|TreeSample_ExitedChildDoesNotEraseCPUProgress|FlutterExecutor_GivesBackAStalledBuild|FlutterExecutor_SlowButTalkativeBuildIsNotStopped|Build_StalledBuildIsGivenBack|ObserveCompile_DetectsSlowdown|CompileDirect_HedgeWinsOverStuckWorker)$&#x27; \
+  ./internal/coordinator/scheduler \
+  ./internal/coordinator/server \
+  ./internal/worker/executor \
+  ./internal/worker/ownerguard \
+  ./internal/worker/server \
+  ./internal/worker/usage</code></pre></details>
+<details class="block"><summary>Lệnh chạy mô phỏng đầu cuối</summary><pre><code># Sao chép mã Go trong báo cáo vào tệp simulation_test.go bên ngoài repo.
+# Chạy từ thư mục gốc của Hybrid-Grid.
+export SIM_SOURCE=/duong/dan/tuyet/doi/simulation_test.go
+overlay=$(mktemp)
+python3 - &quot;$overlay&quot; &quot;$SIM_SOURCE&quot; &lt;&lt;&#x27;PYTHON&#x27;
+import json, pathlib, sys
+target = pathlib.Path.cwd() / &quot;internal/coordinator/server/owner_pressure_simulation_test.go&quot;
+pathlib.Path(sys.argv[1]).write_text(json.dumps({
+    &quot;Replace&quot;: {str(target): str(pathlib.Path(sys.argv[2]).resolve())}
+}))
+PYTHON
+go test -race -json -count=1 -overlay &quot;$overlay&quot; -run &#x27;^TestSimulation_OwnerPressureMovesRunningBuild$&#x27; ./internal/coordinator/server</code></pre></details>
+<details class="block"><summary>Mã Go của mô phỏng đầu cuối</summary><pre><code>package server
+
+import (
+	&quot;archive/tar&quot;
+	&quot;bytes&quot;
+	&quot;context&quot;
+	&quot;encoding/json&quot;
+	&quot;io&quot;
+	&quot;os&quot;
+	&quot;path/filepath&quot;
+	&quot;strings&quot;
+	&quot;sync&quot;
+	&quot;testing&quot;
+	&quot;time&quot;
+
+	&quot;google.golang.org/grpc/status&quot;
+
+	pb &quot;github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1&quot;
+	&quot;github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry&quot;
+	&quot;github.com/h3nr1-d14z/hybridgrid/internal/grpc/giveback&quot;
+	&quot;github.com/h3nr1-d14z/hybridgrid/internal/worker/ownerguard&quot;
+	workerserver &quot;github.com/h3nr1-d14z/hybridgrid/internal/worker/server&quot;
+)
+
+func TestSimulation_OwnerPressureMovesRunningBuild(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, &quot;first-build&quot;)
+	t.Setenv(&quot;SIM_FIRST_BUILD&quot;, marker)
+	script := `#!/bin/sh
+case &quot;$1&quot; in
+  --version) printf &#x27;Flutter 3.10.0\n&#x27; ;;
+  pub) exit 0 ;;
+  build)
+    if mkdir &quot;$SIM_FIRST_BUILD&quot; 2&gt;/dev/null; then
+      while :; do echo &#x27;&gt; Task :app:working&#x27;; sleep 0.05; done
+    fi
+    mkdir -p build/app/outputs/flutter-apk
+    printf &#x27;simulation apk&#x27; &gt; build/app/outputs/flutter-apk/app-release.apk
+    ;;
+esac
+`
+	if err := os.WriteFile(filepath.Join(root, &quot;flutter&quot;), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(&quot;PATH&quot;, root+string(os.PathListSeparator)+os.Getenv(&quot;PATH&quot;))
+	const yieldAfter = 300 * time.Millisecond
+	guard := ownerguard.New(ownerguard.Config{Limit: 80, YieldAfter: yieldAfter})
+	guard.Observe(30)
+
+	cfg := workerserver.Config{MaxConcurrent: 4, DefaultTimeout: 30 * time.Second, DepsCacheDir: t.TempDir(), OwnerGuard: guard, BuildStallTimeout: time.Minute}
+	a := workerserver.New(cfg)
+	cfg.OwnerGuard = nil
+	b := workerserver.New(cfg)
+
+	coord, client, cleanup := setupTestServer(t, Config{HeartbeatTTL: time.Minute, RequestTimeout: 30 * time.Second})
+	defer cleanup()
+	var mu sync.Mutex
+	var start time.Time
+	event := func(kind string, fields map[string]any) {
+		mu.Lock()
+		defer mu.Unlock()
+		fields[&quot;kind&quot;] = kind
+		fields[&quot;elapsed_ms&quot;] = time.Since(start).Milliseconds()
+		line, err := json.Marshal(fields)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		t.Logf(&quot;SIM %s&quot;, line)
+	}
+
+	wrap := func(id string, worker *workerserver.Server) string {
+		addr, stop := setupTestWorker(t, func(ctx context.Context, req *pb.BuildRequest) (*pb.BuildResponse, error) {
+			event(&quot;attempt_started&quot;, map[string]any{&quot;worker&quot;: id})
+			resp, err := worker.Build(ctx, req)
+			event(&quot;attempt_finished&quot;, map[string]any{&quot;worker&quot;: id, &quot;grpc&quot;: status.Code(err).String(), &quot;reason&quot;: giveback.ReasonOf(err), &quot;status&quot;: resp.GetStatus().String()})
+			return resp, err
+		})
+		t.Cleanup(stop)
+		return addr
+	}
+	addFlutterWorker(t, coord, &quot;worker-a&quot;, wrap(&quot;A&quot;, a))
+	addFlutterWorker(t, coord, &quot;worker-b&quot;, wrap(&quot;B&quot;, b))
+	bookOthers(t, coord, &quot;worker-b&quot;)
+	req := newFlutterBuildRequest(&quot;pressure-simulation&quot;, &quot;a12600&quot;)
+	req.SourceArchive = tarOfFiles(t, time.Unix(0, 0), 0o644, map[string]string{&quot;pubspec.yaml&quot;: &quot;name: demo\n&quot;})
+	req.TimeoutSeconds = 30
+	ctx, cancel := context.WithTimeout(t.Context(), 25*time.Second)
+	defer cancel()
+
+	type outcome struct {
+		resp *pb.BuildResponse
+		err  error
+	}
+	done := make(chan outcome, 1)
+	start = time.Now()
+	go func() {
+		resp, err := client.Build(ctx, req)
+		done &lt;- outcome{resp, err}
+	}()
+
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
+	for {
+		if _, err := os.Stat(marker); err == nil {
+			break
+		}
+		select {
+		case result := &lt;-done:
+			t.Fatalf(&quot;build finished before the pressure injection: %v, %v&quot;, result.resp, result.err)
+		case &lt;-ctx.Done():
+			t.Fatal(&quot;first build did not start&quot;)
+		case &lt;-tick.C:
+		}
+	}
+	event(&quot;flutter_started&quot;, map[string]any{&quot;worker&quot;: &quot;A&quot;})
+	pressure := []struct {
+		raw  float64
+		busy bool
+	}{{30, false}, {100, false}, {42, false}, {95, false}, {95, true}, {95, true}, {72, true}}
+	for _, sample := range pressure {
+		guard.Observe(sample.raw)
+		if got := guard.Busy(); got != sample.busy {
+			t.Fatalf(&quot;raw CPU %.2f: busy = %v, want %v&quot;, sample.raw, got, sample.busy)
+		}
+		if _, err := coord.ReportUsage(ctx, &amp;pb.WorkerUsageReport{WorkerId: &quot;worker-a&quot;, ForeignCpuPercent: sample.raw, OwnerBusy: guard.Busy()}); err != nil {
+			t.Fatal(err)
+		}
+		event(&quot;cpu_sample&quot;, map[string]any{&quot;raw&quot;: sample.raw, &quot;smoothed&quot;: guard.Foreign(), &quot;busy&quot;: guard.Busy()})
+	}
+
+	if err := guard.Yield(); err != nil {
+		t.Fatalf(&quot;returned before the configured pressure window: %v&quot;, err)
+	}
+	event(&quot;yield_check&quot;, map[string]any{&quot;eligible&quot;: false, &quot;minimum_busy_ms&quot;: yieldAfter.Milliseconds()})
+
+	var result outcome
+	select {
+	case result = &lt;-done:
+	case &lt;-ctx.Done():
+		t.Fatal(ctx.Err())
+	}
+	if result.err != nil || result.resp.GetStatus() != pb.TaskStatus_STATUS_COMPLETED {
+		t.Fatalf(&quot;final build failed: %v, %v&quot;, result.resp, result.err)
+	}
+	artifacts := result.resp.GetArtifactList()
+	if len(artifacts) != 1 || len(result.resp.GetArtifacts()) == 0 {
+		t.Fatalf(&quot;expected one archived simulation APK, got %v&quot;, artifacts)
+	}
+	archive := tar.NewReader(bytes.NewReader(result.resp.GetArtifacts()))
+	header, err := archive.Next()
+	if err != nil || !strings.HasSuffix(header.Name, &quot;/app-release.apk&quot;) {
+		t.Fatalf(&quot;missing app-release.apk in result archive: %v, %v&quot;, header, err)
+	}
+	payload, err := io.ReadAll(archive)
+	if err != nil || string(payload) != &quot;simulation apk&quot; {
+		t.Fatalf(&quot;wrong APK fixture payload: %q, %v&quot;, payload, err)
+	}
+	event(&quot;client_completed&quot;, map[string]any{&quot;status&quot;: result.resp.GetStatus().String(), &quot;artifacts&quot;: len(artifacts), &quot;archive_bytes&quot;: len(result.resp.GetArtifacts()), &quot;verified_file&quot;: filepath.Base(header.Name), &quot;payload_matches&quot;: true})
+	worker, _ := coord.registry.Get(&quot;worker-a&quot;)
+	if !worker.OwnerBusy || worker.State == registry.WorkerStateUnhealthy || coord.circuitManager.IsOpen(&quot;worker-a&quot;) || coord.slowness.IsSlow(&quot;worker-a&quot;) {
+		t.Fatalf(&quot;invalid classification after handoff: %+v&quot;, worker)
+	}
+	event(&quot;classification&quot;, map[string]any{&quot;busy&quot;: worker.OwnerBusy, &quot;healthy&quot;: true, &quot;circuit_open&quot;: false, &quot;slow&quot;: false})
+	guard.Observe(40)
+	if guard.Busy() {
+		t.Fatal(&quot;worker remained busy after CPU dropped below its resume threshold&quot;)
+	}
+	if _, err := coord.ReportUsage(ctx, &amp;pb.WorkerUsageReport{WorkerId: &quot;worker-a&quot;, ForeignCpuPercent: 40}); err != nil {
+		t.Fatal(err)
+	}
+	if ids := coord.ownerBusyIDs(); len(ids) != 0 {
+		t.Fatalf(&quot;still marked busy after recovery: %v&quot;, ids)
+	}
+	event(&quot;cpu_sample&quot;, map[string]any{&quot;raw&quot;: 40, &quot;smoothed&quot;: guard.Foreign(), &quot;busy&quot;: guard.Busy()})
+	event(&quot;recovered&quot;, map[string]any{&quot;worker&quot;: &quot;A&quot;, &quot;avoided_workers&quot;: 0})
+}
+</code></pre></details>
+</section>
+<footer>Yêu cầu Go 1.26 trở lên và quyền mở socket loopback. Mã Go mô phỏng được nạp từ tệp tạm qua overlay.</footer>
+</main>
+</body>
+</html>
