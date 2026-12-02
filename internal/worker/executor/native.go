@@ -10,6 +10,7 @@ import (
 	"time"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/proctree"
 )
 
 // NativeExecutor executes compilation directly on the host system.
@@ -66,7 +67,7 @@ func (e *NativeExecutor) Execute(ctx context.Context, req *Request) (*Result, er
 	}
 
 	// Create command with context for timeout
-	cmd := exec.CommandContext(ctx, req.Compiler, args...)
+	cmd := proctree.CommandContext(ctx, req.Compiler, args...)
 	cmd.Dir = workDir
 
 	var stdout, stderr bytes.Buffer
