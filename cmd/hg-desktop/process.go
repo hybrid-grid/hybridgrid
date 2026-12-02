@@ -86,7 +86,7 @@ func (app *desktop) startLocked() error {
 	if app.cfg.Role == "worker" {
 		return app.spawn("hg-worker", "serve", "--coordinator", app.cfg.Coordinator, "--worker-id", app.cfg.WorkerID,
 			"--port", strconv.Itoa(app.ports.worker), "--http-port", strconv.Itoa(app.ports.metrics),
-			"--token", app.cfg.Token, "--require-lease", "--max-parallel", "1", "--local-usage-policy", "--limit-usage", strconv.Itoa(app.cfg.Limit),
+			"--token", app.cfg.Token, "--require-lease", "--max-parallel", "1",
 			"--deps-cache-dir", location("worker-deps"), "--project-store-dir", location("projects"))
 	}
 	err := app.spawn("hg-coord", "serve", "--grpc-port", strconv.Itoa(app.ports.coordinator), "--http-port", strconv.Itoa(app.ports.ops), "--token", app.cfg.ClusterToken, "--data-dir", location("coord"),

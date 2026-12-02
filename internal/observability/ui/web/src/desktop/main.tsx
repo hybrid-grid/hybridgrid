@@ -25,7 +25,6 @@ interface Settings {
   worker_id: string
   enabled: boolean
   resource_consent: boolean
-  limit_percent: number
   web_console: string
   cluster_port: number
 }
@@ -159,12 +158,7 @@ function ServicePanel({ config }: { config: Settings }) {
           <div hidden={!worker} className={worker ? 'grid gap-3 px-4 py-3' : 'hidden'}>
             <Field label={t('desktop.address')} name="coordinator" defaultValue={config.coordinator} required={worker} disabled={!worker} />
             <Field label={t('desktop.token')} name="token" defaultValue={config.token} required={worker} disabled={!worker} secret />
-            <div className="grid gap-1.5">
-              <label htmlFor="desktop-limit" className="text-[13px] font-medium">{t('settings.limitUsage')}</label>
-              <input id="desktop-limit" type="number" name="limit" className={`${fieldClass} font-mono`}
-                min="1" max="100" defaultValue={config.limit_percent} required={worker} disabled={!worker} aria-describedby="desktop-limit-help" />
-              <p id="desktop-limit-help" className={subtitle}>{t('desktop.limitNote')}</p>
-            </div>
+            <p className={subtitle}>{t('desktop.cpuPolicyNote')}</p>
           </div>
           {worker ? (
             <label className="flex items-start gap-2.5 bg-(--color-surface-inset) px-4 py-3 text-[13px]">

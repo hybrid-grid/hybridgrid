@@ -223,7 +223,6 @@ func (app *desktop) changeService(w http.ResponseWriter, r *http.Request) {
 			cfg.Coordinator = strings.TrimSpace(r.PostForm.Get("coordinator"))
 			cfg.Token = strings.TrimSpace(r.PostForm.Get("token"))
 			cfg.Consent = r.PostForm.Get("consent") == "on"
-			cfg.Limit, _ = strconv.Atoi(r.PostForm.Get("limit"))
 		}
 		cfg.Enabled = true
 	case "stop":

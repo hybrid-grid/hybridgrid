@@ -22,7 +22,6 @@ type settings struct {
 	WorkerID     string `json:"worker_id"`
 	Enabled      bool   `json:"enabled"`
 	Consent      bool   `json:"resource_consent"`
-	Limit        int    `json:"limit_percent"`
 }
 
 func randomKey() string {
@@ -32,7 +31,7 @@ func randomKey() string {
 }
 
 func loadSettings(dir string) (settings, error) {
-	cfg := settings{Role: "worker", Coordinator: "127.0.0.1:9000", Limit: 80}
+	cfg := settings{Role: "worker", Coordinator: "127.0.0.1:9000"}
 	raw, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return cfg, err
@@ -69,9 +68,6 @@ func (cfg settings) validate() error {
 	}
 	if strings.TrimSpace(cfg.Token) == "" {
 		return fmt.Errorf("enter the cluster token from your coordinator")
-	}
-	if cfg.Limit < 1 || cfg.Limit > 100 {
-		return fmt.Errorf("enter a CPU threshold between 1 and 100")
 	}
 	return nil
 }

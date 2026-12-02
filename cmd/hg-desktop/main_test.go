@@ -19,7 +19,7 @@ func TestService_RequiresConsentBeforePersistingWorker(t *testing.T) {
 	app := &desktop{dir: dir, cfg: cfg}
 	form := url.Values{
 		"action": {"start"}, "role": {"worker"}, "coordinator": {"127.0.0.1:9000"},
-		"token": {"fake-cluster-token"}, "limit": {"80"},
+		"token": {"fake-cluster-token"},
 	}
 	req := httptest.NewRequest(http.MethodPost, "http://127.0.0.1:8080/service", strings.NewReader(form.Encode()))
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")

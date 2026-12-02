@@ -32,10 +32,11 @@ builds.
   Copy its cluster token to provision workers. **Open Web Console**
   opens the desktop machine's dashboard over loopback.
 - To contribute a worker, choose **Worker** on the other machine, enter
-  the coordinator address and cluster token, set the CPU threshold,
-  select the resource-sharing checkbox and click **Enable service**.
-  The worker uses the local CPU threshold even when the cluster sets
-  a shared CPU policy. It runs one build task at a time. Its task list and usage chart come from coordinator
+  the coordinator address and cluster token, select the resource-sharing
+  checkbox and click **Enable service**. Set the CPU thresholds from
+  **Settings → Cluster scheduling** in the coordinator's Web Console.
+  The worker receives that policy on its next heartbeat and runs one
+  build task at a time. Its task list and usage chart come from coordinator
   telemetry.
 - Use **Disable service** before uninstalling to remove login startup and
   revoke worker consent. **Quit Hybrid-Grid** in the tray stops the current
