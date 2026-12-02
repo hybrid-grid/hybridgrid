@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // cargoLib is how cargo invokes rustc for a library crate.
@@ -228,5 +229,41 @@ func TestIsRustc(t *testing.T) {
 		if got := IsRustc(path); got != want {
 			t.Errorf("IsRustc(%q) = %v", path, got)
 		}
+	}
+}
+
+func TestTimeoutFromEnv(t *testing.T) {
+	tests := []struct {
+		env     string
+		want    time.Duration
+		wantErr bool
+	}{
+		{env: "", want: DefaultTimeout},
+		{env: "30m", want: 30 * time.Minute},
+		{env: " 2h ", want: 2 * time.Hour},
+		{env: "soon", want: DefaultTimeout, wantErr: true},
+		{env: "0s", want: DefaultTimeout, wantErr: true},
+		{env: "-5m", want: DefaultTimeout, wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.env, func(t *testing.T) {
+			t.Setenv(TimeoutEnv, tt.env)
+			got, err := TimeoutFromEnv()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("TimeoutFromEnv() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if got != tt.want {
+				t.Errorf("TimeoutFromEnv() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestDepsTimeoutDefault(t *testing.T) {
+	if got := (Deps{}).timeout(); got != DefaultTimeout {
+		t.Errorf("zero Deps timeout = %v, want %v", got, DefaultTimeout)
+	}
+	if got := (Deps{Timeout: time.Minute}).timeout(); got != time.Minute {
+		t.Errorf("timeout = %v, want 1m", got)
 	}
 }

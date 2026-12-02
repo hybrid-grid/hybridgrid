@@ -33,13 +33,47 @@ type Client interface {
 	Close() error
 }
 
+// DefaultTimeout is how long one crate may compile on a worker unless
+// TimeoutEnv says otherwise.
+const DefaultTimeout = 15 * time.Minute
+
+// TimeoutEnv sets how long one crate may compile on a worker (a Go
+// duration such as 30m); hgbuild.yaml's rustc_timeout sets it.
+const TimeoutEnv = "HG_RUSTC_TIMEOUT"
+
+// TimeoutFromEnv returns TimeoutEnv, or DefaultTimeout when it is unset.
+// A value that is not a positive duration is an error; the caller still
+// gets DefaultTimeout, so a typo never stops a cargo build.
+func TimeoutFromEnv() (time.Duration, error) {
+	value := strings.TrimSpace(os.Getenv(TimeoutEnv))
+	if value == "" {
+		return DefaultTimeout, nil
+	}
+	d, err := time.ParseDuration(value)
+	if err != nil || d <= 0 {
+		return DefaultTimeout, fmt.Errorf("invalid %s %q, using %v", TimeoutEnv, value, DefaultTimeout)
+	}
+	return d, nil
+}
+
 // Deps wires the wrapper to the coordinator.
 type Deps struct {
 	CoordinatorAddr func() string
 	NewClient       func(addr string) (Client, error)
+	// Timeout is how long one crate may compile on a worker (zero means
+	// DefaultTimeout). The client built by NewClient must wait longer:
+	// the inputs and the outputs also cross the network in that time.
+	Timeout time.Duration
 	// Verbose, when set, receives one line per crate saying where it
 	// compiled and why (HG_RUST_VERBOSE=1).
 	Verbose io.Writer
+}
+
+func (d Deps) timeout() time.Duration {
+	if d.Timeout > 0 {
+		return d.Timeout
+	}
+	return DefaultTimeout
 }
 
 // IsRustc reports whether path names a rustc binary, i.e. whether
@@ -186,7 +220,7 @@ func remoteCompile(ctx context.Context, deps Deps, rustc string, inv *invocation
 		TaskId:         taskid.NewTaskID(),
 		BuildId:        os.Getenv(taskid.BuildIDEnvVar),
 		BuildType:      pb.BuildType_BUILD_TYPE_RUST,
-		TimeoutSeconds: 900,
+		TimeoutSeconds: int32(deps.timeout().Seconds()),
 		Config: &pb.BuildRequest_RustConfig{RustConfig: &pb.RustConfig{
 			RustcArgs:    inv.remoteArgs(cwd, rustdist.RootPlaceholder),
 			Cwd:          cwd,

@@ -9,6 +9,7 @@ import (
 
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/buildtimeout"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/project"
+	"github.com/h3nr1-d14z/hybridgrid/internal/cli/rustwrap"
 )
 
 // resetClientGlobals restores hgbuild's option globals after a test.
@@ -26,7 +27,7 @@ func resetClientGlobals(t *testing.T) {
 		insecure, tlsCert, tlsKey, tlsCA = saved.insecure, saved.tlsCert, saved.tlsKey, saved.tlsCA
 		projectCfg = nil
 	})
-	for _, k := range []string{"HG_COORDINATOR", "HG_TOKEN", timeoutEnv, buildtimeout.Env, noDirectEnv, noFallbackEnv, "HG_VERBOSE", cacheDirEnv, noCacheEnv, cacheMaxMBEnv, cacheTTLHoursEnv} {
+	for _, k := range []string{"HG_COORDINATOR", "HG_TOKEN", timeoutEnv, buildtimeout.Env, rustwrap.TimeoutEnv, noDirectEnv, noFallbackEnv, "HG_VERBOSE", cacheDirEnv, noCacheEnv, cacheMaxMBEnv, cacheTTLHoursEnv} {
 		t.Setenv(k, "")
 		os.Unsetenv(k)
 	}
@@ -52,6 +53,7 @@ client:
   timeout: 45s
   compile_timeout: 7m
   build_timeout: 50m
+  rustc_timeout: 25m
   direct: false
   fallback: false
   verbose: true
@@ -84,6 +86,9 @@ func TestApplyProjectClient_FillsUnsetOptions(t *testing.T) {
 	}
 	if got := os.Getenv(buildtimeout.Env); got != "50m0s" {
 		t.Fatalf("build timeout not exported: %q", got)
+	}
+	if got := os.Getenv(rustwrap.TimeoutEnv); got != "25m0s" {
+		t.Fatalf("rustc timeout not exported: %q", got)
 	}
 	bc := clientBuildConfig()
 	if !bc.DisableCache || bc.CacheDir != filepath.Join(cfg.Dir, ".hgcache") || bc.CacheMaxSize != 512 || bc.CacheTTLHours != 12 {

@@ -7,6 +7,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
+	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -38,8 +41,12 @@ func stallRequest(t *testing.T, watch progress.Config) *Request {
 }
 
 func TestFlutterExecutor_GivesBackAStalledBuild(t *testing.T) {
-	// A frozen build: no output, no CPU, until killed.
-	fakeFlutterBuild(t, "sleep 60")
+	// Record the build's child PID without writing anything to its output.
+	pidFile := filepath.Join(t.TempDir(), "child.pid")
+	t.Setenv("HG_TEST_CHILD_PID", pidFile)
+	fakeFlutterBuild(t, `sleep 60 &
+printf '%s\n' "$!" > "$HG_TEST_CHILD_PID"
+wait`)
 	watch := progress.Config{StallAfter: time.Second, Interval: 50 * time.Millisecond}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
@@ -52,6 +59,23 @@ func TestFlutterExecutor_GivesBackAStalledBuild(t *testing.T) {
 	if elapsed := time.Since(start); elapsed > 10*time.Second {
 		t.Fatalf("stalled build took %v to be given back", elapsed)
 	}
+	data, err := os.ReadFile(pidFile)
+	if err != nil {
+		t.Fatalf("failed to read child PID: %v", err)
+	}
+	pid, err := strconv.Atoi(strings.TrimSpace(string(data)))
+	if err != nil || pid <= 0 {
+		t.Fatalf("invalid child PID %q: %v", data, err)
+	}
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if errors.Is(syscall.Kill(pid, 0), syscall.ESRCH) {
+			return
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	_ = syscall.Kill(pid, syscall.SIGKILL)
+	t.Fatalf("child %d survived the build give-back", pid)
 }
 
 func TestFlutterExecutor_SlowButTalkativeBuildIsNotStopped(t *testing.T) {

@@ -13,6 +13,7 @@ import (
 	"time"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/proctree"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/progress"
 )
 
@@ -86,7 +87,7 @@ func (e *UnityExecutor) Execute(ctx context.Context, req *Request) (*Result, err
 
 	buildCtx, stopBuild := context.WithCancelCause(execCtx)
 	defer stopBuild(nil)
-	cmd := exec.CommandContext(buildCtx, e.command, args...)
+	cmd := proctree.CommandContext(buildCtx, e.command, args...)
 	if unityConfig.DistributedIl2Cpp {
 		if req.TargetPlatform != pb.TargetPlatform_PLATFORM_LINUX || unityConfig.ScriptingBackend != "il2cpp" || req.CoordinatorAddr == "" {
 			return nil, fmt.Errorf("distributed build requires a coordinator and Linux IL2CPP")
@@ -115,7 +116,7 @@ func (e *UnityExecutor) Execute(ctx context.Context, req *Request) (*Result, err
 				return nil, fmt.Errorf("unity editor %q is not installed", version)
 			}
 		}
-		cmd = exec.CommandContext(buildCtx, launcher, append([]string{editor}, args...)...)
+		cmd = proctree.CommandContext(buildCtx, launcher, append([]string{editor}, args...)...)
 		cmd.Env = append(os.Environ(), "HG_COORDINATOR="+req.CoordinatorAddr, "HG_BUILD_ID="+req.BuildID, "HG_NO_FALLBACK=1")
 	}
 	cmd.Dir = workDir

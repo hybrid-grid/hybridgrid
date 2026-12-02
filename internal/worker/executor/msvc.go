@@ -16,6 +16,7 @@ import (
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/capability"
 	"github.com/h3nr1-d14z/hybridgrid/internal/compiler"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/proctree"
 )
 
 // MSVCExecutor executes compilation using Microsoft Visual C++ (cl.exe).
@@ -126,7 +127,7 @@ func (e *MSVCExecutor) Execute(ctx context.Context, req *Request) (*Result, erro
 	}
 
 	// Create command with context for timeout
-	cmd := exec.CommandContext(ctx, e.clExePath, args...)
+	cmd := proctree.CommandContext(ctx, e.clExePath, args...)
 	cmd.Dir = workDir
 	cmd.Env = e.env
 

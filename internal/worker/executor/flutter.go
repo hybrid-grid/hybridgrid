@@ -20,6 +20,7 @@ import (
 	"github.com/rs/zerolog/log"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/proctree"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/progress"
 )
 
@@ -169,7 +170,7 @@ func (e *FlutterExecutor) Execute(ctx context.Context, req *Request) (*Result, e
 	args := buildFlutterArgs(outputType, modeFlag, flutterConfig)
 	buildCtx, stopBuild := context.WithCancelCause(execCtx)
 	defer stopBuild(nil)
-	cmd := exec.CommandContext(buildCtx, e.command, args...)
+	cmd := proctree.CommandContext(buildCtx, e.command, args...)
 	cmd.Dir = workDir
 	cmd.Env = e.buildEnv()
 
@@ -229,7 +230,7 @@ func (e *FlutterExecutor) Execute(ctx context.Context, req *Request) (*Result, e
 func runFlutterPubGet(ctx context.Context, watch progress.Config, flutterCmd, workDir string, env []string, stdout, stderr *limitedBuffer) error {
 	ctx, stop := context.WithCancelCause(ctx)
 	defer stop(nil)
-	cmd := exec.CommandContext(ctx, flutterCmd, "pub", "get")
+	cmd := proctree.CommandContext(ctx, flutterCmd, "pub", "get")
 	cmd.Dir = workDir
 	cmd.Stdout = stdout
 	cmd.Stderr = stderr

@@ -15,6 +15,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/build"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/buildtimeout"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/project"
+	"github.com/h3nr1-d14z/hybridgrid/internal/cli/rustwrap"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
 )
 
@@ -117,6 +118,9 @@ func applyProjectClient(changed func(flag string) bool, cfg *project.Config) {
 	}
 	if c.BuildTimeout > 0 {
 		setenv(buildtimeout.Env, time.Duration(c.BuildTimeout).String())
+	}
+	if c.RustcTimeout > 0 {
+		setenv(rustwrap.TimeoutEnv, time.Duration(c.RustcTimeout).String())
 	}
 	if c.Direct != nil && unset("direct", noDirectEnv) {
 		direct = *c.Direct
