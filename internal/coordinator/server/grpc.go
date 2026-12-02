@@ -20,6 +20,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/resilience"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/scheduler"
+	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/slowness"
 	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/interceptors"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/metrics"
 	"github.com/h3nr1-d14z/hybridgrid/internal/observability/tracing"
@@ -107,6 +108,10 @@ type Config struct {
 	// SchedulerPluginTimeout bounds each plugin Select call. Default
 	// 50ms when zero.
 	SchedulerPluginTimeout time.Duration
+	// SlowRatio is how many times slower than its own usual speed a worker
+	// must run before new work avoids it (internal/coordinator/slowness).
+	// Zero or negative disables slow-worker detection.
+	SlowRatio float64
 }
 
 // DefaultConfig returns sensible defaults.
@@ -130,6 +135,7 @@ func DefaultConfig() Config {
 		EwmaAlphaValue:    0.2,
 
 		DispatchQueueTimeout: 30 * time.Second,
+		SlowRatio:            slowness.DefaultConfig().Ratio,
 	}
 }
 
@@ -309,6 +315,7 @@ type Server struct {
 	scheduler       scheduler.Scheduler
 	schedulerView   *excludingRegistry // registry view the scheduler reads; hides failed, toolchain-mismatched and quarantined workers (nil without New)
 	quarantine      *workerQuarantine  // workers repeatedly failing compiles that others complete
+	slowness        *slowness.Tracker  // workers running well below their usual speed; nil disables
 	schedulerParams string
 	circuitManager  *resilience.CircuitManager
 	eventNotifier   EventNotifier
@@ -461,6 +468,7 @@ func New(cfg Config) *Server {
 		unityCache:      make(map[string]*unityCacheEntry),
 		dispatchCh:      make(chan *dispatchRequest, dispatchQueueSize),
 		dispatchSignal:  make(chan struct{}),
+		slowness:        newSlownessTracker(cfg.SlowRatio),
 	}
 	if cfg.BuilderCacheDir != "" {
 		// 512MB / 30 days mirrors the CLI cache defaults; builder

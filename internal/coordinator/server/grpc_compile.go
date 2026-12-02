@@ -96,6 +96,7 @@ func (s *Server) compile(ctx context.Context, req *pb.CompileRequest, sizes sour
 	}
 
 	success := s.settleWorker(st)
+	s.observeCompile(st)
 	if !st.rewarded {
 		s.recordSchedulerReward(st, success)
 	}

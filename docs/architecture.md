@@ -65,6 +65,7 @@ Central orchestrator managing workers and task distribution.
 | Registry | Tracks connected workers, capabilities, health |
 | Scheduler | P2C algorithm for optimal worker selection |
 | Circuit Breakers | Per-worker failure isolation |
+| Slow-worker detection | Routes new work around a worker running well below its usual speed |
 | Metrics | Prometheus counters, gauges, histograms |
 | Dashboard | Real-time WebSocket-based web UI |
 | mDNS Browser | Auto-discovers workers on LAN |
@@ -237,6 +238,34 @@ score += 20  if lan_source
                                 └──────────┘
 ```
 
+### Slow Workers
+
+A circuit breaker reacts to workers that fail. A worker that still answers
+but has become slow (its owner started a heavy job, it is swapping or
+throttled) is handled by `internal/coordinator/slowness`:
+
+- Each completed compile is scored as its compile time over the cluster's
+  median for compiles of the same size (sizes within a factor of two).
+- Per worker, a fast EWMA of that score tracks its current speed and a slow
+  EWMA its usual speed. The worker is slow while current / usual reaches
+  `--slow-ratio` (default 3, `0` disables). A machine that is always slower
+  is not slow in this sense: weighing capacity is the scheduler's job.
+- An attempt abandoned after far longer than comparable compiles (timed
+  out, or its client gave up) and a project build that hit its timeout also
+  count as slowness.
+- New work avoids slow workers whichever `--scheduler` runs, and project
+  builds avoid them too. The avoidance is soft: if only slow workers can
+  take a task, one of them gets it. A slow worker gets work again after a
+  minute without new evidence, and its next results clear or renew the
+  verdict.
+- The task log records `expected_compile_ms`, `worker_slow_factor` and
+  `worker_slow` for tuning.
+
+The approach follows the straggler literature: judge a task against its
+normal duration rather than a fixed timeout (LATE, OSDI'08; Mantri,
+OSDI'10) and avoid struggling nodes rather than piling work on them
+(Wrangler, SoCC'14).
+
 ### Retry with Exponential Backoff
 
 ```
@@ -300,6 +329,7 @@ hybridgrid/
 │   │   ├── registry/      # Worker registry
 │   │   ├── resilience/    # Circuit breaker, retry
 │   │   ├── scheduler/     # P2C scheduler
+│   │   ├── slowness/      # Slow-worker detection
 │   │   └── server/        # gRPC server
 │   ├── discovery/
 │   │   └── mdns/          # mDNS discovery

@@ -76,6 +76,13 @@ type TaskLogRecord struct {
 	Success            bool   `json:"success"`
 	ExitCode           int32  `json:"exit_code"`
 	FromCache          bool   `json:"from_cache"`
+	// ExpectedCompileMs is the cluster's median compile time for tasks of
+	// this size (0 until enough are known), and WorkerSlowFactor how many
+	// times slower than its usual speed the worker ran (0 before it has a
+	// baseline); see internal/coordinator/slowness.
+	ExpectedCompileMs int64   `json:"expected_compile_ms,omitempty"`
+	WorkerSlowFactor  float64 `json:"worker_slow_factor,omitempty"`
+	WorkerSlow        bool    `json:"worker_slow,omitempty"`
 
 	LinUCBCandidates []scheduler.CandidateDiag `json:"linucb_candidates,omitempty"`
 	RewardOffset     float64                   `json:"reward_offset,omitempty"`

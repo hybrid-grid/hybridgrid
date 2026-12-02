@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"os"
 	"os/signal"
 	"path/filepath"
@@ -95,6 +96,7 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			persistLearner, _ := cmd.Flags().GetBool("persist-learner")
 			resultCacheMaxMB, _ := cmd.Flags().GetInt64("result-cache-max-mb")
 			dispatchQueueTimeout, _ := cmd.Flags().GetDuration("dispatch-queue-timeout")
+			slowRatio, _ := cmd.Flags().GetFloat64("slow-ratio")
 			heartbeatTTL, _ := cmd.Flags().GetDuration("heartbeat-ttl")
 			if heartbeatTTL < 3*time.Second {
 				return fmt.Errorf("--heartbeat-ttl must be at least 3s, got %v", heartbeatTTL)
@@ -127,6 +129,9 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			}
 			if requestTimeout <= 0 {
 				return fmt.Errorf("invalid --request-timeout %v; must be positive", requestTimeout)
+			}
+			if math.IsNaN(slowRatio) || (slowRatio > 0 && slowRatio < 1.5) {
+				return fmt.Errorf("invalid --slow-ratio %v; must be 0 (off) or at least 1.5", slowRatio)
 			}
 			if schedulerType == "external" && schedulerPluginAddr == "" {
 				return fmt.Errorf("--scheduler=external requires --scheduler-plugin-addr")
@@ -234,6 +239,7 @@ It manages worker registration, task scheduling, and provides the dashboard.`,
 			cfg.SizeThreshold = sizeThreshold
 			cfg.TaskLogPath = taskLogPath
 			cfg.DispatchQueueTimeout = dispatchQueueTimeout
+			cfg.SlowRatio = slowRatio
 			cfg.BuilderCacheDir = builderCacheDir
 			cfg.EpsilonValue = epsilonValue
 			cfg.AlphaValue = alphaValue
@@ -554,6 +560,7 @@ func registerServeFlags(cmd *cobra.Command) {
 	cmd.Flags().Bool("diag-candidates", false, "Record per-candidate score decomposition for LinUCB schedulers")
 	cmd.Flags().Duration("heartbeat-ttl", 20*time.Second, "A worker silent for this long is taken out of scheduling; workers report every third of it")
 	cmd.Flags().Duration("dispatch-queue-timeout", 30*time.Second, "How long an over-capacity compile waits in the dispatch queue before failing (0 disables queueing)")
+	cmd.Flags().Float64("slow-ratio", 3, "Avoid a worker running this many times slower than its own usual speed, e.g. while its owner runs a heavy job (0 disables)")
 	cmd.Flags().String("tls-cert", "", "Path to TLS certificate file (PEM format)")
 	cmd.Flags().String("tls-key", "", "Path to TLS private key file (PEM format)")
 	cmd.Flags().String("tls-ca", "", "Path to CA certificate for client verification (mTLS)")

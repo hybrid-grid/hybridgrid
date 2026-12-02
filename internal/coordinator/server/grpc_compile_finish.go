@@ -107,6 +107,7 @@ func (s *Server) logTaskCompleted(st *compileRun, success bool, totalDuration ti
 		compileTimeMs = resp.CompilationTimeMs
 		exitCode = resp.ExitCode
 	}
+	expected, _, _ := s.slowness.Expected(slowClassCompile, st.sizes.total())
 	s.taskLogger.Log(&TaskLogRecord{
 		TS:                          time.Now().UTC(),
 		Event:                       "task_completed",
@@ -144,6 +145,9 @@ func (s *Server) logTaskCompleted(st *compileRun, success bool, totalDuration ti
 		Success:                     success,
 		ExitCode:                    exitCode,
 		FromCache:                   false,
+		ExpectedCompileMs:           expected.Milliseconds(),
+		WorkerSlowFactor:            s.slowness.Factor(worker.ID),
+		WorkerSlow:                  s.slowness.IsSlow(worker.ID),
 		QValueAtDispatch:            st.dispatchInfo.QValueAtDispatch,
 		WasExploration:              st.dispatchInfo.WasExploration,
 	})

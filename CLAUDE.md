@@ -79,6 +79,7 @@ the project travels as one archive through the coordinator (`projectsync.BuildVi
 | `config` | Viper-based configuration (`XxxConfig` structs) |
 | `coordinator/registry` | Worker registration/heartbeats |
 | `coordinator/scheduler` | P2C scheduling, capability matching |
+| `coordinator/slowness` | Detects workers running well below their usual speed; dispatch avoids them softly (`--slow-ratio`) |
 | `coordinator/resilience` | Circuit breaker (`gobreaker`) / retry (`backoff/v4`) integration |
 | `coordinator/metrics` | Prometheus instrumentation |
 | `coordinator/opshttp` | Coordinator HTTP endpoints (dashboard, `/health`, `/api/v1/workers`) |
