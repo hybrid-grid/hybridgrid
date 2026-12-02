@@ -10,6 +10,7 @@ import (
 	"time"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/cli/buildtimeout"
 	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
 
@@ -154,5 +155,69 @@ func TestFlutterCLI_LeavesOutputDirOutOfTheProject(t *testing.T) {
 	}
 	if strings.Join(sent, ",") != "lib/main.dart,pubspec.yaml" {
 		t.Fatalf("sent %v; the output dir and build/ must stay out", sent)
+	}
+}
+
+// TestFlutterCLI_BuildTimeout checks the build timeout reaches the request
+// and the client waits long enough for a build that uses all of it.
+func TestFlutterCLI_BuildTimeout(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		env  string
+		want time.Duration
+	}{
+		{name: "default", want: 20 * time.Minute},
+		{name: "env", env: "45m", want: 45 * time.Minute},
+		{name: "flag wins over env", args: []string{"--build-timeout", "1h"}, env: "45m", want: time.Hour},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(buildtimeout.Env, tt.env)
+			client := &fakeClient{}
+			var clientTimeout time.Duration
+			cmd := NewCommand(Dependencies{
+				CoordinatorAddr: func() string { return "coordinator:9000" },
+				NewClient: func(_ string, timeout time.Duration) (BuildClient, error) {
+					clientTimeout = timeout
+					return client, nil
+				},
+				BuildTimeout: 20 * time.Minute,
+			})
+			projectDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(projectDir, "pubspec.yaml"), []byte("name: demo\n"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs(append([]string{"build", "apk", "--project", projectDir}, tt.args...))
+			if err := cmd.Execute(); err != nil {
+				t.Fatalf("command failed: %v", err)
+			}
+			if got := time.Duration(client.lastRequest.GetTimeoutSeconds()) * time.Second; got != tt.want {
+				t.Errorf("request timeout = %v, want %v", got, tt.want)
+			}
+			if want := buildtimeout.Wait(tt.want); clientTimeout != want {
+				t.Errorf("client timeout = %v, want %v", clientTimeout, want)
+			}
+		})
+	}
+}
+
+func TestFlutterCLI_InvalidBuildTimeout(t *testing.T) {
+	t.Setenv(buildtimeout.Env, "soon")
+	cmd := NewCommand(Dependencies{
+		CoordinatorAddr: func() string { return "coordinator:9000" },
+		NewClient: func(string, time.Duration) (BuildClient, error) {
+			t.Fatal("client created despite an invalid timeout")
+			return nil, nil
+		},
+		BuildTimeout: 20 * time.Minute,
+	})
+	cmd.SetOut(io.Discard)
+	cmd.SetErr(io.Discard)
+	cmd.SetArgs([]string{"build", "apk", "--project", t.TempDir()})
+	if err := cmd.Execute(); err == nil || !strings.Contains(err.Error(), buildtimeout.Env) {
+		t.Fatalf("err = %v, want an %s error", err, buildtimeout.Env)
 	}
 }

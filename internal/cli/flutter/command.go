@@ -11,6 +11,7 @@ import (
 	"github.com/spf13/cobra"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/cli/buildtimeout"
 	"github.com/h3nr1-d14z/hybridgrid/internal/cli/taskid"
 	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
@@ -71,6 +72,7 @@ func newBuildTargetCmd(outputType string, deps Dependencies) *cobra.Command {
 		outputDir   string
 		distribute  bool
 		abis        []string
+		timeout     time.Duration
 	)
 
 	cmd := &cobra.Command{
@@ -93,6 +95,11 @@ func newBuildTargetCmd(outputType string, deps Dependencies) *cobra.Command {
 			}
 
 			mode, err := normalizeBuildMode(buildMode)
+			if err != nil {
+				return err
+			}
+
+			deps, err := withBuildTimeout(deps, timeout, cmd.Flags().Changed(buildtimeout.FlagName))
 			if err != nil {
 				return err
 			}
@@ -130,6 +137,7 @@ func newBuildTargetCmd(outputType string, deps Dependencies) *cobra.Command {
 	cmd.Flags().StringVar(&buildMode, "build-mode", defaultBuildMode, "build mode (debug, profile, release)")
 	cmd.Flags().StringVar(&flavor, "flavor", "", "build flavor")
 	cmd.Flags().StringVarP(&outputDir, "output", "o", "", "write the built APK/AAB files into this directory")
+	cmd.Flags().DurationVar(&timeout, buildtimeout.FlagName, deps.BuildTimeout, "how long the build may run on a worker (env "+buildtimeout.Env+")")
 	if outputType == outputAPK {
 		cmd.Flags().BoolVar(&distribute, "distribute-abis", false, "build each ABI as its own task, in parallel on different workers (one APK per ABI)")
 		cmd.Flags().StringSliceVar(&abis, "abis", nil, "ABIs for --distribute-abis: arm64, arm, x64 (default all three)")
@@ -200,6 +208,18 @@ func formatBuildMode(outputType, buildMode string) (string, error) {
 	}
 
 	return fmt.Sprintf("%s-%s", outputType, mode), nil
+}
+
+// withBuildTimeout sets the build timeout from the flag or the environment
+// and makes the client wait long enough for a build that uses all of it.
+func withBuildTimeout(deps Dependencies, flag time.Duration, flagSet bool) (Dependencies, error) {
+	build, err := buildtimeout.Resolve(flag, flagSet, deps.BuildTimeout)
+	if err != nil {
+		return deps, err
+	}
+	deps.BuildTimeout = build
+	deps.RequestTimeout = buildtimeout.Wait(build)
+	return deps, nil
 }
 
 // connect resolves the coordinator and opens a build client.

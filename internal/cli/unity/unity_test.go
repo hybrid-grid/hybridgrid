@@ -10,6 +10,7 @@ import (
 	"time"
 
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
+	"github.com/h3nr1-d14z/hybridgrid/internal/cli/buildtimeout"
 	"github.com/h3nr1-d14z/hybridgrid/internal/projectsync"
 )
 
@@ -283,6 +284,53 @@ func TestUnityCLI_DistributedIL2CPP(t *testing.T) {
 			cfg := client.lastRequest.GetUnityConfig()
 			if !cfg.GetDistributedIl2Cpp() || cfg.GetScriptingBackend() != "il2cpp" {
 				t.Fatalf("unexpected config %v", cfg)
+			}
+		})
+	}
+}
+
+// TestUnityCLI_BuildTimeout checks the build timeout reaches the request
+// and the client waits longer than the worker may run (it used to wait
+// 25 minutes for a 30-minute build).
+func TestUnityCLI_BuildTimeout(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		env  string
+		want time.Duration
+	}{
+		{name: "default", want: 30 * time.Minute},
+		{name: "env", env: "90m", want: 90 * time.Minute},
+		{name: "flag wins over env", args: []string{"--build-timeout", "40m"}, env: "90m", want: 40 * time.Minute},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv(buildtimeout.Env, tt.env)
+			client := &fakeClient{}
+			var clientTimeout time.Duration
+			cmd := NewCommand(Dependencies{
+				CoordinatorAddr: func() string { return "coordinator:9000" },
+				NewClient: func(_ string, timeout time.Duration) (BuildClient, error) {
+					clientTimeout = timeout
+					return client, nil
+				},
+				BuildTimeout: 30 * time.Minute,
+			})
+			projectDir := t.TempDir()
+			if err := os.WriteFile(filepath.Join(projectDir, "ProjectSettings.asset"), []byte("player settings"), 0644); err != nil {
+				t.Fatal(err)
+			}
+			cmd.SetOut(io.Discard)
+			cmd.SetErr(io.Discard)
+			cmd.SetArgs(append([]string{"build", "android", "--project", projectDir, "--build-method", "BuildScript.Build"}, tt.args...))
+			if err := cmd.Execute(); err != nil {
+				t.Fatalf("command failed: %v", err)
+			}
+			if got := time.Duration(client.lastRequest.GetTimeoutSeconds()) * time.Second; got != tt.want {
+				t.Errorf("request timeout = %v, want %v", got, tt.want)
+			}
+			if clientTimeout <= tt.want {
+				t.Errorf("client timeout = %v, want more than the %v build timeout", clientTimeout, tt.want)
 			}
 		})
 	}
