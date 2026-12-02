@@ -164,7 +164,7 @@ func (s *workerService) Execute(args []string, r <-chan svc.ChangeRequest, chang
 	})
 
 	// Live CPU/memory for the dashboard's per-worker charts.
-	go runUsageReporter(cli, regReq.GetCapabilities().GetWorkerId(), s.token, defaultUsageInterval, stopHeartbeat)
+	go runUsageReporter(cli, regReq.GetCapabilities().GetWorkerId(), s.token, defaultUsageInterval, nil, stopHeartbeat)
 
 	changes <- svc.Status{State: svc.Running, Accepts: cmdsAccepted}
 

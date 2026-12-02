@@ -117,6 +117,9 @@ func (s *Server) RunBuild(stream pb.BuildService_RunBuildServer) error {
 		log.Warn().Err(err).Str("task_id", req.GetTaskId()).Msg("Project build rejected: no valid lease")
 		return status.Error(codes.PermissionDenied, "no valid lease for this worker")
 	}
+	if err := s.checkBuildCapacity(); err != nil {
+		return err
+	}
 	files, err := s.checkManifest(open.GetManifest())
 	if err != nil {
 		return err

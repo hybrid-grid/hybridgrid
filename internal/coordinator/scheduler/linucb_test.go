@@ -7,6 +7,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -497,4 +498,23 @@ func TestLinUCB_TotalDispatchesCountsFastPath(t *testing.T) {
 		require.NoError(t, err)
 	}
 	assert.Equal(t, int64(3), atomic.LoadInt64(&s.totalDispatches))
+}
+
+// TestLinUCB_OwnerCPUFeature: feature [12] carries the CPU share the
+// worker's owner uses, clamped to [0, 1].
+func TestLinUCB_OwnerCPUFeature(t *testing.T) {
+	s := NewLinUCBScheduler(LinUCBConfig{})
+	for _, tt := range []struct{ foreign, want float64 }{
+		{0, 0}, {37.5, 0.375}, {100, 1}, {250, 1}, {-3, 0}, {math.NaN(), 0},
+	} {
+		w := &registry.WorkerInfo{ID: "w", ForeignCPUPercent: tt.foreign, UsageAt: time.Now(), Capabilities: &pb.WorkerCapabilities{}}
+		x := s.featureVector(w, pb.Architecture_ARCH_X86_64, TaskContext{})
+		if got := x.AtVec(12); got != tt.want {
+			t.Errorf("foreign %v%%: feature [12] = %v, want %v", tt.foreign, got, tt.want)
+		}
+	}
+	stale := &registry.WorkerInfo{ForeignCPUPercent: 90, UsageAt: time.Now().Add(-time.Minute)}
+	if got := ownerCPUFeature(stale); got != 0 {
+		t.Errorf("expired CPU usage produced feature %v, want 0", got)
+	}
 }

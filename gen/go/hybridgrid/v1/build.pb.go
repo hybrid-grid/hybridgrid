@@ -4723,8 +4723,14 @@ type WorkerUsageReport struct {
 	MemoryTotalBytes uint64                 `protobuf:"varint,5,opt,name=memory_total_bytes,json=memoryTotalBytes,proto3" json:"memory_total_bytes,omitempty"`
 	Load1            float64                `protobuf:"fixed64,6,opt,name=load1,proto3" json:"load1,omitempty"` // 1-minute load average; 0 if unsupported
 	SampledAtMs      int64                  `protobuf:"varint,7,opt,name=sampled_at_ms,json=sampledAtMs,proto3" json:"sampled_at_ms,omitempty"`
-	unknownFields    protoimpl.UnknownFields
-	sizeCache        protoimpl.SizeCache
+	// What everything but this worker and the processes it started uses,
+	// 0..100: the machine owner's own work.
+	ForeignCpuPercent float64 `protobuf:"fixed64,8,opt,name=foreign_cpu_percent,json=foreignCpuPercent,proto3" json:"foreign_cpu_percent,omitempty"`
+	// The owner's use is over the worker's --limit-usage: the worker refuses
+	// new work until it falls below the resume threshold.
+	OwnerBusy     bool `protobuf:"varint,9,opt,name=owner_busy,json=ownerBusy,proto3" json:"owner_busy,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
 }
 
 func (x *WorkerUsageReport) Reset() {
@@ -4804,6 +4810,20 @@ func (x *WorkerUsageReport) GetSampledAtMs() int64 {
 		return x.SampledAtMs
 	}
 	return 0
+}
+
+func (x *WorkerUsageReport) GetForeignCpuPercent() float64 {
+	if x != nil {
+		return x.ForeignCpuPercent
+	}
+	return 0
+}
+
+func (x *WorkerUsageReport) GetOwnerBusy() bool {
+	if x != nil {
+		return x.OwnerBusy
+	}
+	return false
 }
 
 type ReportUsageResponse struct {
@@ -5736,7 +5756,7 @@ const file_hybridgrid_v1_build_proto_rawDesc = "" +
 	"\x17WorkersForBuildResponse\x12\x1d\n" +
 	"\n" +
 	"worker_ids\x18\x01 \x03(\tR\tworkerIds\x12'\n" +
-	"\x0favailable_count\x18\x02 \x01(\x05R\x0eavailableCount\"\x84\x02\n" +
+	"\x0favailable_count\x18\x02 \x01(\x05R\x0eavailableCount\"\xd3\x02\n" +
 	"\x11WorkerUsageReport\x12\x1b\n" +
 	"\tworker_id\x18\x01 \x01(\tR\bworkerId\x12\x1d\n" +
 	"\n" +
@@ -5746,7 +5766,10 @@ const file_hybridgrid_v1_build_proto_rawDesc = "" +
 	"\x11memory_used_bytes\x18\x04 \x01(\x04R\x0fmemoryUsedBytes\x12,\n" +
 	"\x12memory_total_bytes\x18\x05 \x01(\x04R\x10memoryTotalBytes\x12\x14\n" +
 	"\x05load1\x18\x06 \x01(\x01R\x05load1\x12\"\n" +
-	"\rsampled_at_ms\x18\a \x01(\x03R\vsampledAtMs\"1\n" +
+	"\rsampled_at_ms\x18\a \x01(\x03R\vsampledAtMs\x12.\n" +
+	"\x13foreign_cpu_percent\x18\b \x01(\x01R\x11foreignCpuPercent\x12\x1d\n" +
+	"\n" +
+	"owner_busy\x18\t \x01(\bR\townerBusy\"1\n" +
 	"\x13ReportUsageResponse\x12\x1a\n" +
 	"\baccepted\x18\x01 \x01(\bR\baccepted\"\x90\x01\n" +
 	"\rArtifactChunk\x12\x19\n" +

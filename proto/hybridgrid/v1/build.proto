@@ -744,6 +744,12 @@ message WorkerUsageReport {
   uint64 memory_total_bytes = 5;
   double load1 = 6;                 // 1-minute load average; 0 if unsupported
   int64 sampled_at_ms = 7;
+  // What everything but this worker and the processes it started uses,
+  // 0..100: the machine owner's own work.
+  double foreign_cpu_percent = 8;
+  // The owner's use is over the worker's --limit-usage: the worker refuses
+  // new work until it falls below the resume threshold.
+  bool owner_busy = 9;
 }
 
 message ReportUsageResponse {

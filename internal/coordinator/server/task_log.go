@@ -83,6 +83,9 @@ type TaskLogRecord struct {
 	ExpectedCompileMs int64   `json:"expected_compile_ms,omitempty"`
 	WorkerSlowFactor  float64 `json:"worker_slow_factor,omitempty"`
 	WorkerSlow        bool    `json:"worker_slow,omitempty"`
+	// WorkerForeignCPUPercent is the CPU share the worker's owner used, as
+	// last reported (internal/worker/ownerguard).
+	WorkerForeignCPUPercent float64 `json:"worker_foreign_cpu_percent,omitempty"`
 
 	LinUCBCandidates []scheduler.CandidateDiag `json:"linucb_candidates,omitempty"`
 	RewardOffset     float64                   `json:"reward_offset,omitempty"`

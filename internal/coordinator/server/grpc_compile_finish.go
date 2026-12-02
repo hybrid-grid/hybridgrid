@@ -148,6 +148,7 @@ func (s *Server) logTaskCompleted(st *compileRun, success bool, totalDuration ti
 		ExpectedCompileMs:           expected.Milliseconds(),
 		WorkerSlowFactor:            s.slowness.Factor(worker.ID),
 		WorkerSlow:                  s.slowness.IsSlow(worker.ID),
+		WorkerForeignCPUPercent:     worker.RecentForeignCPUPercent(st.dispatchTS),
 		QValueAtDispatch:            st.dispatchInfo.QValueAtDispatch,
 		WasExploration:              st.dispatchInfo.WasExploration,
 	})

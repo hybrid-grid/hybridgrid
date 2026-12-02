@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"net"
 	"net/http"
 	"os"
@@ -29,6 +30,7 @@ import (
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/builders"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/executor"
 	"github.com/h3nr1-d14z/hybridgrid/internal/worker/heartbeat"
+	"github.com/h3nr1-d14z/hybridgrid/internal/worker/ownerguard"
 	workerserver "github.com/h3nr1-d14z/hybridgrid/internal/worker/server"
 )
 
@@ -179,6 +181,26 @@ It executes build tasks received from the coordinator.`,
 			cfg.Port = port
 			cfg.MaxConcurrent = maxParallel
 			cfg.BuildStallTimeout, _ = cmd.Flags().GetDuration("build-stall-timeout")
+			limitUsage, _ := cmd.Flags().GetFloat64("limit-usage")
+			resumeUsage, _ := cmd.Flags().GetFloat64("resume-usage")
+			yieldAfter, _ := cmd.Flags().GetDuration("yield-after")
+			if math.IsNaN(limitUsage) || limitUsage < 0 || limitUsage > 100 {
+				return fmt.Errorf("--limit-usage must be in [0, 100]")
+			}
+			if math.IsNaN(resumeUsage) || resumeUsage < 0 || (resumeUsage != 0 && resumeUsage >= limitUsage) {
+				return fmt.Errorf("--resume-usage must be zero (automatic) or positive and below --limit-usage")
+			}
+			if yieldAfter < 0 {
+				return fmt.Errorf("--yield-after must be nonnegative")
+			}
+			cfg.OwnerGuard = ownerguard.New(ownerguard.Config{Limit: limitUsage, Resume: resumeUsage, YieldAfter: yieldAfter})
+			cfg.OwnerGuard.OnChange(func(busy bool, foreign float64) {
+				if busy {
+					log.Warn().Float64("other_cpu_percent", foreign).Msg("The machine's owner needs it: refusing new work")
+					return
+				}
+				log.Info().Float64("other_cpu_percent", foreign).Msg("The machine is free again: accepting work")
+			})
 			if requireLease && token == "" {
 				return fmt.Errorf("--require-lease needs --token: leases are signed with the cluster token")
 			}
@@ -397,7 +419,7 @@ It executes build tasks received from the coordinator.`,
 			})
 
 			// Live CPU/memory for the dashboard's per-worker charts.
-			go runUsageReporter(cli, workerID, token, usageInterval, stopHeartbeatCh)
+			go runUsageReporter(cli, workerID, token, usageInterval, cfg.OwnerGuard, stopHeartbeatCh)
 
 			select {
 			case sig := <-sigCh:
@@ -425,6 +447,9 @@ It executes build tasks received from the coordinator.`,
 	serveCmd.Flags().String("advertise-address", "", "Address to advertise to coordinator (default: hostname:port)")
 	serveCmd.Flags().String("token", "", "Authentication token")
 	serveCmd.Flags().Int("max-parallel", 0, "Max parallel tasks (0 = auto)")
+	serveCmd.Flags().Float64("limit-usage", 0, "Refuse new work while other programs (the machine owner's) use this percent of the CPU or more, e.g. 80 (0 disables)")
+	serveCmd.Flags().Float64("resume-usage", 0, "Accept work again below this CPU percentage (0 = limit minus 15 points, with a floor of half the limit)")
+	serveCmd.Flags().Duration("yield-after", 2*time.Minute, "Give a running Flutter/Unity build back once the owner has needed the machine this long, with --limit-usage (0 never)")
 	serveCmd.Flags().Duration("build-stall-timeout", 5*time.Minute, "Give a Flutter/Unity build back to the coordinator, to re-run elsewhere, after this long without output or CPU use (0 disables)")
 	serveCmd.Flags().Duration("discovery-timeout", 10*time.Second, "mDNS discovery timeout")
 	serveCmd.Flags().String("tls-cert", "", "Path to TLS certificate file (PEM format)")
