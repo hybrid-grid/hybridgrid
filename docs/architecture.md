@@ -289,6 +289,22 @@ is hedged (Dean & Barroso, "The Tail at Scale", CACM 2013):
   of the cores. Without a free slot the worker is left to finish. Windows
   does not hedge yet.
 
+### Stalled Project Builds
+
+Flutter and Unity builds run for minutes, so neither the compile reference
+nor hedging fits them. Their worker watches them instead
+(`internal/worker/progress`):
+
+- Progress is output (stdout/stderr, and Unity's `-logFile`) or CPU use of
+  the build's process tree (at least 5% of a core over 10 s). A slow but
+  working build always shows one of them; a frozen one (deadlock, a dead
+  network peer, a stopped process) shows neither.
+- After `--build-stall-timeout` (default 5m, `0` disables) without
+  progress, the worker stops the build and answers Unavailable tagged
+  `[BUILD_STALLED]` (`internal/grpc/giveback`). Build failover re-runs it on
+  another worker. The coordinator does not mark the worker unhealthy or
+  count it against its circuit (it is alive), but marks it slow.
+
 ### Retry with Exponential Backoff
 
 ```

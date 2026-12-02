@@ -12,6 +12,7 @@ import (
 	pb "github.com/h3nr1-d14z/hybridgrid/gen/go/hybridgrid/v1"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/registry"
 	"github.com/h3nr1-d14z/hybridgrid/internal/coordinator/slowness"
+	"github.com/h3nr1-d14z/hybridgrid/internal/grpc/giveback"
 )
 
 // Slow workers are avoided softly: a selection first runs without them and
@@ -65,14 +66,16 @@ func (s *Server) observeCompile(st *compileRun) {
 	}
 }
 
-// observeBuildTimeout flags a worker whose project build ran out of time.
-// Project builds are too varied for a duration reference, but a build that
-// used its whole timeout is evidence enough.
+// observeBuildTimeout flags a worker whose project build ran out of time or
+// that gave the build back because it stalled. Project builds are too
+// varied for a duration reference, but either is evidence enough.
 func (s *Server) observeBuildTimeout(workerID string, err error) {
-	if s.slowness == nil || !isTimeout(err) {
+	if s.slowness == nil {
 		return
 	}
-	s.slowness.MarkSlow(workerID)
+	if isTimeout(err) || giveback.ReasonOf(err) == giveback.ReasonStalled {
+		s.slowness.MarkSlow(workerID)
+	}
 }
 
 // isAbandoned reports whether err ended an attempt without a result
