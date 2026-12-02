@@ -608,6 +608,11 @@ message DirectAssignment {
   string worker_id = 2;
   string worker_address = 3;
   string lease = 4;
+  // When the worker has not answered this long after the client sent the
+  // source, the client may also compile locally and keep whichever result
+  // comes first (a hedged request). 0: no hedging for this attempt. A
+  // client that wins locally reports the attempt with error_code CANCELLED.
+  int64 hedge_after_ms = 5;
 }
 
 // The compile is settled. attempt names the attempt whose object file the
