@@ -3,9 +3,9 @@ title: Installation
 description: Install Hybrid-Grid with the role-specific desktop apps, Docker images, or command-line binaries.
 ---
 
-## Desktop apps (macOS and Windows)
+## Desktop apps (macOS, Windows and Linux)
 
-Install the separate **Coordinator** app and **Worker** app for your platform. Their roles are fixed in each app. macOS packages cover Intel and Apple Silicon; Windows packages cover x64, ARM64 and x86.
+Install the separate **Coordinator** app and **Worker** app for your platform. Their roles are fixed in each app. macOS packages cover Intel and Apple Silicon; Windows and Linux packages cover x64, ARM64 and x86.
 
 Build desktop installers from source with Go 1.26+, Node.js and Xcode command-line tools for macOS packages:
 
@@ -13,9 +13,21 @@ Build desktop installers from source with Go 1.26+, Node.js and Xcode command-li
 npm --prefix internal/observability/ui/web ci
 scripts/desktop/package.sh mac   # Run on macOS
 scripts/desktop/package.sh win   # Builds Windows installers from macOS or Linux
+scripts/desktop/package.sh linux # Builds Linux archives
 ```
 
-The Coordinator and Worker installers are written under `dist/desktop/mac/` and `dist/desktop/win/`. macOS packages are ad hoc signed and Windows setup files are unsigned unless release signing is configured.
+The Coordinator and Worker packages are written under `dist/desktop/{mac,win,linux}/`. Linux desktop packages register user-session startup through XDG autostart, but do not include a native tray icon yet. macOS packages are ad hoc signed and Windows setup files are unsigned unless release signing is configured.
+
+On Linux, extract the matching role and architecture archive to a stable directory and run its app binary:
+
+```bash
+mkdir -p ~/Applications/HybridGrid/Worker
+tar -xzf dist/desktop/linux/Worker/HybridGridWorker-linux-x64.tar.gz -C ~/Applications/HybridGrid/Worker
+cd ~/Applications/HybridGrid/Worker
+./hg-desktop
+```
+
+Replace `Worker` with `Coordinator` on the coordinator machine. Enabling the service registers XDG autostart for the next user login. Keep the extracted directory in place while autostart is enabled.
 
 1. Open **Hybrid-Grid Coordinator** on the machine that manages the cluster.
 2. Under **Advanced**, set the gRPC port, ops HTTP port, Web Console port and cluster token. Defaults are `9000`, `8080`, `2604` and a generated token.
