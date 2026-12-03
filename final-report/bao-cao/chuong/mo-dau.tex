@@ -1,6 +1,6 @@
 % Mở đầu (mục II.5): ngắn gọn; lý do chọn đề tài, mục đích, tình hình nghiên cứu,
 % phạm vi và phương pháp nghiên cứu, kết cấu đề tài. Hết phần thì sang trang.
-\addchap{MỞ ĐẦU}
+\addchap[Mở đầu]{MỞ ĐẦU}
 
 \addsec{Lý do chọn đề tài}
 % Nguồn: mã nguồn (internal/cli, internal/worker/executor, docs/*.md) và
@@ -27,9 +27,29 @@ Từ thực tế đó, nhóm chọn đề tài “\TenDeTai”. Nội dung chín
 \end{enumerate}
 
 \addsec{Tình hình nghiên cứu}
-% distcc, Bazel Remote Build Execution, Incredibuild, ccache; lập lịch heuristic và bandit.
+% Nguồn: Paper_Hybrid_Grid/hgd-overleaf/paper-hg-d-vi.tex, mục Công trình liên quan.
+% Tổng quan chi tiết đặt ở Chương 1; mục này chỉ nêu các hướng chính và khoảng trống.
+
+\textit{Về các hệ build phân tán.} Hướng đơn giản nhất là dùng lại kết quả đã build: ccache lưu kết quả biên dịch để lần sau không phải dịch lại. distcc~\cite{distcc} đi xa hơn, gửi việc biên dịch C/C++ tới một danh sách máy do người dùng cấu hình sẵn, mỗi máy kèm một giới hạn số việc chạy đồng thời. Các hệ thực thi từ xa như Buildbarn~\cite{buildbarn} phục vụ những hệ build theo chuẩn thực thi từ xa, và học kích thước tài nguyên của từng action qua các lần build để chọn lớp máy phù hợp. Các công cụ này hoặc gắn với một ngôn ngữ, hoặc đòi hỏi dự án dùng hệ build tương thích, và đều không ước lượng tốc độ thực của từng máy để chọn nơi gửi việc.
+
+\textit{Về lập lịch trên máy không đồng nhất.} Gán tác vụ cho các máy có tốc độ khác nhau là bài toán NP-khó, và Lenstra, Shmoys, Tardos~\cite{lenstra1990} đã chỉ ra thuật toán xấp xỉ tỉ số 2 cho nó. Trong thực tế, người ta dùng các heuristic: Power of Two Choices~\cite{mitzenmacher2001} lấy ngẫu nhiên hai máy và chọn máy ít tải hơn, Sparrow~\cite{sparrow} mở rộng ý tưởng này cho lập lịch phi tập trung, HEFT~\cite{heft} xếp lịch đồ thị tác vụ dựa trên ước lượng chi phí của từng tác vụ trên từng máy. Các quy tắc theo độ dài hàng đợi như chọn máy ít tác vụ nhất (LeastLoaded) hay chọn máy có độ trễ kỳ vọng ngắn nhất (SED) chỉ dựa vào số việc đang chạy và năng lực khai báo. Khi một máy chậm đi, các quy tắc này chỉ nhận ra gián tiếp qua việc tác vụ nằm lâu hơn trong hàng đợi. Với các máy chậm bất thường, LATE~\cite{late} và Mantri~\cite{mantri} chạy lại tác vụ trên máy khác, tức xử lý sau khi tác vụ đã bị chậm.
+
+\textit{Về học trực tuyến cho lập lịch.} Bài toán multi-armed bandit mô tả việc vừa thử vừa chọn giữa nhiều lựa chọn có kết quả chưa biết~\cite{auer2002,slivkins2019,lattimore2020}. LinUCB~\cite{li2010,chu2011} mở rộng nó cho trường hợp có ngữ cảnh, tức mỗi lần chọn kèm thông tin mô tả tình huống. Khi môi trường thay đổi theo thời gian, các biến thể biết quên chiết khấu dần các quan sát cũ hoặc chỉ giữ một cửa sổ quan sát gần đây~\cite{garivier2011,russac2019,cheung2019}. Trong cân bằng tải mạng, Peak EWMA~\cite{linkerd2016,towerpeak} và C3~\cite{c3} đã kết hợp độ trễ quan sát được với số yêu cầu đang chờ để chọn máy chủ. Ở hướng học máy cho lập lịch, DeepRM~\cite{deeprm} và Decima~\cite{decima} dùng học tăng cường nhưng phải huấn luyện trong mô phỏng trước khi triển khai, còn Quasar~\cite{quasar} và Resource Central~\cite{resourcecentral} dựa vào mô hình dự đoán học ngoại tuyến.
+
+Từ các hướng trên, nhóm nhận thấy còn thiếu một bộ lập lịch cho build phân tán học trực tuyến ngay trên hệ thống đang chạy, không cần mô phỏng hay dữ liệu huấn luyện trước, và nhận ra được máy đang chậm đi trên cụm máy dùng chung. Đề tài nhắm vào khoảng trống này.
 
 \addsec{Đối tượng và phạm vi nghiên cứu}
+% Nguồn phạm vi thực nghiệm: Paper_Hybrid_Grid/hgd-overleaf/paper-hg-d-vi.tex, mục Đánh giá.
+
+\textit{Đối tượng nghiên cứu} của đề tài gồm hai phần gắn với nhau: hệ thống build phân tán chạy trên cụm máy không đồng nhất trong mạng nội bộ, và bài toán lập lịch trực tuyến trong hệ thống đó, tức chọn worker cho từng tác vụ khi tốc độ thực của các worker thay đổi trong lúc build.
+
+\textit{Phạm vi nghiên cứu} được giới hạn như sau.
+
+\begin{itemize}[leftmargin=*]
+\item Về hệ thống: đề tài xây dựng hệ thống trong một mạng LAN, worker được phát hiện qua mDNS và có thể chạy trên Linux, macOS hoặc Windows, trực tiếp trên máy hoặc trong container Docker. Hệ thống hỗ trợ biên dịch C/C++ qua \texttt{make}, \texttt{ninja} hoặc thay trực tiếp trình biên dịch, build Flutter cho Android, build Unity, \texttt{tsc -b} cho TypeScript và biên dịch các crate thư viện Rust qua \texttt{cargo}. Đề tài không xét việc chạy cụm qua mạng diện rộng (WAN) hay trên các nền tảng điều phối như Kubernetes.
+\item Về lập lịch: đề tài chỉ xét việc chọn worker cho tác vụ tiếp theo. Các kỹ thuật như chạy lại tác vụ đang chậm trên máy khác, chia nhỏ một tác vụ hay thay đổi thứ tự build của công cụ build nằm ngoài phạm vi.
+\item Về thực nghiệm: việc đánh giá bộ lập lịch chỉ thực hiện trên biên dịch C/C++, với dự án abseil-cpp (152 đơn vị dịch mỗi lần build) và cụm năm worker Docker có năng lực khác nhau trên cùng một máy chủ, trong đó hai worker bị tải nền chiếm CPU giữa chừng. Bộ lập lịch được so sánh với các quy tắc LeastLoaded và SED. Kết luận rút ra chỉ áp dụng cho kịch bản này; các loại build khác được kiểm tra về chức năng nhưng chưa được đánh giá về lập lịch.
+\end{itemize}
 
 \addsec{Phương pháp nghiên cứu}
 

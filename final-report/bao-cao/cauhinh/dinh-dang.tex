@@ -27,6 +27,7 @@
 \usepackage{pdfpages}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage{cite} % sắp xếp, gộp số trích dẫn: [2, 12, 21], [3--5]
 \usepackage{xurl}
 \urlstyle{same}
 \usepackage[hidelinks]{hyperref}
@@ -75,10 +76,27 @@
 \usepackage[headsepline]{scrlayer-scrpage}
 \clearpairofpagestyles
 \automark[chapter]{chapter}
-\renewcommand*{\chaptermarkformat}{\chapapp~\thechapter.\enskip}
-\ihead{Đồ án tốt nghiệp Đại học}
-\ohead{\leftmark}
-\ifoot*{\FooterTrai}
+% Trái: tên đề tài (nhóm chọn thay cho "Đồ án tốt nghiệp Đại học" của mục II.5).
+% Phải: nhãn ngắn để không đè lên tên đề tài: "Chương N" với chương có số,
+% tên rút gọn với phần không đánh số (tham số tùy chọn của \addchap, headings=optiontohead).
+\AtBeginDocument{%
+  \renewcommand*{\chaptermark}[1]{\markboth{\chapapp~\thechapter}{}}}
+% \addchap cũng gọi \chaptermark, nên đặt lại nhãn ngay sau tiêu đề
+\NewCommandCopy\addchapGoc\addchap
+\RenewDocumentCommand\addchap{O{#2} m}{\addchapGoc[#1]{#2}\markboth{#1}{}}
+\ihead{\TenDeTai}
+\ohead{\leftmark\KiemTraHeader}
+% Cảnh báo khi tên đề tài cộng nhãn phải dài quá chiều rộng dòng
+\newsavebox{\HeaderDoDai}
+\newcommand*{\KiemTraHeader}{%
+  \sbox{\HeaderDoDai}{\TenDeTai\quad\leftmark}%
+  \ifdim\wd\HeaderDoDai>\textwidth
+    \PackageWarningNoLine{header}{Header trang \thepage\space qua dai}%
+  \fi}
+\BeforeStartingTOC[toc]{\markboth{Mục lục}{}}
+\BeforeStartingTOC[lot]{\markboth{Danh mục bảng}{}}
+\BeforeStartingTOC[lof]{\markboth{Danh mục hình vẽ}{}}
+% Footer trái (tên SV, lớp theo mục II.5) đã bỏ theo yêu cầu nhóm; muốn hiện lại: \ifoot*{\FooterTrai}
 \ofoot*{\pagemark}
 \setkomafont{pageheadfoot}{\normalfont\fontsize{10pt}{12pt}\selectfont}
 \setkomafont{pagenumber}{}

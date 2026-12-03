@@ -1,0 +1,13 @@
+{
+  "name": "bao-cao-studio",
+  "private": true,
+  "type": "module",
+  "description": "Studio",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "marked": "^15.0.12",
+    "pdfjs-dist": "^4.10.38"
+  }
+}

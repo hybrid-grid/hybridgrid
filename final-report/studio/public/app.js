@@ -1,0 +1,667 @@
+// Studio đồ án: chat với Claude (trái) + xem PDF tự làm mới (phải).
+import * as pdfjsLib from '/pdfjs/build/pdf.mjs';
+import { Thread } from '/render.js';
+
+globalThis.pdfjsLib = pdfjsLib;
+pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdfjs/build/pdf.worker.mjs';
+const { EventBus, PDFLinkService, PDFViewer } = await import('/pdfjs/web/pdf_viewer.mjs');
+
+const $ = (id) => document.getElementById(id);
+const els = {
+  scroller: $('messages'), thread: $('thread'), input: $('input'), send: $('send'), stop: $('stop'),
+  attachments: $('attachments'), chatStatus: $('chat-status'), pill: $('build-pill'), buildInfo: $('build-info'),
+  buildErrors: $('build-errors'), container: $('viewerContainer'), viewer: $('viewer'), pageInfo: $('page-info'),
+  regionBtn: $('region-mode'), addSel: $('add-selection'), divider: $('divider'), chatPane: $('chat-pane'),
+};
+
+// ================================================================ PDF viewer
+const eventBus = new EventBus();
+const linkService = new PDFLinkService({ eventBus });
+const viewer = new PDFViewer({ container: els.container, viewer: els.viewer, eventBus, linkService, textLayerMode: 1 });
+linkService.setViewer(viewer);
+
+let pdfDoc = null;
+let pageLabels = null;
+let outlineIndex = []; // [{ page, title, depth }] theo thứ tự
+let loadedVersion = -1;
+let savedScale = localStorage.getItem('studio.scale') || 'page-width';
+let loading = null;
+
+eventBus.on('pagesinit', () => { viewer.currentScaleValue = savedScale; });
+eventBus.on('scalechanging', (e) => {
+  $('zoom-level').textContent = `${Math.round(e.scale * 100)}%`;
+  savedScale = e.presetValue || String(e.scale);
+  localStorage.setItem('studio.scale', savedScale);
+});
+eventBus.on('pagechanging', updatePageInfo);
+function updatePageInfo() {
+  if (!pdfDoc) return;
+  const n = viewer.currentPageNumber;
+  els.pageInfo.textContent = `Trang ${pageLabel(n)} · ${n}/${pdfDoc.numPages}`;
+}
+const pageLabel = (n) => (pageLabels && pageLabels[n - 1]) || String(n);
+
+async function buildOutlineIndex(doc) {
+  const out = [];
+  const walk = async (items, depth) => {
+    for (const it of items || []) {
+      try {
+        let dest = it.dest;
+        if (typeof dest === 'string') dest = await doc.getDestination(dest);
+        if (Array.isArray(dest) && dest[0]) {
+          const idx = typeof dest[0] === 'number' ? dest[0] : await doc.getPageIndex(dest[0]);
+          out.push({ page: idx + 1, title: it.title.trim(), depth });
+        }
+      } catch { /* bỏ qua mục không phân giải được */ }
+      await walk(it.items, depth + 1);
+    }
+  };
+  await walk(await doc.getOutline(), 0);
+  return out; // thứ tự tài liệu
+}
+// Mục gần nhất bắt đầu ở trang <= page (cả chương và mục con)
+function sectionOf(page) {
+  let chapter = null, section = null;
+  for (const o of outlineIndex) {
+    if (o.page > page) break;
+    if (o.depth === 0) { chapter = o.title; section = null; } else if (o.depth === 1) section = o.title;
+  }
+  return [chapter, section].filter(Boolean).join(' › ');
+}
+
+async function loadPdf(version) {
+  if (version === loadedVersion) return;
+  if (loading) { await loading; if (version === loadedVersion) return; }
+  loading = (async () => {
+    const scrollTop = els.container.scrollTop;
+    const scrollLeft = els.container.scrollLeft;
+    const firstLoad = !pdfDoc;
+    try {
+      const doc = await pdfjsLib.getDocument({ url: `/pdf?v=${version}` }).promise;
+      const old = pdfDoc;
+      pdfDoc = doc;
+      loadedVersion = version;
+      pageLabels = await doc.getPageLabels().catch(() => null);
+      outlineIndex = await buildOutlineIndex(doc).catch(() => []);
+      const restore = () => {
+        eventBus.off('pagesloaded', restore);
+        els.container.scrollTop = firstLoad ? Number(localStorage.getItem('studio.scrollTop') || 0) : scrollTop;
+        els.container.scrollLeft = firstLoad ? 0 : scrollLeft;
+        updatePageInfo();
+      };
+      eventBus.on('pagesloaded', restore);
+      viewer.setDocument(doc);
+      linkService.setDocument(doc, null);
+      if (old) old.destroy();
+    } catch (e) {
+      console.error(e);
+      els.buildInfo.textContent = 'Chưa có PDF';
+    }
+  })();
+  await loading;
+  loading = null;
+}
+els.container.addEventListener('scroll', () => localStorage.setItem('studio.scrollTop', String(els.container.scrollTop)), { passive: true });
+
+$('zoom-in').onclick = () => { viewer.currentScale = Math.min(viewer.currentScale * 1.15, 5); };
+$('zoom-out').onclick = () => { viewer.currentScale = Math.max(viewer.currentScale / 1.15, 0.25); };
+$('zoom-level').onclick = () => { viewer.currentScaleValue = 'page-width'; };
+$('rebuild').onclick = () => fetch('/api/build', { method: 'POST' });
+
+// ================================================================ build events
+function showBuild(b) {
+  els.pill.className = 'pill ' + (b.status || '');
+  $('build-text').textContent = { building: 'Đang build…', ok: 'Đã build', error: 'Lỗi build', idle: 'Sẵn sàng' }[b.status] || b.status;
+  if (b.status === 'building') els.buildInfo.textContent = b.reason || '';
+  else if (b.finishedAt) els.buildInfo.textContent = `${(b.durationMs / 1000).toFixed(1)} s · ${new Date(b.finishedAt).toLocaleTimeString('vi-VN')}`;
+  else els.buildInfo.textContent = '';
+  if (b.status === 'error') {
+    const errs = (b.errors || []).filter((l) => !/^warning/.test(l));
+    els.buildErrors.hidden = false;
+    els.buildErrors.textContent = errs.join('\n') + (b.log ? '\n\n' + b.log : '');
+  } else {
+    els.buildErrors.hidden = true;
+  }
+  if (b.status !== 'building' && b.version) loadPdf(b.version);
+}
+const serverEvents = new EventSource('/events');
+serverEvents.addEventListener('build', (e) => showBuild(JSON.parse(e.data)));
+
+// ================================================================ đính kèm từ PDF
+let attachments = [];
+
+function whereText(a) {
+  const src = a.source ? ` · ${a.source.file}:${a.source.startLine}${a.source.endLine > a.source.startLine ? `–${a.source.endLine}` : ''}` : '';
+  return `Trang ${a.label}${a.section ? ` · ${a.section}` : ''}${src}`;
+}
+
+function renderAttachments() {
+  els.attachments.innerHTML = '';
+  attachments.forEach((a, i) => {
+    const chip = document.createElement('div');
+    chip.className = 'chip';
+    if (a.url) { const img = document.createElement('img'); img.src = a.url; chip.append(img); }
+    const main = document.createElement('div');
+    main.className = 'chip-main';
+    const w = document.createElement('div');
+    w.className = 'chip-where';
+    w.textContent = (a.type === 'region' ? 'Vùng khoanh · ' : 'Đoạn bôi đen · ') + whereText(a);
+    const t = document.createElement('div');
+    t.className = 'chip-text';
+    t.textContent = a.text || '(không có chữ, chỉ có hình)';
+    t.title = a.text || '';
+    main.append(w, t);
+    const x = document.createElement('button');
+    x.textContent = '✕';
+    x.title = 'Bỏ';
+    x.onclick = () => { attachments.splice(i, 1); renderAttachments(); };
+    chip.append(main, x);
+    els.attachments.append(chip);
+  });
+}
+
+async function addAttachment(a) {
+  a.label = pageLabel(a.page);
+  a.section = sectionOf(a.page);
+  attachments.push(a);
+  renderAttachments();
+  els.input.focus();
+  if (a.text && a.text.split(/\s+/).length >= 3) {
+    try {
+      const r = await fetch('/api/locate', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ text: a.text }) });
+      a.source = (await r.json()).source;
+      renderAttachments();
+    } catch { /* không định vị được thì thôi */ }
+  }
+}
+
+function pageOfNode(node) {
+  const el = node?.nodeType === 1 ? node : node?.parentElement;
+  const page = el?.closest?.('.page');
+  return page ? Number(page.dataset.pageNumber) : null;
+}
+
+// ---------- bôi đen văn bản
+function currentSelection() {
+  const sel = window.getSelection();
+  if (!sel || sel.isCollapsed) return null;
+  const text = sel.toString().replace(/[ \t]+\n/g, '\n').trim();
+  if (!text || !els.container.contains(sel.anchorNode)) return null;
+  return { text, page: pageOfNode(sel.anchorNode), rect: sel.getRangeAt(0).getBoundingClientRect() };
+}
+function addCurrentSelection() {
+  const s = currentSelection();
+  if (!s) return false;
+  addAttachment({ type: 'text', page: s.page, text: s.text });
+  window.getSelection().removeAllRanges();
+  els.addSel.hidden = true;
+  return true;
+}
+els.container.addEventListener('mouseup', () => {
+  if (regionMode) return;
+  setTimeout(() => {
+    const s = currentSelection();
+    if (!s) { els.addSel.hidden = true; return; }
+    const pane = $('pdf-pane').getBoundingClientRect();
+    els.addSel.style.left = `${Math.max(8, Math.min(s.rect.right - pane.left - 60, pane.width - 190))}px`;
+    els.addSel.style.top = `${s.rect.bottom - pane.top + 8}px`;
+    els.addSel.hidden = false;
+  }, 0);
+});
+els.addSel.addEventListener('mousedown', (e) => e.preventDefault());
+els.addSel.onclick = addCurrentSelection;
+els.container.addEventListener('scroll', () => { els.addSel.hidden = true; }, { passive: true });
+
+// ---------- khoanh vùng
+let regionMode = false;
+function setRegionMode(on) {
+  regionMode = on;
+  els.regionBtn.classList.toggle('active', on);
+  els.container.classList.toggle('region-mode', on);
+  window.getSelection().removeAllRanges();
+  els.addSel.hidden = true;
+}
+els.regionBtn.onclick = () => setRegionMode(!regionMode);
+
+let drag = null;
+els.container.addEventListener('mousedown', (e) => {
+  if (!regionMode || e.button !== 0) return;
+  const pageEl = e.target.closest('.page');
+  if (!pageEl) return;
+  e.preventDefault();
+  const r = pageEl.getBoundingClientRect();
+  const box = document.createElement('div');
+  box.className = 'region-box';
+  pageEl.append(box);
+  drag = { pageEl, box, x0: e.clientX - r.left, y0: e.clientY - r.top };
+  Object.assign(box.style, { left: `${drag.x0}px`, top: `${drag.y0}px`, width: '0px', height: '0px' });
+});
+window.addEventListener('mousemove', (e) => {
+  if (!drag) return;
+  const r = drag.pageEl.getBoundingClientRect();
+  const x = Math.max(0, Math.min(e.clientX - r.left, r.width));
+  const y = Math.max(0, Math.min(e.clientY - r.top, r.height));
+  Object.assign(drag.box.style, {
+    left: `${Math.min(x, drag.x0)}px`, top: `${Math.min(y, drag.y0)}px`,
+    width: `${Math.abs(x - drag.x0)}px`, height: `${Math.abs(y - drag.y0)}px`,
+  });
+});
+window.addEventListener('mouseup', async () => {
+  if (!drag) return;
+  const { pageEl, box } = drag;
+  drag = null;
+  const sel = { x: box.offsetLeft, y: box.offsetTop, w: box.offsetWidth, h: box.offsetHeight };
+  box.remove();
+  if (sel.w < 8 || sel.h < 8) return;
+  const flash = document.createElement('div');
+  flash.className = 'flash';
+  Object.assign(flash.style, { left: `${sel.x}px`, top: `${sel.y}px`, width: `${sel.w}px`, height: `${sel.h}px` });
+  pageEl.append(flash);
+  setTimeout(() => flash.remove(), 1300);
+  await captureRegion(pageEl, sel);
+});
+
+// Lấy chữ trong vùng thẳng từ nội dung PDF (không phụ thuộc lớp chữ đã vẽ hay chưa).
+async function textInRegion(pageNum, rect) {
+  const pv = viewer.getPageView(pageNum - 1);
+  const vp = pv.viewport;
+  const page = await pdfDoc.getPage(pageNum);
+  const tc = await page.getTextContent();
+  const lines = [];
+  for (const it of tc.items) {
+    if (!it.str || !it.str.trim()) continue;
+    const tx = pdfjsLib.Util.transform(vp.transform, it.transform);
+    const h = Math.hypot(tx[2], tx[3]);
+    const x = tx[4], yBase = tx[5];
+    const w = it.width * vp.scale;
+    const cx = x + w / 2, cy = yBase - h / 2;
+    // khớp nếu tâm nằm trong vùng, hoặc mục chữ dài cắt ngang vùng
+    const inY = cy >= rect.y && cy <= rect.y + rect.h;
+    const inX = (cx >= rect.x && cx <= rect.x + rect.w) || (x < rect.x + rect.w && x + w > rect.x && w > rect.w * 0.5);
+    if (!inY || !inX) continue;
+    const line = lines.find((l) => Math.abs(l.y - cy) < h * 0.6);
+    if (line) line.parts.push({ x, t: it.str }); else lines.push({ y: cy, parts: [{ x, t: it.str }] });
+  }
+  return lines.sort((a, b) => a.y - b.y)
+    .map((l) => l.parts.sort((a, b) => a.x - b.x).map((p) => p.t).join(' ').replace(/\s+/g, ' ').trim())
+    .filter(Boolean).join('\n');
+}
+
+async function captureRegion(pageEl, sel) {
+  const page = Number(pageEl.dataset.pageNumber);
+  const canvas = pageEl.querySelector('canvas');
+  const pageRect = pageEl.getBoundingClientRect();
+  const canvasRect = canvas ? canvas.getBoundingClientRect() : pageRect;
+  const ox = canvasRect.left - pageRect.left, oy = canvasRect.top - pageRect.top;
+  const rect = { x: sel.x - ox, y: sel.y - oy, w: sel.w, h: sel.h }; // theo khung canvas = viewport
+  const text = await textInRegion(page, rect).catch(() => '');
+  let url = null, path = null;
+  if (canvas) {
+    const k = canvas.width / canvasRect.width;
+    const out = document.createElement('canvas');
+    out.width = Math.round(rect.w * k);
+    out.height = Math.round(rect.h * k);
+    out.getContext('2d').drawImage(canvas, rect.x * k, rect.y * k, rect.w * k, rect.h * k, 0, 0, out.width, out.height);
+    try {
+      const res = await fetch('/api/snip', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ dataUrl: out.toDataURL('image/png') }),
+      });
+      const j = await res.json();
+      url = j.url; path = j.path;
+    } catch (e) { console.error(e); }
+  }
+  addAttachment({ type: 'region', page, text, url, path });
+}
+
+// ================================================================ chat
+const SESSION_KEY = 'studio.session';
+const thread = new Thread(els.thread, els.scroller);
+let running = false;
+
+function composePrompt(text) {
+  const parts = attachments.map((a, i) => {
+    const head = a.type === 'region' ? 'Vùng khoanh trên PDF' : 'Đoạn bôi đen trên PDF';
+    const lines = [`[${head} #${i + 1}]`];
+    lines.push(`- Trang: số in ở chân trang "${a.label}" (trang thứ ${a.page} của file build/main.pdf)`);
+    if (a.section) lines.push(`- Nằm trong: ${a.section}`);
+    if (a.source) lines.push(`- Nguồn có khả năng: final-report/bao-cao/${a.source.file}, dòng ${a.source.startLine}${a.source.endLine > a.source.startLine ? `–${a.source.endLine}` : ''} (khớp ${a.source.coverage}%)`);
+    else lines.push('- Nguồn: chưa tự định vị được, hãy tìm theo nội dung bên dưới');
+    if (a.text) lines.push('- Nội dung chữ:', ...a.text.split('\n').map((l) => `  > ${l}`));
+    else lines.push('- Vùng này không có chữ (hình, bảng vẽ hoặc khoảng trống).');
+    if (a.path) lines.push(`- Ảnh chụp vùng: ${a.path} (dùng Read để xem nếu cần bố cục)`);
+    return lines.join('\n');
+  });
+  return [...parts, text].filter(Boolean).join('\n\n');
+}
+
+function setRunning(on) {
+  running = on;
+  els.send.hidden = on;
+  els.stop.hidden = !on;
+  els.chatStatus.textContent = on ? 'Claude đang làm…' : '';
+  thread.setBusy(on);
+}
+
+let currentSession = '';
+let sessionsCache = [];
+function setSession(id, title) {
+  const changed = id !== currentSession;
+  currentSession = id || '';
+  if (currentSession) localStorage.setItem(SESSION_KEY, currentSession); else localStorage.removeItem(SESSION_KEY);
+  const known = sessionsCache.find((x) => x.id === currentSession);
+  const t = title || (known && (known.title || known.first)) || (currentSession ? `Session ${currentSession.slice(0, 8)}` : 'Cuộc trò chuyện mới');
+  if (changed || title) $('session-title').textContent = t.split('\n')[0];
+}
+
+let blockType = null;
+let streamedThinking = false;
+function handleEvent(ev) {
+  if (ev.type === 'system' && ev.subtype === 'init') {
+    if (ev.session_id) setSession(ev.session_id);
+  } else if (ev.type === 'stream_event') {
+    const e = ev.event;
+    if (e.type === 'content_block_start') {
+      blockType = e.content_block?.type;
+      if (blockType === 'text') thread.textStart();
+      else if (blockType === 'thinking' || blockType === 'redacted_thinking') { thread.thinkingStart(); streamedThinking = true; }
+    } else if (e.type === 'content_block_delta' && e.delta?.type === 'text_delta') thread.textDelta(e.delta.text);
+    else if (e.type === 'content_block_delta' && e.delta?.type === 'thinking_delta') thread.thinkingDelta(e.delta.thinking || '');
+    else if (e.type === 'content_block_stop') {
+      if (blockType === 'thinking' || blockType === 'redacted_thinking') thread.thinkingEnd(); else thread.endText();
+      blockType = null;
+    }
+  } else if (ev.type === 'assistant') {
+    for (const c of ev.message?.content || []) {
+      if (c.type === 'tool_use') thread.tool(c.id, c.name, c.input);
+      else if ((c.type === 'thinking' || c.type === 'redacted_thinking') && !streamedThinking) thread.thinking(c.thinking || '');
+    }
+  } else if (ev.type === 'user') {
+    for (const c of ev.message?.content || []) {
+      if (c.type !== 'tool_result') continue;
+      const parts = typeof c.content === 'string' ? [{ type: 'text', text: c.content }] : (c.content || []);
+      const t = parts.filter((x) => x.type === 'text').map((x) => x.text).join('\n');
+      const imgs = parts.filter((x) => x.type === 'image' && x.source?.data).map((x) => `data:${x.source.media_type || 'image/png'};base64,${x.source.data}`);
+      thread.toolResult(c.tool_use_id, t, !!c.is_error, imgs);
+    }
+  } else if (ev.type === 'result') {
+    thread.endText();
+    thread.planFinish();
+    if (ev.session_id) setSession(ev.session_id);
+    if (ev.is_error && ev.result) thread.error(ev.result);
+    thread.meta([ev.duration_ms ? `${(ev.duration_ms / 1000).toFixed(0)} s` : '', ev.total_cost_usd ? `$${ev.total_cost_usd.toFixed(3)}` : ''].filter(Boolean).join(' · '));
+  } else if (ev.type === 'studio_permission') {
+    thread.permission(ev, (behavior, always) => fetch('/api/permission', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ id: ev.id, behavior, always }),
+    }));
+    els.chatStatus.textContent = 'Đang chờ anh/chị cho phép…';
+  } else if (ev.type === 'studio_permission_resolved') {
+    thread.permissionResolved(ev.id, ev.behavior, ev.always);
+    els.chatStatus.textContent = 'Claude đang làm…';
+  } else if (ev.type === 'studio_end') {
+    thread.endText();
+    if (ev.code && ev.code !== 0 && ev.stderr) thread.error(ev.stderr);
+  }
+}
+
+async function send() {
+  const text = els.input.value.trim();
+  if (running || (!text && !attachments.length)) return;
+  const atts = attachments;
+  const prompt = composePrompt(text);
+  thread.user(text, atts.map((a) => ({ where: whereText(a), text: a.text, url: a.url })));
+  els.input.value = '';
+  autosize();
+  attachments = [];
+  renderAttachments();
+  setRunning(true);
+  streamedThinking = false;
+
+  let res;
+  try {
+    res = await fetch('/api/chat', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ prompt, session: currentSession }),
+    });
+  } catch (e) { thread.error(String(e)); setRunning(false); return; }
+  if (!res.ok) { thread.error((await res.json().catch(() => ({}))).error || res.statusText); setRunning(false); return; }
+
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      let i;
+      while ((i = buf.indexOf('\n')) >= 0) {
+        const line = buf.slice(0, i).trim();
+        buf = buf.slice(i + 1);
+        if (!line) continue;
+        try { handleEvent(JSON.parse(line)); } catch (e) { console.warn('bad line', line, e); }
+      }
+    }
+  } catch (e) { thread.error(String(e)); }
+  thread.endText();
+  setRunning(false);
+  // cập nhật tiêu đề cuộc trò chuyện (phiên mới lấy tin đầu làm tên)
+  loadSessions().then(() => { const x = sessionsCache.find((y) => y.id === currentSession); if (x) setSession(currentSession, x.title || x.first); });
+}
+
+function autosize() {
+  els.input.style.height = 'auto';
+  els.input.style.height = `${Math.min(els.input.scrollHeight, 240)}px`;
+}
+els.input.addEventListener('input', autosize);
+els.send.onclick = send;
+els.stop.onclick = () => fetch('/api/chat/stop', { method: 'POST' });
+els.input.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+});
+
+async function loadHistory() {
+  thread.reset();
+  const id = currentSession;
+  if (!id) { thread.system('Phiên mới — tin nhắn đầu tiên sẽ tạo session.'); return; }
+  thread.system('Đang tải lịch sử…');
+  const h = await fetch(`/api/history?session=${encodeURIComponent(id)}`).then((r) => r.json());
+  thread.reset();
+  if (!h.found) { thread.system('Không tìm thấy lịch sử của session này trên máy.'); return; }
+  if (h.total > h.events.length) thread.system(`Hiện ${h.events.length}/${h.total} mục gần nhất của session ${id.slice(0, 8)}`);
+  thread.replay(h.events);
+}
+$('new-session').onclick = () => { if (running) return; setSession(''); loadHistory(); els.input.focus(); };
+
+// ================================================================ phím tắt, chia khung
+window.addEventListener('keydown', (e) => {
+  const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l') {
+    if (addCurrentSelection()) e.preventDefault();
+  } else if (!typing && e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) {
+    setRegionMode(!regionMode);
+  } else if (e.key === 'Escape' && regionMode) {
+    setRegionMode(false);
+  }
+});
+
+const savedWidth = localStorage.getItem('studio.chatWidth');
+if (savedWidth) els.chatPane.style.width = savedWidth;
+const refit = () => { if (String(savedScale).includes('page')) viewer.currentScaleValue = savedScale; };
+els.divider.addEventListener('mousedown', (e) => {
+  e.preventDefault();
+  els.divider.classList.add('dragging');
+  const move = (ev) => { els.chatPane.style.width = `${Math.max(320, Math.min(ev.clientX, window.innerWidth - 320))}px`; };
+  const up = () => {
+    els.divider.classList.remove('dragging');
+    window.removeEventListener('mousemove', move);
+    window.removeEventListener('mouseup', up);
+    localStorage.setItem('studio.chatWidth', els.chatPane.style.width);
+    refit();
+  };
+  window.addEventListener('mousemove', move);
+  window.addEventListener('mouseup', up);
+});
+window.addEventListener('resize', refit);
+
+// ================================================================ popover
+let openPop = null;
+function closePop() {
+  if (!openPop) return;
+  openPop.menu.hidden = true;
+  openPop.btn.classList.remove('open');
+  openPop = null;
+}
+function togglePop(btn, menu, onOpen) {
+  if (openPop?.menu === menu) { closePop(); return; }
+  closePop();
+  const r = btn.getBoundingClientRect();
+  menu.hidden = false;
+  menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8))}px`;
+  menu.style.top = `${r.bottom + 6}px`;
+  btn.classList.add('open');
+  openPop = { btn, menu };
+  onOpen?.();
+}
+document.addEventListener('mousedown', (e) => {
+  if (openPop && !openPop.menu.contains(e.target) && !openPop.btn.contains(e.target)) closePop();
+});
+window.addEventListener('keydown', (e) => { if (e.key === 'Escape') closePop(); });
+
+const ago = (ms) => {
+  const s = (Date.now() - ms) / 1000;
+  if (s < 60) return 'vừa xong';
+  if (s < 3600) return `${Math.floor(s / 60)} phút trước`;
+  if (s < 86400) return `${Math.floor(s / 3600)} giờ trước`;
+  if (s < 86400 * 7) return `${Math.floor(s / 86400)} ngày trước`;
+  return new Date(ms).toLocaleDateString('vi-VN');
+};
+const mk = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const icon = (id) => { const ns = 'http://www.w3.org/2000/svg'; const sv = document.createElementNS(ns, 'svg'); sv.setAttribute('class', 'ic'); const u = document.createElementNS(ns, 'use'); u.setAttribute('href', `#${id}`); sv.append(u); return sv; };
+
+// ---------- nhánh git
+let gitState = null;
+function showGit(g) {
+  gitState = g;
+  $('branch-name').textContent = g.current;
+  $('branch-dirty').hidden = !g.dirty;
+  $('branch-btn').title = `Nhánh ${g.current}${g.dirty ? ` · ${g.dirty} file chưa commit` : ''}`;
+}
+async function refreshGit() { try { showGit(await fetch('/api/git').then((r) => r.json())); } catch { /* bỏ qua */ } }
+function renderBranchMenu() {
+  const g = gitState;
+  if (!g) return;
+  $('base-name').textContent = g.base;
+  $('dirty-note').textContent = g.dirty ? `${g.dirty} file chưa commit sẽ đi theo khi đổi nhánh (git từ chối nếu bị đè).` : 'Không có thay đổi chưa commit.';
+  const list = $('branch-list');
+  list.innerHTML = '';
+  if (!g.branches.length) list.append(mk('div', 'pop-empty', `Chưa tìm thấy nhánh nào dựng từ ${g.base}.`));
+  for (const b of g.branches) {
+    const it = mk('button', 'pop-item' + (b.name === g.current ? ' current' : ''));
+    it.append(b.name === g.current ? icon('i-check') : icon('i-branch'));
+    const main = mk('div', 'main');
+    const row = mk('div', 'row');
+    row.append(mk('span', 'name', b.name));
+    if (!b.local) row.append(mk('span', 'tag', 'origin'));
+    if (b.date) row.append(mk('span', 'when', ago(b.date * 1000)));
+    main.append(row);
+    if (b.subject) main.append(mk('div', 'sub', b.subject));
+    it.append(main);
+    it.onclick = () => doSwitch(b.name, false);
+    list.append(it);
+  }
+  $('branch-error').hidden = true;
+}
+async function doSwitch(name, create) {
+  if (!create && name === gitState?.current) { closePop(); return; }
+  if (running) { showBranchError('Claude đang chạy, chờ xong rồi hãy đổi nhánh.'); return; }
+  const r = await fetch('/api/git/switch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name, create }) }).then((x) => x.json());
+  if (!r.ok) { showBranchError(r.error || 'Không đổi được nhánh.'); return; }
+  closePop();
+  await refreshGit();
+  thread.divider(`${create ? 'Tạo và chuyển sang' : 'Chuyển sang'} nhánh ${name}`);
+}
+function showBranchError(msg) { const e = $('branch-error'); e.textContent = msg; e.hidden = false; }
+$('branch-btn').onclick = async () => { await refreshGit(); togglePop($('branch-btn'), $('branch-menu'), renderBranchMenu); };
+$('new-branch-form').onsubmit = (e) => {
+  e.preventDefault();
+  const name = $('new-branch').value.trim();
+  if (name) doSwitch(name, true).then(() => { $('new-branch').value = ''; });
+};
+serverEvents.addEventListener('git', (e) => showGit(JSON.parse(e.data)));
+setInterval(refreshGit, 15000);
+
+// ---------- chọn cuộc trò chuyện
+async function loadSessions() {
+  try { sessionsCache = (await fetch('/api/sessions').then((r) => r.json())).sessions || []; } catch { sessionsCache = []; }
+  return sessionsCache;
+}
+function renderSessionMenu() {
+  const q = $('session-search').value.trim().toLowerCase();
+  const list = $('session-list');
+  list.innerHTML = '';
+  const newItem = mk('button', 'pop-item' + (!currentSession ? ' current' : ''));
+  newItem.append(icon('i-plus'));
+  const nm = mk('div', 'main');
+  nm.append(mk('div', 'name', 'Cuộc trò chuyện mới'));
+  newItem.append(nm);
+  newItem.onclick = () => pickSession('');
+  if (!q) list.append(newItem);
+  if (/^[0-9a-f-]{36}$/i.test(q) && !sessionsCache.some((x) => x.id === q)) {
+    const it = mk('button', 'pop-item');
+    it.append(icon('i-chat'));
+    const m = mk('div', 'main');
+    m.append(mk('div', 'name', `Mở session ${q.slice(0, 8)}…`), mk('div', 'sub', q));
+    it.append(m);
+    it.onclick = () => pickSession(q);
+    list.append(it);
+  }
+  const items = sessionsCache.filter((x) => !q || [x.title, x.first, x.last, x.id, x.branch].join(' ').toLowerCase().includes(q));
+  if (!items.length && q) list.append(mk('div', 'pop-empty', 'Không có cuộc trò chuyện khớp.'));
+  for (const x of items) {
+    const it = mk('button', 'pop-item' + (x.id === currentSession ? ' current' : ''));
+    it.append(x.id === currentSession ? icon('i-check') : icon('i-chat'));
+    const main = mk('div', 'main');
+    const row = mk('div', 'row');
+    row.append(mk('span', 'name', x.title || x.first.split('\n')[0] || x.id));
+    if (x.branch) row.append(mk('span', 'tag', x.branch));
+    row.append(mk('span', 'when', ago(x.updated)));
+    main.append(row);
+    const sn = mk('div', 'snippet');
+    const last = x.last && x.last !== x.first ? x.last : '';
+    if (x.title && x.first) { sn.append(mk('span', 'lbl', 'Mở đầu: '), document.createTextNode(x.first.split('\n')[0])); }
+    if (last) { if (sn.childNodes.length) sn.append(document.createElement('br')); sn.append(mk('span', 'lbl', 'Gần nhất: '), document.createTextNode(last.split('\n')[0])); }
+    if (sn.childNodes.length) main.append(sn);
+    it.append(main);
+    it.title = x.id;
+    it.onclick = () => pickSession(x.id);
+    list.append(it);
+  }
+}
+function pickSession(id) {
+  closePop();
+  if (running) { thread.error('Claude đang chạy, chờ xong rồi hãy đổi cuộc trò chuyện.'); return; }
+  setSession(id);
+  loadHistory();
+}
+$('session-btn').onclick = () => togglePop($('session-btn'), $('session-menu'), async () => {
+  $('session-search').value = '';
+  renderSessionMenu();
+  $('session-search').focus();
+  await loadSessions();
+  renderSessionMenu();
+});
+$('session-search').addEventListener('input', renderSessionMenu);
+$('session-search').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') { const first = $('session-list').querySelector('.pop-item'); first?.click(); }
+});
+
+// ================================================================ khởi động
+const cfg = await fetch('/api/config').then((r) => r.json());
+const params = new URLSearchParams(location.search);
+await loadSessions();
+setSession(params.get('session') || localStorage.getItem(SESSION_KEY) || cfg.defaultSession || '');
+loadHistory();
+refreshGit();
+autosize();

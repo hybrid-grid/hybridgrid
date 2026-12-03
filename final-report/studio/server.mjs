@@ -1,0 +1,602 @@
+// Studio cho quyển đồ án: bên trái chat với Claude (nối tiếp một session chỉ định),
+// bên phải xem PDF, tự build lại bằng Tectonic khi file nguồn thay đổi.
+//
+//   node server.mjs [--port 4600] [--session <uuid>]
+//
+// Biến môi trường:
+//   STUDIO_PERMISSION_MODE  chế độ quyền cho claude -p (mặc định acceptEdits)
+//   STUDIO_ALLOWED_TOOLS    danh sách công cụ cho phép, cách nhau dấu phẩy
+import http from 'node:http';
+import fs from 'node:fs';
+import fsp from 'node:fs/promises';
+import path from 'node:path';
+import os from 'node:os';
+import crypto from 'node:crypto';
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const HERE = path.dirname(fileURLToPath(import.meta.url));
+const REPORT_DIR = path.resolve(HERE, '../bao-cao');
+const REPO_ROOT = path.resolve(HERE, '../..');
+const BUILD_DIR = path.join(REPORT_DIR, 'build');
+const PDF_PATH = path.join(BUILD_DIR, 'main.pdf');
+const SNIP_DIR = path.join(HERE, '.snips');
+const PUBLIC_DIR = path.join(HERE, 'public');
+const PDFJS_DIR = path.join(HERE, 'node_modules/pdfjs-dist');
+
+const args = process.argv.slice(2);
+const argVal = (name, def) => {
+  const i = args.indexOf(name);
+  return i >= 0 && args[i + 1] ? args[i + 1] : def;
+};
+const PORT = Number(argVal('--port', process.env.PORT || 4600));
+const DEFAULT_SESSION = argVal('--session', process.env.STUDIO_SESSION || '');
+const PERMISSION_MODE = process.env.STUDIO_PERMISSION_MODE || 'acceptEdits';
+const ALLOWED_TOOLS = (process.env.STUDIO_ALLOWED_TOOLS ||
+  'Read,Edit,Write,Glob,Grep,Bash(tectonic:*),Bash(ls:*),Bash(grep:*),Bash(cat:*),Bash(sed -n:*)')
+  .split(',').map((s) => s.trim()).filter(Boolean);
+
+const SYSTEM_NOTE = [
+  'Bạn đang được gọi từ "studio" xem trước quyển đồ án tốt nghiệp.',
+  `Nguồn LaTeX nằm ở ${REPORT_DIR} (main.tex, chuong/, trang-dau/, cauhinh/, tai-lieu/).`,
+  'Studio tự build lại bằng Tectonic mỗi khi một file nguồn được lưu, nên không cần tự biên dịch trừ khi muốn đọc log lỗi.',
+  'Người dùng có thể đính kèm đoạn văn bôi đen hoặc vùng khung chọn trên PDF (kèm số trang và ảnh PNG). Hãy tìm đoạn tương ứng trong nguồn .tex rồi sửa ở đó.',
+  'Trả lời bằng tiếng Việt, ngắn gọn.',
+].join('\n');
+
+// ---------------------------------------------------------------- SSE
+const clients = new Set();
+function broadcast(event, data) {
+  const msg = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
+  for (const res of clients) res.write(msg);
+}
+
+// ---------------------------------------------------------------- Build
+let buildState = { status: 'idle', version: 0, errors: [], startedAt: 0, finishedAt: 0, durationMs: 0 };
+let building = false;
+let pending = false;
+
+function pdfVersion() {
+  try { return Math.floor(fs.statSync(PDF_PATH).mtimeMs); } catch { return 0; }
+}
+buildState.version = pdfVersion();
+
+function runBuild(reason) {
+  if (building) { pending = true; return; }
+  building = true;
+  pending = false;
+  const startedAt = Date.now();
+  buildState = { ...buildState, status: 'building', startedAt, reason };
+  broadcast('build', buildState);
+  const child = spawn('tectonic', ['-X', 'compile', 'main.tex', '--outdir', 'build', '--keep-logs'], { cwd: REPORT_DIR });
+  let out = '';
+  child.stdout.on('data', (d) => { out += d; });
+  child.stderr.on('data', (d) => { out += d; });
+  child.on('error', (err) => { out += `\n${err.message}`; });
+  child.on('close', (code) => {
+    const errors = out.split('\n').filter((l) => /^error|^!|Overfull/.test(l)).slice(0, 20);
+    buildState = {
+      status: code === 0 ? 'ok' : 'error',
+      version: pdfVersion(),
+      errors,
+      log: code === 0 ? '' : out.slice(-4000),
+      startedAt,
+      finishedAt: Date.now(),
+      durationMs: Date.now() - startedAt,
+      reason,
+    };
+    building = false;
+    broadcast('build', buildState);
+    if (pending) runBuild('thay đổi trong lúc build');
+  });
+}
+
+const WATCH_EXT = new Set(['.tex', '.bib', '.sty', '.cls', '.png', '.jpg', '.jpeg', '.pdf', '.svg']);
+let debounce = null;
+let changed = new Set();
+fs.watch(REPORT_DIR, { recursive: true }, (_ev, file) => {
+  if (!file) return;
+  const rel = file.toString();
+  if (rel.startsWith('build') || rel.split(path.sep).some((p) => p.startsWith('.'))) return;
+  if (!WATCH_EXT.has(path.extname(rel).toLowerCase())) return;
+  changed.add(rel);
+  clearTimeout(debounce);
+  debounce = setTimeout(() => {
+    const files = [...changed];
+    changed = new Set();
+    broadcast('changed', { files });
+    runBuild(files.join(', '));
+  }, 350);
+});
+
+// ---------------------------------------------------------------- Claude
+let chat = null; // { child, session, pending, decide }
+
+// ---------------------------------------------------------------- Session Claude
+// Claude Code lưu mỗi session ở ~/.claude/projects/<đường dẫn repo, ký tự lạ thay bằng ->/<id>.jsonl
+const PROJECT_SLUG = REPO_ROOT.replace(/[^a-zA-Z0-9]/g, '-');
+const PROJECT_DIR = path.join(os.homedir(), '.claude', 'projects', PROJECT_SLUG);
+
+function findTranscript(sessionId) {
+  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return null;
+  const own = path.join(PROJECT_DIR, `${sessionId}.jsonl`);
+  if (fs.existsSync(own)) return own;
+  const base = path.join(os.homedir(), '.claude', 'projects');
+  let dirs = [];
+  try { dirs = fs.readdirSync(base); } catch { return null; }
+  for (const d of dirs) {
+    const p = path.join(base, d, `${sessionId}.jsonl`);
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
+}
+
+// Bỏ các khối hệ thống chèn vào tin người dùng (<system-reminder>…), giữ lời người dùng.
+function cleanUserText(t) {
+  return String(t || '')
+    .replace(/<(system-reminder|command-[a-z-]+|local-command-[a-z-]+|user-prompt-submit-hook|ide_[a-z_]+|task-notification)[^>]*>[\s\S]*?<\/\1>/g, '')
+    .replace(/^\[Request interrupted by user[^\]]*\]$/gm, '')
+    .trim();
+}
+const clip = (v, n) => (typeof v === 'string' && v.length > n ? v.slice(0, n) + `\n… (cắt bớt ${v.length - n} ký tự)` : v);
+function clipInput(input) {
+  if (!input || typeof input !== 'object') return input;
+  const out = {};
+  for (const [k, v] of Object.entries(input)) out[k] = typeof v === 'string' ? clip(v, 8000) : v;
+  return out;
+}
+
+// Ảnh trong transcript (base64) được giữ trong bộ nhớ và phục vụ qua /api/img/<hash>
+const images = new Map();
+function keepImage(src) {
+  if (!src || src.type !== 'base64' || !src.data) return null;
+  const hash = crypto.createHash('sha1').update(src.data).digest('hex').slice(0, 20);
+  if (!images.has(hash)) {
+    images.set(hash, { type: src.media_type || 'image/png', data: src.data });
+    if (images.size > 400) images.delete(images.keys().next().value);
+  }
+  return `/api/img/${hash}`;
+}
+function resultParts(c) {
+  if (typeof c.content === 'string') return { text: c.content, images: [] };
+  const text = [], imgs = [];
+  for (const x of c.content || []) {
+    if (x.type === 'text') text.push(x.text);
+    else if (x.type === 'image') { const u = keepImage(x.source); if (u) imgs.push(u); }
+  }
+  return { text: text.join('\n'), images: imgs };
+}
+
+// Tách các khối đính kèm Studio đã ghép vào prompt để vẽ lại thành thẻ.
+const ATT_RE = /\[(Vùng khoanh|Đoạn bôi đen) trên PDF #\d+\]\n((?:- .*(?:\n|$)|  > .*(?:\n|$))+)/g;
+function parseAttachments(text) {
+  const atts = [];
+  const rest = text.replace(ATT_RE, (_m, kind, body) => {
+    const a = { kind, text: '', where: '' };
+    const q = [];
+    const where = [];
+    for (const line of body.split('\n')) {
+      let m;
+      if ((m = /^- Trang: số in ở chân trang "([^"]*)"/.exec(line))) where.push(`Trang ${m[1]}`);
+      else if ((m = /^- Nằm trong: (.*)/.exec(line))) where.push(m[1]);
+      else if ((m = /^- Nguồn có khả năng: final-report\/bao-cao\/(\S+), dòng (\S+)/.exec(line))) where.push(`${m[1]}:${m[2]}`);
+      else if ((m = /^  > ?(.*)/.exec(line))) q.push(m[1]);
+      else if ((m = /^- Ảnh chụp vùng: (\S+)/.exec(line))) {
+        const f = path.resolve(m[1]);
+        if (f.startsWith(SNIP_DIR + path.sep)) a.url = `/snips/${path.basename(f)}`;
+      }
+    }
+    a.where = (kind === 'Vùng khoanh' ? 'Vùng khoanh · ' : 'Đoạn bôi đen · ') + where.join(' · ');
+    a.text = q.join('\n');
+    atts.push(a);
+    return '';
+  }).trim();
+  return { text: rest, attachments: atts };
+}
+
+// Lịch sử dạng chuỗi sự kiện để giao diện vẽ giống luồng trực tiếp:
+// user | assistant | thinking | tool | tool_result | divider
+async function readHistory(sessionId, limit = 700) {
+  const p = findTranscript(sessionId);
+  if (!p) return { found: false, events: [] };
+  const raw = await fsp.readFile(p, 'utf8');
+  const events = [];
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    let o;
+    try { o = JSON.parse(line); } catch { continue; }
+    if (o.isSidechain) continue;
+    if (o.type === 'system' && o.subtype === 'compact_boundary') { events.push({ kind: 'divider', text: 'Hội thoại đã được tóm tắt để tiếp tục' }); continue; }
+    if (o.type === 'user' && o.message) {
+      if (o.isCompactSummary || o.isMeta) continue;
+      const content = typeof o.message.content === 'string' ? [{ type: 'text', text: o.message.content }] : (o.message.content || []);
+      const imgs = [];
+      let text = '';
+      for (const c of content) {
+        if (c.type === 'text') text += (text ? '\n' : '') + cleanUserText(c.text);
+        else if (c.type === 'image') { const u = keepImage(c.source); if (u) imgs.push(u); }
+        else if (c.type === 'tool_result') {
+          const r = resultParts(c);
+          events.push({ kind: 'tool_result', id: c.tool_use_id, isError: !!c.is_error, text: clip(r.text, 6000), images: r.images });
+        }
+      }
+      text = text.trim();
+      if (text || imgs.length) {
+        const { text: rest, attachments } = parseAttachments(text);
+        events.push({ kind: 'user', text: rest, attachments, images: imgs, time: o.timestamp });
+      }
+    } else if (o.type === 'assistant' && o.message) {
+      for (const c of o.message.content || []) {
+        if (c.type === 'text' && c.text.trim()) events.push({ kind: 'assistant', text: c.text });
+        else if (c.type === 'thinking' || c.type === 'redacted_thinking') events.push({ kind: 'thinking', text: clip(c.thinking || '', 8000) });
+        else if (c.type === 'tool_use') events.push({ kind: 'tool', id: c.id, name: c.name, input: clipInput(c.input) });
+      }
+    }
+  }
+  let start = Math.max(0, events.length - limit);
+  while (start > 0 && events[start].kind !== 'user') start--;
+  return { found: true, total: events.length, events: events.slice(start) };
+}
+
+// Danh sách session của repo: tiêu đề, tin đầu, tin cuối, nhánh, thời gian.
+const sessionCache = new Map(); // file -> { mtimeMs, info }
+async function readSlice(file, start, len) {
+  const fh = await fsp.open(file, 'r');
+  try {
+    const buf = Buffer.alloc(len);
+    const { bytesRead } = await fh.read(buf, 0, len, start);
+    return buf.subarray(0, bytesRead).toString('utf8');
+  } finally { await fh.close(); }
+}
+function scanLines(text, info, fromEnd) {
+  const lines = text.split('\n');
+  if (fromEnd) lines.reverse();
+  for (const line of lines) {
+    let o;
+    try { o = JSON.parse(line); } catch { continue; }
+    if (o.type === 'custom-title' && o.customTitle && (fromEnd || !info.title)) info.title = o.customTitle;
+    if (o.type === 'summary' && o.summary && !info.title) info.title = o.summary;
+    if (o.gitBranch) { if (fromEnd) { if (!info.branchEnd) info.branchEnd = o.gitBranch; } else if (!info.branch) info.branch = o.gitBranch; }
+    if (o.type === 'user' && o.message && !o.isMeta && !o.isCompactSummary && !o.isSidechain) {
+      const c = o.message.content;
+      const raw = typeof c === 'string' ? c : (Array.isArray(c) ? c.filter((x) => x.type === 'text').map((x) => x.text).join('\n') : '');
+      const t = parseAttachments(cleanUserText(raw)).text;
+      if (!t) continue;
+      if (fromEnd && !info.last) info.last = t.slice(0, 220);
+      if (!fromEnd && !info.first) info.first = t.slice(0, 220);
+    }
+  }
+}
+async function sessionInfo(file) {
+  const st = await fsp.stat(file);
+  const cached = sessionCache.get(file);
+  if (cached && cached.mtimeMs === st.mtimeMs) return cached.info;
+  const info = { id: path.basename(file, '.jsonl'), updated: st.mtimeMs, size: st.size, title: '', first: '', last: '', branch: '' };
+  const W = 256 * 1024;
+  scanLines(await readSlice(file, 0, Math.min(W, st.size)), info, false);
+  if (st.size > W) scanLines(await readSlice(file, st.size - W, W), info, true);
+  else scanLines(await readSlice(file, 0, st.size), info, true);
+  info.branch = info.branchEnd || info.branch;
+  delete info.branchEnd;
+  sessionCache.set(file, { mtimeMs: st.mtimeMs, info });
+  return info;
+}
+async function listSessions() {
+  let files = [];
+  try { files = (await fsp.readdir(PROJECT_DIR)).filter((f) => f.endsWith('.jsonl')); } catch { return []; }
+  const infos = await Promise.all(files.map((f) => sessionInfo(path.join(PROJECT_DIR, f)).catch(() => null)));
+  return infos.filter((i) => i && (i.first || i.title)).sort((a, b) => b.updated - a.updated).slice(0, 80);
+}
+
+// ---------------------------------------------------------------- Git
+// Chỉ cho chuyển giữa các nhánh dựng từ nhánh gốc của báo cáo (mặc định final-report):
+// nhánh đó cùng các nhánh chứa commit đầu tiên tạo thư mục final-report/.
+const BASE_BRANCH = process.env.STUDIO_BASE_BRANCH || 'final-report';
+const MARKER_PATH = path.relative(REPO_ROOT, path.resolve(HERE, '..')) || '.';
+function git(args) {
+  return new Promise((resolve) => {
+    const c = spawn('git', args, { cwd: REPO_ROOT });
+    let out = '', err = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.stderr.on('data', (d) => { err += d; });
+    c.on('close', (code) => resolve({ code, out: out.trim(), err: err.trim() }));
+    c.on('error', (e) => resolve({ code: -1, out: '', err: e.message }));
+  });
+}
+async function branchState() {
+  const cur = (await git(['branch', '--show-current'])).out || '(detached)';
+  const root = (await git(['log', '--reverse', '--format=%H', BASE_BRANCH, '--', MARKER_PATH])).out.split('\n')[0];
+  const names = new Map(); // tên local -> { name, local, remote, ahead/behind }
+  if (root) {
+    const r = await git(['branch', '-a', '--contains', root, '--format=%(refname:short)\t%(committerdate:unix)\t%(subject)']);
+    for (const line of r.out.split('\n').filter(Boolean)) {
+      const [ref, date, subject] = line.split('\t');
+      if (ref.endsWith('/HEAD') || ref === 'origin') continue;
+      const remote = ref.startsWith('origin/');
+      const name = remote ? ref.slice('origin/'.length) : ref;
+      const e = names.get(name) || { name, local: false, remote: false, date: 0, subject: '' };
+      if (remote) e.remote = true; else e.local = true;
+      if (Number(date) > e.date) { e.date = Number(date); e.subject = subject; }
+      names.set(name, e);
+    }
+  }
+  const status = (await git(['status', '--porcelain'])).out.split('\n').filter(Boolean);
+  const branches = [...names.values()].sort((a, b) => (a.name === BASE_BRANCH ? -1 : b.name === BASE_BRANCH ? 1 : b.date - a.date));
+  return { current: cur, base: BASE_BRANCH, branches, dirty: status.length, dirtyFiles: status.slice(0, 20) };
+}
+async function switchBranch(name, create) {
+  if (chat) return { ok: false, error: 'Claude đang chạy, chờ xong rồi hãy đổi nhánh.' };
+  if (!/^[\w./-]+$/.test(name) || name.includes('..')) return { ok: false, error: 'Tên nhánh không hợp lệ.' };
+  const st = await branchState();
+  let r;
+  if (create) {
+    if (st.branches.some((b) => b.name === name)) return { ok: false, error: 'Nhánh đã tồn tại.' };
+    r = await git(['switch', '-c', name, BASE_BRANCH]);
+  } else {
+    const b = st.branches.find((x) => x.name === name);
+    if (!b) return { ok: false, error: `Chỉ chuyển được sang nhánh dựng từ ${BASE_BRANCH}.` };
+    r = b.local ? await git(['switch', name]) : await git(['switch', '--track', `origin/${name}`]);
+  }
+  if (r.code !== 0) return { ok: false, error: r.err || r.out };
+  runBuild(`chuyển sang nhánh ${name}`);
+  broadcast('git', await branchState());
+  return { ok: true };
+}
+
+// Quyền "luôn cho phép" trong lúc server chạy: tên công cụ, hoặc Bash:<lệnh chính xác>
+const alwaysAllow = new Set();
+const permKey = (tool, input) => (tool === 'Bash' ? `Bash:${input?.command || ''}` : tool);
+
+function startChat(res, { prompt, session }) {
+  if (chat) {
+    res.writeHead(409, { 'content-type': 'application/json' });
+    res.end(JSON.stringify({ error: 'Claude đang trả lời tin trước, hãy chờ hoặc bấm Dừng.' }));
+    return;
+  }
+  const cliArgs = [
+    '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
+    '--permission-mode', PERMISSION_MODE,
+    // hỏi quyền qua stdin/stdout: Studio hiện thẻ Cho phép / Từ chối thay vì tự chặn
+    '--permission-prompt-tool', 'stdio',
+    '--append-system-prompt', SYSTEM_NOTE,
+    '--add-dir', REPORT_DIR,
+  ];
+  if (ALLOWED_TOOLS.length) cliArgs.push('--allowedTools', ...ALLOWED_TOOLS);
+  if (session) cliArgs.push('--resume', session);
+
+  res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-cache' });
+  const child = spawn('claude', cliArgs, { cwd: REPO_ROOT, env: process.env });
+  const pending = new Map(); // id -> { request_id, tool, input }
+  chat = { child, session, pending };
+  broadcast('chat', { running: true });
+
+  const toCli = (o) => { if (!child.stdin.destroyed) child.stdin.write(JSON.stringify(o) + '\n'); };
+  const out = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+  chat.decide = (id, behavior, always) => {
+    const p = pending.get(id);
+    if (!p) return false;
+    pending.delete(id);
+    if (behavior === 'allow' && always) alwaysAllow.add(permKey(p.tool, p.input));
+    const response = behavior === 'allow'
+      ? { behavior: 'allow', updatedInput: p.input }
+      : { behavior: 'deny', message: 'Người dùng đã từ chối trong Studio. Đừng thử lại cách khác để vượt qua; hãy hỏi người dùng.' };
+    toCli({ type: 'control_response', response: { subtype: 'success', request_id: p.request_id, response } });
+    out({ type: 'studio_permission_resolved', id, behavior, always: !!always });
+    return true;
+  };
+
+  toCli({ type: 'user', message: { role: 'user', content: prompt } });
+
+  const onLine = (line) => {
+    let o;
+    try { o = JSON.parse(line); } catch { res.write(line + '\n'); return; }
+    if (o.type === 'control_request') {
+      const r = o.request || {};
+      if (r.subtype === 'can_use_tool') {
+        if (alwaysAllow.has(permKey(r.tool_name, r.input))) {
+          toCli({ type: 'control_response', response: { subtype: 'success', request_id: o.request_id, response: { behavior: 'allow', updatedInput: r.input } } });
+          out({ type: 'studio_permission_auto', tool_name: r.tool_name, input: r.input });
+          return;
+        }
+        const id = o.request_id;
+        pending.set(id, { request_id: o.request_id, tool: r.tool_name, input: r.input });
+        out({ type: 'studio_permission', id, tool_name: r.tool_name, input: r.input, description: r.description || '', tool_use_id: r.tool_use_id });
+        return;
+      }
+      toCli({ type: 'control_response', response: { subtype: 'error', request_id: o.request_id, error: `Studio không hỗ trợ ${r.subtype}` } });
+      return;
+    }
+    res.write(line + '\n');
+    if (o.type === 'result') child.stdin.end(); // hết lượt: đóng stdin để claude thoát
+  };
+
+  let buf = '';
+  child.stdout.on('data', (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (line) onLine(line);
+    }
+  });
+  let err = '';
+  child.stderr.on('data', (d) => { err += d; });
+  child.on('error', (e) => { err += e.message; });
+  child.on('close', (code, signal) => {
+    if (buf.trim()) onLine(buf.trim());
+    out({ type: 'studio_end', code, signal, stderr: err.slice(-2000) });
+    res.end();
+    chat = null;
+    broadcast('chat', { running: false });
+  });
+  res.on('close', () => { /* trình duyệt đóng: vẫn để claude chạy hết để không mất sửa đổi dở */ });
+}
+
+// ---------------------------------------------------------------- Định vị nguồn
+// Tìm đoạn văn bản lấy từ PDF trong các file .tex: bỏ lệnh LaTeX, chuẩn hóa khoảng trắng,
+// rồi dò từng cụm 5 từ liên tiếp. Trả về file và khoảng dòng khớp nhiều nhất.
+function plainTex(line) {
+  return line
+    .replace(/(^|[^\\])%.*$/, '$1')
+    .replace(/\\(cite|ref|label|eqref|autoref|url|input|include|includegraphics)\*?(\[[^\]]*\])?\{[^}]*\}/g, ' ')
+    .replace(/\\[a-zA-Z@]+\*?/g, ' ')
+    .replace(/[{}~$\\]/g, ' ');
+}
+const normWord = (w) => w.normalize('NFC').toLowerCase().replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '');
+
+async function listTex(dir) {
+  const out = [];
+  for (const e of await fsp.readdir(dir, { withFileTypes: true })) {
+    if (e.name.startsWith('.') || e.name === 'build') continue;
+    const p = path.join(dir, e.name);
+    if (e.isDirectory()) out.push(...await listTex(p));
+    else if (e.name.endsWith('.tex')) out.push(p);
+  }
+  return out;
+}
+
+async function locate(text) {
+  const q = text.split(/\s+/).map(normWord).filter(Boolean);
+  if (q.length < 3) return null;
+  const n = Math.min(5, q.length);
+  const windows = [];
+  for (let i = 0; i + n <= q.length; i += Math.max(1, Math.floor(n / 2))) windows.push(q.slice(i, i + n).join(' '));
+  let best = null;
+  for (const file of await listTex(REPORT_DIR)) {
+    const lines = (await fsp.readFile(file, 'utf8')).split('\n');
+    const words = []; // { w, line }
+    lines.forEach((l, i) => plainTex(l).split(/\s+/).map(normWord).filter(Boolean).forEach((w) => words.push({ w, line: i + 1 })));
+    if (!words.length) continue;
+    const joined = words.map((x) => x.w).join(' ');
+    // vị trí ký tự → chỉ số từ
+    const starts = [];
+    let pos = 0;
+    for (const x of words) { starts.push(pos); pos += x.w.length + 1; }
+    const wordAt = (c) => { let lo = 0, hi = starts.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (starts[m] <= c) lo = m; else hi = m - 1; } return lo; };
+    let hits = 0, minL = Infinity, maxL = 0;
+    for (const w of windows) {
+      const c = joined.indexOf(w);
+      if (c < 0) continue;
+      hits++;
+      const a = wordAt(c), b = wordAt(c + w.length - 1);
+      minL = Math.min(minL, words[a].line);
+      maxL = Math.max(maxL, words[b].line);
+    }
+    if (hits && (!best || hits > best.hits)) best = { hits, file: path.relative(REPORT_DIR, file), startLine: minL, endLine: maxL };
+  }
+  if (!best) return null;
+  return { ...best, coverage: Math.round((best.hits / windows.length) * 100) };
+}
+
+// ---------------------------------------------------------------- HTTP
+const MIME = {
+  '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript',
+  '.css': 'text/css', '.json': 'application/json', '.pdf': 'application/pdf',
+  '.png': 'image/png', '.svg': 'image/svg+xml', '.map': 'application/json',
+};
+
+async function serveFile(res, file, root) {
+  const resolved = path.resolve(file);
+  if (!resolved.startsWith(root + path.sep) && resolved !== root) { res.writeHead(403); res.end(); return; }
+  try {
+    const data = await fsp.readFile(resolved);
+    res.writeHead(200, { 'content-type': MIME[path.extname(resolved)] || 'application/octet-stream', 'cache-control': 'no-store' });
+    res.end(data);
+  } catch {
+    res.writeHead(404); res.end('not found');
+  }
+}
+
+async function readBody(req, max = 20 * 1024 * 1024) {
+  const chunks = [];
+  let size = 0;
+  for await (const c of req) {
+    size += c.length;
+    if (size > max) throw new Error('body too large');
+    chunks.push(c);
+  }
+  return Buffer.concat(chunks).toString('utf8');
+}
+
+const json = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
+
+const server = http.createServer(async (req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const p = url.pathname;
+  try {
+    if (p === '/events') {
+      res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
+      res.write(`event: build\ndata: ${JSON.stringify(buildState)}\n\n`);
+      res.write(`event: chat\ndata: ${JSON.stringify({ running: !!chat })}\n\n`);
+      clients.add(res);
+      const ping = setInterval(() => res.write(': ping\n\n'), 25000);
+      req.on('close', () => { clients.delete(res); clearInterval(ping); });
+      return;
+    }
+    if (p === '/pdf') return serveFile(res, PDF_PATH, BUILD_DIR);
+    if (p === '/api/config') return json(res, 200, { defaultSession: DEFAULT_SESSION, reportDir: REPORT_DIR, permissionMode: PERMISSION_MODE });
+    if (p === '/api/build' && req.method === 'POST') { runBuild('bấm Build'); return json(res, 202, { ok: true }); }
+    if (p === '/api/locate' && req.method === 'POST') {
+      const { text } = JSON.parse(await readBody(req));
+      return json(res, 200, { source: await locate(String(text || '')) });
+    }
+    if (p === '/api/sessions') return json(res, 200, { sessions: await listSessions() });
+    if (p.startsWith('/api/img/')) {
+      const img = images.get(p.slice('/api/img/'.length));
+      if (!img) { res.writeHead(404); res.end(); return; }
+      res.writeHead(200, { 'content-type': img.type, 'cache-control': 'max-age=3600' });
+      res.end(Buffer.from(img.data, 'base64'));
+      return;
+    }
+    if (p === '/api/git') return json(res, 200, await branchState());
+    if (p === '/api/git/switch' && req.method === 'POST') {
+      const { name, create } = JSON.parse(await readBody(req));
+      const r = await switchBranch(String(name || ''), !!create);
+      return json(res, r.ok ? 200 : 400, r);
+    }
+    if (p === '/api/history')return json(res, 200, await readHistory(url.searchParams.get('session') || ''));
+    if (p === '/api/snip' && req.method === 'POST') {
+      const { dataUrl } = JSON.parse(await readBody(req));
+      const m = /^data:image\/png;base64,(.+)$/.exec(dataUrl || '');
+      if (!m) return json(res, 400, { error: 'cần ảnh PNG' });
+      await fsp.mkdir(SNIP_DIR, { recursive: true });
+      const file = path.join(SNIP_DIR, `vung-${Date.now()}-${crypto.randomBytes(3).toString('hex')}.png`);
+      await fsp.writeFile(file, Buffer.from(m[1], 'base64'));
+      return json(res, 200, { path: file, url: `/snips/${path.basename(file)}` });
+    }
+    if (p.startsWith('/snips/')) return serveFile(res, path.join(SNIP_DIR, path.basename(p)), SNIP_DIR);
+    if (p === '/api/chat' && req.method === 'POST') {
+      const body = JSON.parse(await readBody(req));
+      if (!body.prompt || !String(body.prompt).trim()) return json(res, 400, { error: 'tin nhắn trống' });
+      const session = String(body.session || '').trim();
+      if (session && !/^[0-9a-f-]{36}$/i.test(session)) return json(res, 400, { error: 'session id không hợp lệ' });
+      return startChat(res, { prompt: String(body.prompt), session });
+    }
+    if (p === '/api/permission' && req.method === 'POST') {
+      const { id, behavior, always } = JSON.parse(await readBody(req));
+      const ok = !!chat && chat.decide(String(id), behavior === 'allow' ? 'allow' : 'deny', !!always);
+      return json(res, ok ? 200 : 404, { ok });
+    }
+    if (p === '/api/chat/stop' && req.method === 'POST') {
+      if (chat) {
+        for (const id of [...chat.pending.keys()]) chat.decide(id, 'deny', false);
+        chat.child.kill('SIGINT');
+      }
+      return json(res, 200, { ok: true });
+    }
+    if (p === '/vendor/marked.js') return serveFile(res, path.join(HERE, 'node_modules/marked/lib/marked.esm.js'), path.join(HERE, 'node_modules/marked'));
+    if (p.startsWith('/pdfjs/')) return serveFile(res, path.join(PDFJS_DIR, p.slice('/pdfjs/'.length)), PDFJS_DIR);
+    const rel = p === '/' ? 'index.html' : p.slice(1);
+    return serveFile(res, path.join(PUBLIC_DIR, rel), PUBLIC_DIR);
+  } catch (e) {
+    if (!res.headersSent) json(res, 500, { error: e.message });
+    else res.end();
+  }
+});
+
+server.listen(PORT, '127.0.0.1', () => {
+  console.log(`Studio: http://localhost:${PORT}`);
+  console.log(`Nguồn: ${REPORT_DIR}`);
+  if (!fs.existsSync(PDF_PATH)) runBuild('lần đầu');
+});
