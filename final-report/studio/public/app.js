@@ -1,6 +1,7 @@
 // Studio đồ án: chat với Claude (trái) + xem PDF tự làm mới (phải).
 import * as pdfjsLib from '/pdfjs/build/pdf.mjs';
 import { Thread } from '/render.js';
+import { extractTokens, insertedIndices, buildRuns, ChangeFx, snapshotVisible } from '/changes.js';
 
 globalThis.pdfjsLib = pdfjsLib;
 pdfjsLib.GlobalWorkerOptions.workerSrc = '/pdfjs/build/pdf.worker.mjs';
@@ -69,6 +70,17 @@ function sectionOf(page) {
   return [chapter, section].filter(Boolean).join(' › ');
 }
 
+// Chữ của bản PDF đang hiện, để so với bản mới và tô phần Claude (hay bạn) vừa viết thêm.
+let docTokens = null;
+let lastAiActivity = -Infinity;
+let buildingNow = false;
+const changeFx = new ChangeFx(viewer, eventBus);
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+const onceEvent = (name, pred = () => true) => new Promise((resolve) => {
+  const h = (e) => { if (pred(e)) { eventBus.off(name, h); resolve(e); } };
+  eventBus.on(name, h);
+});
+
 async function loadPdf(version) {
   if (version === loadedVersion) return;
   if (loading) { await loading; if (version === loadedVersion) return; }
@@ -76,23 +88,43 @@ async function loadPdf(version) {
     const scrollTop = els.container.scrollTop;
     const scrollLeft = els.container.scrollLeft;
     const firstLoad = !pdfDoc;
+    const oldTokens = docTokens;
     try {
       const doc = await pdfjsLib.getDocument({ url: `/pdf?v=${version}` }).promise;
       const old = pdfDoc;
+      // Giữ ảnh bản cũ trên màn hình cho tới khi bản mới vẽ xong, tránh chớp trắng
+      const snap = firstLoad ? null : snapshotVisible(els.container, $('viewer-wrap'));
       pdfDoc = doc;
       loadedVersion = version;
+      const tokensP = extractTokens(doc, pdfjsLib.Util).catch((e) => { console.warn(e); return null; });
       pageLabels = await doc.getPageLabels().catch(() => null);
       outlineIndex = await buildOutlineIndex(doc).catch(() => []);
-      const restore = () => {
-        eventBus.off('pagesloaded', restore);
-        els.container.scrollTop = firstLoad ? Number(localStorage.getItem('studio.scrollTop') || 0) : scrollTop;
-        els.container.scrollLeft = firstLoad ? 0 : scrollLeft;
-        updatePageInfo();
-      };
-      eventBus.on('pagesloaded', restore);
+      const loaded = onceEvent('pagesloaded');
       viewer.setDocument(doc);
       linkService.setDocument(doc, null);
       if (old) old.destroy();
+      await loaded;
+      els.container.scrollTop = firstLoad ? Number(localStorage.getItem('studio.scrollTop') || 0) : scrollTop;
+      els.container.scrollLeft = firstLoad ? 0 : scrollLeft;
+      updatePageInfo();
+      if (firstLoad) { docTokens = await tokensP; return; }
+      const rendered = onceEvent('pagerendered', (e) => e.pageNumber === viewer.currentPageNumber);
+      const [tokens] = await Promise.race([Promise.all([tokensP, rendered]), wait(1800).then(() => [null])]);
+      let runs = [];
+      if (tokens && oldTokens) {
+        const ins = insertedIndices(oldTokens, tokens);
+        if (ins && ins.length) runs = buildRuns(tokens, ins);
+      }
+      const fromAi = aiEditPending || performance.now() - lastAiActivity < 15_000;
+      aiEditPending = false;
+      if (runs.length && fromAi) {
+        changeFx.show(runs);
+        maybeScrollTo(runs[0]);
+      }
+      // giữ viền thêm một nhịp cho chữ hiện xong rồi mới tắt (nếu Claude không sửa tiếp)
+      if (fromAi) { clearTimeout(glowTimer); glowTimer = setTimeout(() => { if (!aiEditPending) pdfPane.classList.remove('glow-ai'); }, 2600); }
+      snap?.fade();
+      docTokens = tokens || await tokensP;
     } catch (e) {
       console.error(e);
       els.buildInfo.textContent = 'Chưa có PDF';
@@ -100,6 +132,38 @@ async function loadPdf(version) {
   })();
   await loading;
   loading = null;
+}
+
+// Khi Claude vừa sửa mà đoạn mới nằm ngoài màn hình thì cuộn êm tới đó.
+function maybeScrollTo(run) {
+  const pv = viewer.getPageView(run.p - 1);
+  if (!pv) return;
+  const c = els.container;
+  const y = pv.div.offsetTop + run.y * pv.div.clientHeight;
+  if (y > c.scrollTop + 40 && y < c.scrollTop + c.clientHeight - 60) return;
+  c.scrollTo({ top: Math.max(0, y - c.clientHeight / 3), behavior: 'smooth' });
+}
+
+// Hiệu ứng chỉ bật khi Claude thực sự sửa nguồn báo cáo (Edit/Write vào file .tex, .bib, hình…),
+// không bật khi chính bạn sửa file hay khi Claude chỉ đọc/suy nghĩ.
+const pdfPane = $('pdf-pane');
+let aiEditPending = false; // Claude đã sửa, đang chờ bản PDF mới
+let glowTimer = 0;
+function noteAiEdit(name, input) {
+  if (!/^(Edit|MultiEdit|Write|NotebookEdit)$/.test(name)) return;
+  const file = String(input?.file_path || input?.notebook_path || '');
+  if (!file.includes('/bao-cao/')) return;
+  aiEditPending = true;
+  lastAiActivity = performance.now();
+  setGlow(true);
+}
+function setGlow(on) {
+  clearTimeout(glowTimer);
+  pdfPane.classList.toggle('glow-ai', on);
+}
+function updateGlow() {
+  // Claude xong lượt mà không còn bản build nào chờ thì tắt viền
+  if (!running && !buildingNow && !aiEditPending) setGlow(false);
 }
 els.container.addEventListener('scroll', () => localStorage.setItem('studio.scrollTop', String(els.container.scrollTop)), { passive: true });
 
@@ -149,6 +213,9 @@ function showBuild(b) {
   } else {
     els.buildErrors.hidden = true;
   }
+  buildingNow = b.status === 'building';
+  if (b.status === 'error') aiEditPending = false;
+  updateGlow();
   if (b.status !== 'building' && b.version) loadPdf(b.version);
 }
 const serverEvents = new EventSource('/events');
@@ -176,7 +243,7 @@ function renderAttachments() {
       main.className = 'chip-main';
       const n = document.createElement('div'); n.className = 'chip-name'; n.textContent = a.name;
       const sz = document.createElement('div'); sz.className = 'chip-where';
-      sz.textContent = a.error ? `Lỗi: ${a.error}` : a.uploading ? 'Đang tải lên…' : `${(a.size / 1024).toFixed(a.size > 1e6 ? 0 : 1)} KB`;
+      sz.textContent = a.error ? `Lỗi: ${a.error}` : a.uploading ? 'Đang tải lên…' : (a.size < 1024 ? `${a.size} B` : a.size < 1048576 ? `${(a.size / 1024).toFixed(0)} KB` : `${(a.size / 1048576).toFixed(1)} MB`);
       main.append(n, sz);
       const x = document.createElement('button');
       x.textContent = '✕'; x.title = 'Bỏ';
@@ -386,6 +453,7 @@ function setRunning(on) {
   els.stop.hidden = !on;
   els.chatStatus.textContent = on ? 'Claude đang làm…' : '';
   thread.setBusy(on);
+  updateGlow();
 }
 
 let currentSession = '';
@@ -418,7 +486,7 @@ function handleEvent(ev) {
     }
   } else if (ev.type === 'assistant') {
     for (const c of ev.message?.content || []) {
-      if (c.type === 'tool_use') thread.tool(c.id, c.name, c.input);
+      if (c.type === 'tool_use') { thread.tool(c.id, c.name, c.input); noteAiEdit(c.name, c.input); }
       else if ((c.type === 'thinking' || c.type === 'redacted_thinking') && !streamedThinking) thread.thinking(c.thinking || '');
     }
   } else if (ev.type === 'user') {
@@ -635,7 +703,41 @@ function showGit(g) {
   $('branch-name').textContent = g.current;
   $('branch-dirty').hidden = !g.dirty;
   $('branch-btn').title = `Nhánh ${g.current}${g.dirty ? ` · ${g.dirty} file chưa commit` : ''}`;
+  renderPush(g);
 }
+// ---------- push
+function renderPush(g) {
+  const btn = $('push-btn');
+  btn.hidden = !g.hasOrigin || g.current === '(detached)';
+  if (btn.hidden) return;
+  const fresh = !g.upstream;
+  $('push-count').textContent = fresh ? 'Push' : g.ahead ? `${g.ahead}` : '';
+  btn.classList.toggle('has-commits', fresh || g.ahead > 0);
+  btn.classList.toggle('behind', g.behind > 0);
+  const lines = [fresh ? `Nhánh ${g.current} chưa có trên origin — bấm để đẩy lên` : g.ahead ? `Push ${g.ahead} commit lên ${g.upstream}` : `Đã đồng bộ với ${g.upstream}`];
+  if (g.behind) lines.push(`${g.upstream} có ${g.behind} commit mới chưa merge về`);
+  if (g.dirty) lines.push(`${g.dirty} file chưa commit sẽ không được push`);
+  btn.title = lines.join('\n');
+}
+$('push-btn').onclick = async () => {
+  const g = gitState;
+  if (!g) return;
+  if (running) { thread.error('Claude đang chạy, chờ xong rồi hãy push.'); return; }
+  if (g.upstream && !g.ahead && !g.behind) { thread.system(`Nhánh ${g.current} đã đồng bộ với ${g.upstream}, không có gì để push.`); return; }
+  const btn = $('push-btn');
+  btn.classList.add('busy'); btn.disabled = true;
+  try {
+    const r = await fetch('/api/git/push', { method: 'POST' }).then((x) => x.json());
+    await refreshGit();
+    if (r.ok) {
+      thread.divider(`Đã push ${r.branch} lên origin${r.pushed ? ` (${r.pushed} commit)` : ''}`);
+      if (r.dirty) thread.system(`Còn ${r.dirty} file chưa commit nên chưa nằm trong lần push này.`);
+    } else {
+      thread.error(r.error || 'Push không thành công.');
+      if (r.rejected && confirm(`origin/${g.current} có commit mới. Merge về nhánh ${g.current} ngay bây giờ?\nNếu có conflict, Claude sẽ được nhờ giải.`)) doMerge(g.current, true);
+    }
+  } finally { btn.classList.remove('busy'); btn.disabled = false; }
+};
 async function refreshGit() { try { showGit(await fetch('/api/git').then((r) => r.json())); } catch { /* bỏ qua */ } }
 function renderBranchMenu() {
   const g = gitState;
@@ -678,12 +780,12 @@ async function doSwitch(name, create) {
   await refreshGit();
   thread.divider(`${create ? 'Tạo và chuyển sang' : 'Chuyển sang'} nhánh ${name}`);
 }
-async function doMerge(name) {
+async function doMerge(name, confirmed = false) {
   const g = gitState;
   if (running) { showBranchError('Claude đang chạy, chờ xong rồi hãy merge.'); return; }
-  if (!confirm(`Merge nhánh "${name}" vào nhánh hiện tại "${g.current}"?\nNếu có conflict, Claude sẽ được nhờ giải.`)) return;
+  if (!confirmed && !confirm(`Merge nhánh "${name}" vào nhánh hiện tại "${g.current}"?\nNếu có conflict, Claude sẽ được nhờ giải.`)) return;
   const r = await fetch('/api/git/merge', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) }).then((x) => x.json());
-  if (!r.ok && !r.conflict) { showBranchError(r.error || 'Merge không thành công.'); return; }
+  if (!r.ok && !r.conflict) { if (confirmed) thread.error(r.error || 'Merge không thành công.'); else showBranchError(r.error || 'Merge không thành công.'); return; }
   closePop();
   await refreshGit();
   if (r.ok) { thread.divider(`Đã merge ${r.ref} vào ${g.current}`); return; }

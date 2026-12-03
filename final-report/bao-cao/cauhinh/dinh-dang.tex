@@ -23,10 +23,12 @@
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs,longtable,array,multirow}
+% Cột bảng căn trái: cột hẹp mà căn đều thì chữ bị giãn cách xa nhau
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
 \usepackage{enumitem}
 \usepackage{pdfpages}
 \usepackage{tikz}
-\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds,decorations.pathreplacing}
 \usepackage{cite} % sắp xếp, gộp số trích dẫn: [2, 12, 21], [3--5]
 \usepackage{xurl}
 \urlstyle{same}

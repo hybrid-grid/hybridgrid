@@ -1,0 +1,58 @@
+{
+  "vi": {
+    "chat": [
+      "chắc chắn rồi", "tất nhiên rồi", "dưới đây là", "hy vọng điều này", "nếu bạn cần",
+      "bạn có muốn", "là một mô hình ngôn ngữ", "code bạn đã gửi", "theo như code bạn", "như bạn yêu cầu",
+      "tài liệu bạn cung cấp", "với tư cách là một ai"
+    ],
+    "tool": ["chatgpt", "claude", "gemini", "copilot", "prompt"],
+    "hype": [
+      "vượt trội", "đột phá", "hoàn hảo", "tuyệt vời", "cực kỳ", "vô cùng", "mạnh mẽ", "toàn diện",
+      "tiên tiến nhất", "hiện đại nhất", "hàng đầu", "bước ngoặt", "cách mạng hóa", "hứa hẹn", "then chốt",
+      "không thể thiếu", "tối ưu"
+    ],
+    "slop": [
+      "trong bối cảnh", "trong thời đại", "ngày càng phát triển mạnh mẽ", "có thể nói rằng", "không thể phủ nhận",
+      "điều quan trọng là", "đóng vai trò then chốt", "đóng vai trò quan trọng", "linh hoạt và mạnh mẽ",
+      "mạnh mẽ và linh hoạt", "nền tảng vững chắc", "bức tranh toàn cảnh", "kỷ nguyên số", "kim chỉ nam",
+      "chìa khóa", "hành trình", "đòn bẩy", "bệ phóng", "xương sống", "nói một cách khác", "tóm lại"
+    ],
+    "absolute": [
+      "luôn luôn", "luôn", "mọi", "tất cả", "tuyệt đối", "hoàn toàn", "không bao giờ", "duy nhất",
+      "chứng minh", "đảm bảo", "không có lỗi", "bất kỳ"
+    ],
+    "figure_kinds": [
+      ["sơ đồ thực thể liên kết", "sơ đồ quan hệ thực thể", "biểu đồ thực thể liên kết", "mô hình thực thể liên kết", "sơ đồ ER", "biểu đồ ER"],
+      ["biểu đồ tuần tự", "sơ đồ tuần tự", "biểu đồ trình tự", "sơ đồ trình tự"],
+      ["biểu đồ hoạt động", "sơ đồ hoạt động"],
+      ["biểu đồ ca sử dụng", "sơ đồ ca sử dụng", "biểu đồ use case", "sơ đồ use case", "biểu đồ trường hợp sử dụng"],
+      ["biểu đồ lớp", "sơ đồ lớp"],
+      ["biểu đồ thành phần", "sơ đồ thành phần"],
+      ["biểu đồ triển khai", "sơ đồ triển khai"],
+      ["biểu đồ trạng thái", "sơ đồ trạng thái", "biểu đồ máy trạng thái"],
+      ["biểu đồ gói", "sơ đồ gói"]
+    ]
+  },
+  "en": {
+    "chat": [
+      "certainly!", "of course!", "here is the", "here's the", "i hope this", "as an ai", "as a language model",
+      "you provided", "as you requested", "let me know if"
+    ],
+    "tool": ["chatgpt", "claude", "gemini", "copilot", "prompt"],
+    "hype": [
+      "outperforms", "groundbreaking", "revolutionary", "game-changing", "cutting-edge", "state-of-the-art",
+      "seamless", "robust", "powerful", "comprehensive", "unparalleled", "optimal"
+    ],
+    "slop": [
+      "delve", "tapestry", "landscape", "pivotal", "crucial", "foster", "showcase", "testament", "navigate",
+      "leverage", "realm", "embark", "underscore", "multifaceted", "in today's rapidly", "it is important to note",
+      "it is worth mentioning", "plays a vital role", "plays a crucial role"
+    ],
+    "absolute": [
+      "always", "never", "all", "every", "any", "only", "proves", "guarantees", "no errors", "cannot"
+    ],
+    "figure_kinds": [
+      ["state diagram", "state machine diagram", "statechart"]
+    ]
+  }
+}

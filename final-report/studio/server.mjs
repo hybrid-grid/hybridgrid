@@ -300,7 +300,8 @@ const BASE_BRANCH = process.env.STUDIO_BASE_BRANCH || 'final-report';
 const MARKER_PATH = path.relative(REPO_ROOT, path.resolve(HERE, '..')) || '.';
 function git(args) {
   return new Promise((resolve) => {
-    const c = spawn('git', args, { cwd: REPO_ROOT });
+    // GIT_TERMINAL_PROMPT=0: push/fetch không bao giờ treo chờ nhập mật khẩu trên terminal của server
+    const c = spawn('git', args, { cwd: REPO_ROOT, env: { ...process.env, GIT_TERMINAL_PROMPT: '0' } });
     let out = '', err = '';
     c.stdout.on('data', (d) => { out += d; });
     c.stderr.on('data', (d) => { err += d; });
@@ -331,8 +332,43 @@ async function branchState() {
   const conflicts = merging ? (await git(['diff', '--name-only', '--diff-filter=U'])).out.split('\n').filter(Boolean) : [];
   let mergingFrom = '';
   if (merging) { try { mergingFrom = (await fsp.readFile(path.join(gitDir, 'MERGE_MSG'), 'utf8')).split('\n')[0]; } catch { /* không có */ } }
+  // So với nhánh trên origin: số commit chưa push (ahead) và chưa kéo về (behind)
+  let upstream = '', ahead = 0, behind = 0;
+  const hasOrigin = (await git(['remote'])).out.split('\n').includes('origin');
+  if (cur !== '(detached)' && hasOrigin) {
+    const u = await git(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']);
+    if (u.code === 0) {
+      upstream = u.out;
+      const c = await git(['rev-list', '--left-right', '--count', '@{u}...HEAD']);
+      [behind, ahead] = c.out.split(/\s+/).map(Number);
+    } else {
+      // chưa có nhánh trên origin: đếm các commit chưa nằm trên bất kỳ nhánh origin nào
+      const c = await git(['rev-list', '--count', 'HEAD', '--not', '--remotes=origin']);
+      ahead = Number(c.out) || 0;
+    }
+  }
   const branches = [...names.values()].sort((a, b) => (a.name === BASE_BRANCH ? -1 : b.name === BASE_BRANCH ? 1 : b.date - a.date));
-  return { current: cur, base: BASE_BRANCH, branches, dirty: status.length, dirtyFiles: status.slice(0, 20), merging, mergingFrom, conflicts };
+  return { current: cur, base: BASE_BRANCH, branches, dirty: status.length, dirtyFiles: status.slice(0, 20), merging, mergingFrom, conflicts, hasOrigin, upstream, ahead, behind };
+}
+// Đẩy nhánh hiện tại lên origin (không bao giờ force). Lần đầu thì đặt upstream.
+async function pushBranch() {
+  if (chat) return { ok: false, error: 'Claude đang chạy, chờ xong rồi hãy push.' };
+  const st = await branchState();
+  if (st.current === '(detached)') return { ok: false, error: 'Đang không ở nhánh nào, không push được.' };
+  if (!st.hasOrigin) return { ok: false, error: 'Repo chưa có remote origin.' };
+  if (st.merging) return { ok: false, error: 'Đang merge dở, giải xong conflict và commit trước khi push.' };
+  const r = await git(['push', '--porcelain', '-u', 'origin', `HEAD:refs/heads/${st.current}`]);
+  const after = await branchState();
+  broadcast('git', after);
+  if (r.code === 0) return { ok: true, branch: st.current, pushed: st.ahead, dirty: after.dirty };
+  const msg = r.err || r.out;
+  if (/rejected|non-fast-forward|fetch first/i.test(msg)) {
+    return { ok: false, rejected: true, error: `origin/${st.current} có commit mới mà máy này chưa có. Merge origin/${st.current} về trước rồi push lại.` };
+  }
+  if (/terminal prompts disabled|Authentication failed|could not read Username|Permission denied/i.test(msg)) {
+    return { ok: false, error: 'Git cần đăng nhập để push. Chạy git push một lần trong terminal (hoặc cài credential helper / SSH key) rồi thử lại.' };
+  }
+  return { ok: false, error: msg };
 }
 // Merge một nhánh (cùng họ final-report) vào nhánh hiện tại. Conflict thì để nguyên trạng thái merge
 // và trả danh sách file để giao diện nhờ Claude giải.
@@ -342,11 +378,11 @@ async function mergeBranch(name) {
   if (st.merging) return { ok: false, error: 'Đang có một lần merge dở. Giải xong conflict hoặc hủy merge trước.' };
   const b = st.branches.find((x) => x.name === name);
   if (!b) return { ok: false, error: `Chỉ merge được nhánh dựng từ ${BASE_BRANCH}.` };
-  if (name === st.current) return { ok: false, error: 'Không merge một nhánh vào chính nó.' };
+  if (name === st.current && !b.remote) return { ok: false, error: 'Không merge một nhánh vào chính nó.' };
   if (b.remote) await git(['fetch', '--quiet', 'origin', name]);
-  // ưu tiên bản mới hơn giữa local và origin
-  let ref = b.local ? name : `origin/${name}`;
-  if (b.local && b.remote) {
+  // ưu tiên bản mới hơn giữa local và origin; nhánh đang đứng thì merge bản trên origin về
+  let ref = b.local && name !== st.current ? name : `origin/${name}`;
+  if (b.local && b.remote && name !== st.current) {
     const behind = await git(['merge-base', '--is-ancestor', name, `origin/${name}`]);
     if (behind.code === 0) ref = `origin/${name}`;
   }
@@ -621,6 +657,10 @@ const server = http.createServer(async (req, res) => {
       const { name } = JSON.parse(await readBody(req));
       const r = await mergeBranch(String(name || ''));
       return json(res, r.ok || r.conflict ? 200 : 400, r);
+    }
+    if (p === '/api/git/push' && req.method === 'POST') {
+      const r = await pushBranch();
+      return json(res, r.ok ? 200 : 400, r);
     }
     if (p === '/api/git/merge-abort' && req.method === 'POST') {
       const r = await abortMerge();

@@ -2,12 +2,107 @@
 \label{chap:tong-quan}
 
 \section{Quy trình biên dịch C/C++ và chi phí build}
-% Tiền xử lý, đơn vị dịch, liên kết; make/ninja -j.
+% Kiến thức nền chung về chuỗi công cụ GCC/Clang; phần Hybrid-Grid đối chiếu với internal/compiler, internal/cli.
+
+\subsection{Các giai đoạn biên dịch}
+
+Một chương trình C/C++ được build qua bốn giai đoạn, minh họa ở Hình~\ref{fig:quy-trinh-bien-dich}. Ở giai đoạn \textit{tiền xử lý}, trình biên dịch chèn nội dung các tệp tiêu đề được \texttt{\#include}, mở rộng macro và xử lý các chỉ thị điều kiện như \texttt{\#ifdef}. Kết quả là một tệp mã nguồn đã tiền xử lý, gọi là \textit{đơn vị dịch} (translation unit). Ở giai đoạn \textit{biên dịch}, đơn vị dịch được phân tích, kiểm tra kiểu, tối ưu và chuyển thành mã hợp ngữ. Giai đoạn \textit{hợp dịch} chuyển mã hợp ngữ thành tệp đối tượng (\texttt{.o}). Cuối cùng, giai đoạn \textit{liên kết} gộp các tệp đối tượng với thư viện để tạo ra tệp thực thi hoặc thư viện.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=0.55cm,
+  tep/.style={draw,rounded corners=2pt,minimum height=0.8cm,align=center,font=\small},
+  buoc/.style={font=\footnotesize\itshape,above,midway},
+  >={Stealth}]
+\node[tep] (c) {\texttt{.c/.cpp}\\\texttt{.h}};
+\node[tep,right=1.6cm of c] (i) {\texttt{.i}};
+\node[tep,right=1.6cm of i] (s) {\texttt{.s}};
+\node[tep,right=1.6cm of s] (o) {\texttt{.o}};
+\node[tep,right=1.6cm of o] (exe) {tệp thực\\thi};
+\draw[->] (c) -- node[buoc]{tiền xử lý} (i);
+\draw[->] (i) -- node[buoc]{biên dịch} (s);
+\draw[->] (s) -- node[buoc]{hợp dịch} (o);
+\draw[->] (o) -- node[buoc]{liên kết} (exe);
+\draw[decorate,decoration={brace,mirror,amplitude=5pt}]
+  ([yshift=-0.35cm]c.south west) -- ([yshift=-0.35cm]o.south east)
+  node[midway,below=6pt,font=\footnotesize]{độc lập với nhau trên từng đơn vị dịch: chạy song song được};
+\draw[decorate,decoration={brace,mirror,amplitude=5pt}]
+  ([yshift=-0.35cm,xshift=0.1cm]o.south east) -- ([yshift=-0.35cm]exe.south east)
+  node[midway,below=6pt,font=\footnotesize,align=center]{cần mọi\\tệp \texttt{.o}};
+\end{tikzpicture}
+\caption{Các giai đoạn build một chương trình C/C++}
+\label{fig:quy-trinh-bien-dich}
+\end{figure}
+
+Điểm quan trọng với biên dịch phân tán là ba giai đoạn đầu chỉ cần chính đơn vị dịch đó. Hai tệp \texttt{.cpp} khác nhau được biên dịch thành hai tệp đối tượng mà không phụ thuộc gì vào nhau, nên có thể biên dịch cùng lúc trên các lõi CPU khác nhau, hoặc trên các máy khác nhau. Chỉ giai đoạn liên kết mới cần tất cả tệp đối tượng và phải chờ chúng xong.
+
+Giai đoạn tiền xử lý cũng cho phép tách phần phụ thuộc vào máy ra khỏi phần tốn thời gian. Tiền xử lý cần các tệp tiêu đề có trên máy của lập trình viên, nhưng tương đối nhanh. Sau tiền xử lý, đơn vị dịch đã chứa đủ mọi thứ nó cần, nên có thể gửi sang máy khác để biên dịch mà máy đó không cần có mã nguồn hay tệp tiêu đề của dự án. distcc~\cite{distcc} và Hybrid-Grid đều dựa vào tính chất này: tiền xử lý tại máy cục bộ, gửi đơn vị dịch đi biên dịch ở worker, rồi nhận lại tệp đối tượng.
+
+\subsection{Công cụ build và song song hóa}
+
+Với dự án có hàng trăm, hàng nghìn tệp nguồn, lập trình viên không gọi trình biên dịch bằng tay mà dùng công cụ build như \texttt{make} hay \texttt{ninja}, thường được sinh ra bởi CMake. Công cụ build đọc đồ thị phụ thuộc giữa các tệp, so thời điểm sửa đổi để chỉ build lại những gì đã thay đổi, và chạy nhiều lệnh biên dịch cùng lúc. Số lệnh chạy đồng thời được đặt bằng tham số \texttt{-j}: \texttt{make -j8} cho phép tối đa tám lệnh chạy song song. Trên một máy, giá trị hợp lý của \texttt{-j} bị giới hạn bởi số lõi CPU và dung lượng bộ nhớ, vì mỗi tiến trình biên dịch C++ có thể chiếm hàng trăm MB bộ nhớ.
+
+Biên dịch phân tán tận dụng chính cơ chế này. Công cụ build vẫn quyết định thứ tự và mức song song, chỉ có lệnh gọi trình biên dịch được thay bằng một lệnh gửi việc sang máy khác. Khi đó \texttt{-j} có thể đặt lớn hơn nhiều so với số lõi của máy cục bộ, vì phần lớn việc biên dịch diễn ra trên các worker.
+
+\subsection{Chi phí build}
+
+Thời gian build của dự án C/C++ lớn đến từ nhiều yếu tố cộng lại. Số đơn vị dịch có thể lên tới hàng chục nghìn. Mỗi đơn vị dịch sau tiền xử lý thường lớn hơn nhiều so với tệp nguồn ban đầu, vì một dòng \texttt{\#include} của thư viện chuẩn hay thư viện lớn có thể kéo theo hàng chục nghìn dòng mã. Các tính năng như template trong C++ hay mức tối ưu cao làm việc biên dịch mỗi đơn vị dịch tốn thêm thời gian. Thời gian biên dịch giữa các đơn vị dịch cũng chênh lệch lớn: phần lớn tệp dịch xong nhanh, nhưng một số ít tệp chứa nhiều template hoặc mã sinh tự động mất thời gian gấp nhiều lần.
+
+Build lại sau khi sửa mã cũng không phải lúc nào cũng rẻ. Sửa một tệp \texttt{.cpp} chỉ cần biên dịch lại tệp đó rồi liên kết. Nhưng sửa một tệp tiêu đề được nhiều nơi \texttt{\#include} buộc mọi đơn vị dịch dùng nó phải biên dịch lại. Trong hệ thống CI, mỗi lần build thường bắt đầu từ thư mục sạch, nên phải biên dịch lại toàn bộ dự án nếu không có cơ chế cache dùng chung.
+
+Các loại dự án khác cũng có cấu trúc tương tự, dù đơn vị việc khác nhau. Với Rust, \texttt{cargo} biên dịch theo từng crate, các crate không phụ thuộc nhau chạy song song được. Với TypeScript, \texttt{tsc -b} build theo từng project trong đồ thị project references. Với Flutter hay Unity, đơn vị việc là cả một lần build ứng dụng, chạy bằng Gradle hay Unity Editor và tốn nhiều phút. Ở mọi trường hợp, những phần việc độc lập có thể được giao cho máy khác, và câu hỏi giao phần nào cho máy nào trở thành bài toán lập lịch được trình bày ở Mục~\ref{sec:lap-lich}.
 
 \section{Các hệ build phân tán và cache trình biên dịch}
-% distcc, ccache, Bazel RBE, Buildbarn, Incredibuild.
+\label{sec:he-build-phan-tan}
+% icecream: đối chiếu từ docs/benchmark-icecc-plan.md (đọc scheduler/scheduler.cpp của icecream).
+
+Các giải pháp rút ngắn thời gian build có thể chia thành ba nhóm: không build lại những gì đã build (cache), chia việc biên dịch cho nhiều máy (biên dịch phân tán), và đưa toàn bộ các bước build lên một cụm thực thi từ xa. Mục này điểm qua từng nhóm và các công cụ tiêu biểu.
+
+\subsection{Cache kết quả biên dịch}
+
+Ý tưởng của cache là nếu đầu vào của một lần biên dịch giống hệt một lần trước đó thì đầu ra cũng giống hệt, nên có thể lấy lại kết quả cũ thay vì biên dịch lại. ccache~\cite{ccache} là công cụ phổ biến nhất cho C/C++. ccache đứng trước trình biên dịch, tính giá trị băm từ mã nguồn đã tiền xử lý (hoặc từ tệp nguồn và các tệp tiêu đề nó dùng), cờ biên dịch và thông tin trình biên dịch. Nếu giá trị băm đã có trong cache, ccache trả về tệp đối tượng đã lưu. sccache~\cite{sccache} của Mozilla làm việc tương tự cho cả C/C++ và Rust, và có thể lưu cache trên các kho lưu trữ dùng chung như bộ lưu trữ đám mây để nhiều máy cùng dùng. Với dự án Android, Gradle có cơ chế build cache riêng, lưu đầu ra của từng tác vụ Gradle theo giá trị băm của đầu vào và cho phép dùng chung qua một máy chủ cache từ xa~\cite{gradlecache}.
+
+Cache chỉ có ích khi đầu vào lặp lại. Lần build đầu tiên, hoặc lần build sau khi sửa một tệp tiêu đề dùng chung, vẫn phải biên dịch toàn bộ phần bị ảnh hưởng. Vì vậy cache thường được dùng cùng với biên dịch phân tán chứ không thay thế nó.
+
+\subsection{Biên dịch phân tán}
+
+distcc~\cite{distcc} là công cụ biên dịch phân tán lâu đời cho C/C++. Máy của lập trình viên tiền xử lý mã nguồn, gửi đơn vị dịch tới một máy trong danh sách, máy đó biên dịch và trả lại tệp đối tượng. Danh sách máy và số việc tối đa mỗi máy nhận được người dùng cấu hình sẵn. distcc chọn máy theo thứ tự trong danh sách và số việc còn trống, không có thông tin về tốc độ của từng máy. Các máy cũng phải cài cùng phiên bản trình biên dịch để tệp đối tượng tương thích.
+
+Icecream (icecc)~\cite{icecream} kế thừa mô hình của distcc nhưng thêm một bộ lập lịch trung tâm. Các máy tự đăng ký với bộ lập lịch, và máy khách gửi kèm gói môi trường trình biên dịch để máy nhận không cần cài sẵn đúng phiên bản. Khi chọn máy, bộ lập lịch của icecream ước lượng tốc độ của từng máy từ lượng mã đã biên dịch và thời gian biên dịch của các việc trước, rồi điều chỉnh theo tải hiện tại và số việc đang chạy. Đây là một bộ ước lượng được chỉnh tay bằng các hệ số cố định, không dùng thông tin về chính tác vụ sắp gửi, và không có cơ chế quên các quan sát cũ khi tốc độ máy thay đổi.
+
+Incredibuild~\cite{incredibuild} là giải pháp thương mại, phổ biến với dự án Visual Studio trên Windows và các dự án game. Incredibuild chuyển các tiến trình build sang các máy đang rảnh trong mạng. Do là sản phẩm đóng, cách nó chọn máy không được công bố chi tiết.
+
+\subsection{Thực thi từ xa}
+
+Bazel và các hệ build cùng họ mô tả mỗi bước build thành một \textit{action} có đầu vào và đầu ra xác định. Giao thức Remote Execution API cho phép gửi action tới một cụm máy: đầu vào được lưu trong kho định địa chỉ theo nội dung (CAS), kết quả được lưu trong cache theo giá trị băm của action, và các action giống nhau chỉ chạy một lần cho cả tổ chức~\cite{bazelrbe}. Buildbarn~\cite{buildbarn} là một cài đặt mã nguồn mở của giao thức này; nó ghi nhận kích thước tài nguyên mà từng action cần qua các lần build để chọn lớp máy phù hợp.
+
+Thực thi từ xa cho kết quả tốt và nhất quán, nhưng đòi hỏi dự án dùng một hệ build hỗ trợ giao thức này. Một dự án đang dùng CMake, Gradle, \texttt{cargo} hay Unity phải chuyển hệ build, việc tốn nhiều công sức với dự án lớn.
+
+\subsection{Nhận xét}
+
+Bảng~\ref{tab:so-sanh-he-build} tóm tắt các công cụ trên. Có ba điểm đáng chú ý. Thứ nhất, mỗi công cụ chỉ phục vụ một hoặc vài loại dự án: distcc, icecream cho C/C++, Gradle cache cho Gradle, thực thi từ xa cho các hệ build kiểu Bazel. Thứ hai, ngoài icecream, việc chọn máy dựa vào cấu hình tĩnh hoặc số việc đang chạy, không dựa vào tốc độ thực tế. Thứ ba, ngay cả icecream cũng chỉ có một ước lượng tốc độ trung bình cho mỗi máy, nên phản ứng chậm khi một máy đột ngột bị chiếm CPU bởi việc khác. Hybrid-Grid nhắm vào cả ba điểm này: dùng chung một cụm cho nhiều loại dự án mà không bắt đổi hệ build, và chọn worker bằng một bộ lập lịch học từ thời gian thực thi, có tính đến đặc điểm của từng tác vụ và quên dần các quan sát cũ.
+
+\begin{table}[htbp]
+\centering
+\caption{So sánh các công cụ tăng tốc build}
+\label{tab:so-sanh-he-build}
+{\setstretch{1.0}\small
+\begin{tabular}{|L{2.9cm}|L{2.4cm}|L{3.8cm}|L{5cm}|}
+\hline
+\textbf{Công cụ} & \textbf{Cách tăng tốc} & \textbf{Loại dự án} & \textbf{Cách chọn máy}\\ \hline
+ccache, sccache & Cache & C/C++ (sccache thêm Rust) & Không chia việc\\ \hline
+Gradle build cache & Cache & Dự án Gradle (Android) & Không chia việc\\ \hline
+distcc & Phân tán & C/C++ & Danh sách máy và số slot cấu hình sẵn\\ \hline
+Icecream & Phân tán & C/C++ & Ước lượng tốc độ trung bình chỉnh tay, theo tải\\ \hline
+Incredibuild & Phân tán & Nhiều loại, chủ yếu Visual Studio & Không công bố\\ \hline
+Bazel RBE, Buildbarn & Thực thi từ xa & Hệ build hỗ trợ Remote Execution API & Lớp tài nguyên theo action\\ \hline
+Hybrid-Grid & Cache và phân tán & C/C++, Flutter, Unity, TypeScript, Rust, plugin & Bộ lập lịch học theo ngữ cảnh tác vụ, có cơ chế quên\\ \hline
+\end{tabular}}
+\end{table}
 
 \section{Lập lịch tác vụ trên cụm máy không đồng nhất}
+\label{sec:lap-lich}
 % R||Cmax, P2C, SED, HEFT. Nguồn: bài báo, mục Công trình liên quan.
 
 \section{Multi-armed bandit và contextual bandit}

@@ -64,3 +64,15 @@ Từ các hướng trên, nhóm nhận thấy còn thiếu một bộ lập lị
 
 
 \addsec{Kết cấu của đồ án}
+
+Ngoài phần Mở đầu, Kết luận, Danh mục tài liệu tham khảo và Phụ lục, đồ án gồm bốn chương.
+
+\textbf{Chương 1. Tổng quan về biên dịch phân tán và bài toán lập lịch.} Chương này trình bày quy trình build và nguyên nhân khiến build các dự án lớn tốn thời gian, điểm qua các hệ build phân tán và cơ chế cache hiện có. Tiếp đó, chương giới thiệu bài toán lập lịch trên cụm máy không đồng nhất, các heuristic phổ biến, lý thuyết multi-armed bandit, contextual bandit và các hướng dùng học máy cho lập lịch hệ thống, làm cơ sở cho các chương sau.
+
+\textbf{Chương 2. Phân tích và thiết kế hệ thống Hybrid-Grid.} Chương này xác định yêu cầu chức năng và phi chức năng, trình bày kiến trúc gồm công cụ dòng lệnh \texttt{hgbuild}, coordinator và worker. Chương mô tả vòng đời của một tác vụ biên dịch từ lúc chặn lời gọi trình biên dịch tới khi nhận kết quả, cache theo nội dung, đường dispatch với circuit breaker và cơ chế quay về build cục bộ, cách build cả dự án (Flutter, Unity, TypeScript, Rust) qua kho nội dung trên worker, cùng các cơ chế bảo mật và giám sát.
+
+\textbf{Chương 3. Bộ lập lịch học HG-LinUCB và HG-LinUCB-D.} Chương này phát biểu bài toán chọn worker dưới dạng contextual bandit và trình bày HG-LinUCB, bộ lập lịch học tốc độ của từng worker từ thời gian biên dịch quan sát được. Từ kết quả của HG-LinUCB trên cụm ổn định, chương chỉ ra trường hợp một worker còn rảnh nhưng đã chậm đi, rồi trình bày HG-LinUCB-D, bổ sung cơ chế quên theo từng worker để bộ lập lịch phản ứng nhanh khi tốc độ worker thay đổi.
+
+\textbf{Chương 4. Cài đặt, triển khai và đánh giá.} Chương này mô tả môi trường cài đặt, cách triển khai hệ thống, giao diện dashboard, công cụ dòng lệnh và việc kiểm thử. Phần chính của chương trình bày thiết lập và kết quả thực nghiệm so sánh HG-LinUCB-D với các quy tắc heuristic khi một số worker bị chậm đi, phân tích nhật ký phân bổ để giải thích kết quả, và đánh giá hiệu năng tổng thể của hệ thống.
+
+Phần Kết luận tóm tắt các kết quả đạt được, nêu những hạn chế của đề tài và hướng phát triển tiếp theo.
