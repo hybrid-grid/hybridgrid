@@ -135,10 +135,42 @@ function findTranscript(sessionId) {
 // Bỏ các khối hệ thống chèn vào tin người dùng (<system-reminder>…), giữ lời người dùng.
 function cleanUserText(t) {
   return String(t || '')
-    .replace(/<(system-reminder|command-[a-z-]+|local-command-[a-z-]+|user-prompt-submit-hook|ide_[a-z_]+|task-notification)[^>]*>[\s\S]*?<\/\1>/g, '')
+    .replace(/<(system-reminder|command-[a-z-]+|local-command-[a-z-]+|user-prompt-submit-hook|ide_[a-z_]+|task-notification|studio-context)[^>]*>[\s\S]*?<\/\1>/g, '')
     .replace(/^\[Request interrupted by user[^\]]*\]$/gm, '')
     .trim();
 }
+// Tin nhắn đầu của mỗi hội thoại mới mở từ Studio mang khối <studio-context> nói rõ hội thoại để làm gì,
+// để sau này mở lại (ở Studio hay Claude Code chỗ khác) vẫn biết bối cảnh.
+const CTX_RE = /<studio-context>([\s\S]*?)<\/studio-context>/;
+function parseContext(raw) {
+  const m = CTX_RE.exec(String(raw || ''));
+  if (!m) return null;
+  const body = m[1].trim();
+  const purpose = (/^- Mục đích: (.+)$/m.exec(body) || [])[1] || '';
+  return { text: body, purpose: purpose.trim() };
+}
+async function contextBlock(purpose) {
+  let title = '';
+  try { title = (/\\newcommand\{\\TenDeTai\}\{(.+)\}/.exec(await fsp.readFile(path.join(REPORT_DIR, 'cauhinh', 'thong-tin.tex'), 'utf8')) || [])[1] || ''; } catch { /* chưa có */ }
+  const branch = (await git(['branch', '--show-current'])).out || '(detached)';
+  const who = (await git(['config', 'user.name'])).out;
+  const rel = (p) => path.relative(REPO_ROOT, p) || '.';
+  const lines = [
+    'Bối cảnh hội thoại (Studio đồ án tự thêm vào tin nhắn đầu tiên)',
+    `- Mục đích: ${purpose}`,
+    `- Công việc: viết quyển đồ án tốt nghiệp PTIT${title ? ` cho đề tài "${title}"` : ''}; mã nguồn hệ thống nằm trong chính repo này, đọc code khi cần số liệu hay mô tả thiết kế.`,
+    `- Nguồn LaTeX: ${rel(REPORT_DIR)}/ (main.tex, chuong/, trang-dau/, cauhinh/, tai-lieu/). Studio tự build lại bằng Tectonic mỗi khi lưu file và hiện PDF bên cạnh.`,
+    `- Nhánh git: ${branch} (dựng từ ${BASE_BRANCH})${who ? `, người làm: ${who}` : ''}.`,
+    '- Skill trong repo nên dùng: do-an (quy cách PTIT), academic-prose (văn phong học thuật), bachelor-thesis-writing/-review (viết và rà).',
+    `- Mở lúc: ${new Date().toLocaleString('vi-VN', { hour12: false })}.`,
+  ];
+  return `<studio-context>\n${lines.join('\n')}\n</studio-context>`;
+}
+const purposeFrom = (prompt) => {
+  const first = String(prompt || '').split('\n').map((l) => l.trim()).find((l) => l && !/^\[|^[->]/.test(l)) || 'trao đổi về quyển đồ án';
+  return first.length > 160 ? first.slice(0, 157) + '…' : first;
+};
+
 const clip = (v, n) => (typeof v === 'string' && v.length > n ? v.slice(0, n) + `\n… (cắt bớt ${v.length - n} ký tự)` : v);
 function clipInput(input) {
   if (!input || typeof input !== 'object') return input;
@@ -218,6 +250,7 @@ async function readHistory(sessionId, limit = 700) {
       const imgs = [];
       let text = '';
       for (const c of content) {
+        if (c.type === 'text') { const ctx = parseContext(c.text); if (ctx) events.push({ kind: 'context', ...ctx }); }
         if (c.type === 'text') text += (text ? '\n' : '') + cleanUserText(c.text);
         else if (c.type === 'image') { const u = keepImage(c.source); if (u) imgs.push(u); }
         else if (c.type === 'tool_result') {
@@ -265,6 +298,8 @@ function scanLines(text, info, fromEnd) {
     if (o.type === 'user' && o.message && !o.isMeta && !o.isCompactSummary && !o.isSidechain) {
       const c = o.message.content;
       const raw = typeof c === 'string' ? c : (Array.isArray(c) ? c.filter((x) => x.type === 'text').map((x) => x.text).join('\n') : '');
+      const ctx = !fromEnd && parseContext(raw);
+      if (ctx && ctx.purpose && !info.purpose) info.purpose = ctx.purpose;
       const t = parseAttachments(cleanUserText(raw)).text;
       if (!t) continue;
       if (fromEnd && !info.last) info.last = t.slice(0, 220);
@@ -283,6 +318,7 @@ async function sessionInfo(file) {
   else scanLines(await readSlice(file, 0, st.size), info, true);
   info.branch = info.branchEnd || info.branch;
   delete info.branchEnd;
+  if (!info.title && info.purpose) info.title = info.purpose;
   sessionCache.set(file, { mtimeMs: st.mtimeMs, info });
   return info;
 }
@@ -445,7 +481,7 @@ function buildUserContent(prompt, files) {
 const alwaysAllow = new Set();
 const permKey = (tool, input) => (tool === 'Bash' ? `Bash:${input?.command || ''}` : tool);
 
-function startChat(res, { prompt, session, files = [] }) {
+function startChat(res, { prompt, session, files = [], purpose = '' }) {
   if (chat) {
     res.writeHead(409, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: 'Claude đang trả lời tin trước, hãy chờ hoặc bấm Dừng.' }));
@@ -483,7 +519,9 @@ function startChat(res, { prompt, session, files = [] }) {
     return true;
   };
 
-  toCli({ type: 'user', message: { role: 'user', content: buildUserContent(prompt, files) } });
+  const firstText = session ? Promise.resolve(prompt)
+    : contextBlock(purpose || purposeFrom(prompt)).then((ctx) => `${ctx}\n\n${prompt}`);
+  firstText.then((text) => toCli({ type: 'user', message: { role: 'user', content: buildUserContent(text, files) } }));
 
   const onLine = (line) => {
     let o;
@@ -693,7 +731,7 @@ const server = http.createServer(async (req, res) => {
       if (!String(body.prompt || '').trim() && !(body.files || []).length) return json(res, 400, { error: 'tin nhắn trống' });
       const session = String(body.session || '').trim();
       if (session && !/^[0-9a-f-]{36}$/i.test(session)) return json(res, 400, { error: 'session id không hợp lệ' });
-      return startChat(res, { prompt: String(body.prompt || ''), session, files: Array.isArray(body.files) ? body.files : [] });
+      return startChat(res, { prompt: String(body.prompt || ''), session, files: Array.isArray(body.files) ? body.files : [], purpose: String(body.purpose || '').trim().slice(0, 300) });
     }
     if (p === '/api/permission' && req.method === 'POST') {
       const { id, behavior, always } = JSON.parse(await readBody(req));
