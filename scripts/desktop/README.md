@@ -12,17 +12,29 @@ also uses Xcode command-line tools and must run on macOS.
 
 ```sh
 npm --prefix internal/observability/ui/web ci
-scripts/desktop/package.sh darwin arm64
-scripts/desktop/package.sh windows amd64
+scripts/desktop/package.sh all
 ```
 
-The Coordinator and Worker installers are written to `dist/desktop/`.
-Pass `coordinator` or `worker` as the third argument to package just that
-app. Both platforms also accept the other architecture. The default
-macOS signature is ad hoc for local
-testing. To prepare a macOS release, set `HG_DESKTOP_CODESIGN_ID` to the
-Developer ID identity and sign the nested binaries and disk image with
-the release configuration before notarizing. The Windows setup program
+Each platform has a Coordinator and a Worker directory under `dist/desktop/`.
+
+| Platform | Directories | Architectures |
+| --- | --- | --- |
+| macOS 13+ | `mac/Coordinator/`, `mac/Worker/` | `x64` (Intel), `arm64` (Apple Silicon) |
+| Windows | `win/Coordinator/`, `win/Worker/` | `x64`, `arm64`, `x86` (32-bit) |
+
+To build a subset, for example, run `scripts/desktop/package.sh win arm64 worker`.
+The architecture names `amd64` and `386` are accepted aliases for `x64`
+and `x86`. Use `scripts/desktop/package.sh win` to build every Windows
+installer from a host without Xcode.
+
+The Windows x86 installer runs a 32-bit app. The build protocol currently
+has explicit targets for x64 and ARM64, so Windows x86 workers do not
+advertise a separate native x86 compile target.
+
+The default macOS signature is ad hoc for local testing. To prepare a
+macOS release, set `HG_DESKTOP_CODESIGN_ID` to the Developer ID identity
+and sign the nested binaries and disk image with the release
+configuration before notarizing. The Windows setup program
 is built unsigned. Sign it and the embedded applications in release
 builds.
 
