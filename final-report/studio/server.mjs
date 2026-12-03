@@ -70,6 +70,7 @@ function runBuild(reason) {
   const startedAt = Date.now();
   buildState = { ...buildState, status: 'building', startedAt, reason };
   broadcast('build', buildState);
+  fs.mkdirSync(BUILD_DIR, { recursive: true }); // tectonic không tự tạo thư mục --outdir (máy mới clone)
   const child = spawn('tectonic', ['-X', 'compile', 'main.tex', '--outdir', 'build', '--keep-logs'], { cwd: REPORT_DIR });
   let out = '';
   child.stdout.on('data', (d) => { out += d; });
