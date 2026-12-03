@@ -118,6 +118,7 @@ package_target() {
       cp "$target_dir/hg-tray" "$bin/hg-tray"
       sed -e "s/__ROLE__/$role/g" -e "s/__LABEL__/$label/g" scripts/desktop/Info.plist > "$app/Contents/Info.plist"
       for executable in "$bin/"*; do
+        [[ "$executable" != "$bin/hg-desktop" ]] || continue
         codesign --force --sign "${HG_DESKTOP_CODESIGN_ID:--}" "$executable"
       done
       codesign --force --sign "${HG_DESKTOP_CODESIGN_ID:--}" "$app"
