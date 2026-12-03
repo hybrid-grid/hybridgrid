@@ -93,7 +93,8 @@ export class Thread {
     });
   }
 
-  reset() { this.root.innerHTML = ''; this.tools.clear(); this.plan = null; this.cur = null; this.curText = ''; this.think = null; this.spark = null; }
+  reset() {
+    this.draft = null; this.root.innerHTML = ''; this.tools.clear(); this.plan = null; this.cur = null; this.curText = ''; this.think = null; this.spark = null; }
 
   nearBottom() { const m = this.scroller; return m.scrollHeight - m.scrollTop - m.clientHeight < 160; }
   scroll(force = false) { if (force || this.nearBottom()) this.scroller.scrollTop = this.scroller.scrollHeight; }
@@ -102,6 +103,54 @@ export class Thread {
   system(text) { return this.append(el('div', 'msg system', text)); }
   error(text) { return this.append(el('div', 'msg error', text)); }
   divider(text) { const d = el('div', 'divider'); d.append(el('span', null, text)); return this.append(d); }
+
+  // Thẻ bối cảnh ở đầu hội thoại: tin nhắn đầu tiên luôn nói rõ hội thoại này để làm gì.
+  context(info) {
+    const box = el('div', 'ctx-card');
+    const head = el('div', 'ctx-head');
+    head.append(el('span', 'ctx-label', 'Bối cảnh hội thoại'), el('span', 'ctx-purpose', info.purpose || '—'));
+    box.append(head);
+    if (info.text) {
+      const det = el('details', 'ctx-more');
+      det.append(el('summary', null, 'Claude được báo gì'));
+      det.append(el('pre', null, info.text.split('\n').filter((l) => l.startsWith('- ')).join('\n')));
+      box.append(det);
+    }
+    return this.append(box);
+  }
+  contextDraft(suggestions = []) {
+    const box = el('div', 'ctx-card draft');
+    box.append(el('div', 'ctx-label', 'Hội thoại mới · hội thoại này để làm gì?'));
+    const input = el('input', 'ctx-input');
+    input.placeholder = 'Ví dụ: viết mục 2.3 về lập lịch P2C (để trống thì lấy theo tin nhắn đầu)';
+    input.maxLength = 300;
+    input.onkeydown = (e) => { if (e.key === 'Enter' && !e.isComposing) { e.preventDefault(); document.getElementById('input')?.focus(); } };
+    const chips = el('div', 'ctx-chips');
+    for (const sug of suggestions) {
+      const b = el('button', 'ctx-chip', sug);
+      b.type = 'button';
+      b.onclick = () => { input.value = sug; input.focus(); };
+      chips.append(b);
+    }
+    box.append(input, chips);
+    box.append(el('div', 'ctx-note', 'Studio gắn mục đích này cùng tên đề tài, nhánh git và thư mục nguồn vào tin nhắn đầu, để mở lại hội thoại ở đâu cũng biết bối cảnh.'));
+    this.draft = { box, input };
+    return this.append(box);
+  }
+  /** Lấy mục đích từ thẻ nháp rồi biến nó thành thẻ bối cảnh cố định. */
+  takeDraftPurpose(fallback) {
+    if (!this.draft) return '';
+    const purpose = this.draft.input.value.trim();
+    const shown = purpose || fallback;
+    const box = this.draft.box;
+    box.className = 'ctx-card';
+    box.replaceChildren();
+    const head = el('div', 'ctx-head');
+    head.append(el('span', 'ctx-label', 'Bối cảnh hội thoại'), el('span', 'ctx-purpose', shown));
+    box.append(head);
+    this.draft = null;
+    return purpose;
+  }
 
   user(text, attachments = [], images = []) {
     this.planFinish(); // lượt trước đã xong
@@ -318,7 +367,8 @@ export class Thread {
   // ----- lịch sử từ server
   replay(events) {
     for (const e of events) {
-      if (e.kind === 'user') this.user(e.text, e.attachments || [], e.images || []);
+      if (e.kind === 'context') this.context(e);
+      else if (e.kind === 'user') this.user(e.text, e.attachments || [], e.images || []);
       else if (e.kind === 'assistant') this.assistant(e.text);
       else if (e.kind === 'thinking') this.thinking(e.text);
       else if (e.kind === 'tool') this.tool(e.id, e.name, e.input);

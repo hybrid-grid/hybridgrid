@@ -127,6 +127,19 @@ code { font: .9em var(--mono); }
 .user-images img { max-height: 180px; max-width: 100%; border-radius: 8px; border: 1px solid var(--line); cursor: zoom-in; }
 .msg.assistant { font: 16px/1.7 var(--serif); color: var(--text-2); }
 .msg.assistant strong { color: var(--text); }
+.ctx-card { border: 1px solid var(--line); background: var(--card); border-radius: 12px; padding: 10px 14px; font-size: 13px; color: var(--text-2); margin: 6px 0 4px; }
+.ctx-card.draft { border-style: dashed; border-color: var(--line-2); padding: 14px; }
+.ctx-head { display: flex; align-items: baseline; gap: 10px; flex-wrap: wrap; }
+.ctx-label { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); }
+.ctx-purpose { font-weight: 600; color: var(--text); }
+.ctx-input { width: 100%; margin-top: 8px; border: 1px solid var(--line-2); border-radius: 8px; padding: 8px 10px; font: inherit; font-size: 14px; background: var(--bg); color: var(--text); outline: none; }
+.ctx-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.ctx-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.ctx-chip { border: 1px solid var(--line-2); background: transparent; border-radius: 999px; padding: 3px 10px; font-size: 12px; color: var(--text-2); cursor: pointer; }
+.ctx-chip:hover { background: var(--bg-3); }
+.ctx-note { margin-top: 8px; font-size: 11.5px; color: var(--muted); }
+.ctx-more summary { cursor: pointer; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.ctx-more pre { white-space: pre-wrap; font: 12px/1.5 var(--sans); margin: 6px 0 0; color: var(--text-2); }
 .msg.system { align-self: center; color: var(--muted); font-size: 12px; padding: 18px 0 4px; }
 .msg.error {
   font: 13px/1.5 var(--sans); color: var(--err); background: #fbefed; border: 1px solid #f0d2ce;

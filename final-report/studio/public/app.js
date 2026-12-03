@@ -525,6 +525,7 @@ async function send() {
   const atts = attachments.filter((a) => !(a.type === 'file' && a.error));
   const files = atts.filter((a) => a.type === 'file');
   const prompt = composePrompt(text);
+  const purpose = currentSession ? '' : thread.takeDraftPurpose(text.split('\n')[0].slice(0, 160) || 'trao đổi về quyển đồ án');
   thread.user(text,
     [...atts.filter((a) => a.type !== 'file').map((a) => ({ where: whereText(a), text: a.text, url: a.url })),
       ...files.filter((f) => !f.isImage).map((f) => ({ kind: 'file', name: f.name, url: f.url }))],
@@ -540,7 +541,7 @@ async function send() {
   try {
     res = await fetch('/api/chat', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ prompt, session: currentSession, files: files.map((f) => ({ path: f.path, name: f.name, type: f.mime })) }),
+      body: JSON.stringify({ prompt, session: currentSession, purpose, files: files.map((f) => ({ path: f.path, name: f.name, type: f.mime })) }),
     });
   } catch (e) { thread.error(String(e)); setRunning(false); return; }
   if (!res.ok) { thread.error((await res.json().catch(() => ({}))).error || res.statusText); setRunning(false); return; }
@@ -582,7 +583,10 @@ els.input.addEventListener('keydown', (e) => {
 async function loadHistory() {
   thread.reset();
   const id = currentSession;
-  if (!id) { thread.system('Phiên mới — tin nhắn đầu tiên sẽ tạo session.'); return; }
+  if (!id) {
+    thread.contextDraft(['Viết tiếp một chương', 'Sửa văn phong, chính tả', 'Rà quy cách trình bày PTIT', 'Bổ sung hình, bảng, số liệu từ code']);
+    return;
+  }
   thread.system('Đang tải lịch sử…');
   const h = await fetch(`/api/history?session=${encodeURIComponent(id)}`).then((r) => r.json());
   thread.reset();
