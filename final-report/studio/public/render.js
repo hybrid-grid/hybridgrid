@@ -113,6 +113,15 @@ export class Thread {
       div.append(wrap);
     }
     for (const a of attachments) {
+      if (a.kind === 'file') {
+        const fc = el(a.url ? 'a' : 'div', 'file-card');
+        if (a.url) { fc.href = a.url; fc.target = '_blank'; fc.rel = 'noreferrer'; }
+        const ic = el('span', 'file-ic', '');
+        ic.innerHTML = '<svg class="ic"><use href="#i-file"/></svg>';
+        fc.append(ic, el('span', null, a.name));
+        div.append(fc);
+        continue;
+      }
       const card = el('div', 'quote-card');
       card.append(el('div', 'where', a.where));
       if (a.text) card.append(el('div', 'body', a.text));

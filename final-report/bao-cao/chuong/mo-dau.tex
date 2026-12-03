@@ -52,5 +52,15 @@ Từ các hướng trên, nhóm nhận thấy còn thiếu một bộ lập lị
 \end{itemize}
 
 \addsec{Phương pháp nghiên cứu}
+% Nguồn giao thức đo: Paper_Hybrid_Grid/hgd-overleaf/paper-hg-d-vi.tex, mục Đánh giá (Thiết kế và phân tích).
+
+Đề tài kết hợp ba phương pháp.
+
+\textit{Nghiên cứu lý thuyết.} Nhóm tìm hiểu các công cụ build phân tán hiện có, các thuật toán lập lịch trên máy không đồng nhất và lý thuyết bandit có ngữ cảnh, qua tài liệu, bài báo và mã nguồn mở. Từ đó nhóm xác định các yêu cầu của hệ thống và phát biểu bài toán chọn worker dưới dạng một bài toán contextual bandit.
+
+\textit{Phân tích, thiết kế và cài đặt.} Hệ thống được phân tích yêu cầu, thiết kế kiến trúc gồm client, coordinator và worker giao tiếp qua gRPC, rồi cài đặt bằng ngôn ngữ Go. Mỗi thành phần có kiểm thử đơn vị và kiểm thử tích hợp. Bộ lập lịch được cài đặt sau một giao diện lập lịch chung, nhờ đó các quy tắc heuristic và bộ lập lịch học chạy trên cùng một đường dispatch và có thể thay cho nhau khi so sánh.
+
+\textit{Thực nghiệm có kiểm soát.} Bộ lập lịch được đánh giá bằng các lần build sạch thật trên cụm worker, không dùng mô phỏng. Để hạn chế việc chỉnh tham số theo kết quả đo, nhóm chọn kịch bản và tham số qua các thí nghiệm khám phá, sau đó cố định cài đặt và kế hoạch phân tích trước khi thu số liệu chính thức. Các bộ lập lịch được chạy theo khối: trong mỗi khối, mỗi bộ chạy đúng một lần, thứ tự chạy được xếp theo hình vuông Latin để không bộ nào luôn chạy trước hay sau. Thời gian build của các bộ lập lịch được so sánh theo cặp trong từng khối bằng kiểm định Wilcoxon dấu-hạng~\cite{wilcoxon1945}, hiệu chỉnh Holm cho nhiều phép so sánh~\cite{holm1979}. Ngoài thời gian build, nhóm phân tích nhật ký dispatch của từng tác vụ để giải thích vì sao bộ lập lịch cho ra kết quả đó, chẳng hạn mỗi worker nhận bao nhiêu tác vụ sau khi bị chậm đi.
+
 
 \addsec{Kết cấu của đồ án}

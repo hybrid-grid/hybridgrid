@@ -103,6 +103,33 @@ async function loadPdf(version) {
 }
 els.container.addEventListener('scroll', () => localStorage.setItem('studio.scrollTop', String(els.container.scrollTop)), { passive: true });
 
+// Pinch trên trackpad (trình duyệt gửi wheel kèm ctrlKey) hoặc Ctrl/⌘ + cuộn: zoom quanh con trỏ.
+let pinchFactor = 1, pinchOrigin = null, pinchRaf = 0;
+function flushPinch() {
+  pinchRaf = 0;
+  if (Math.abs(pinchFactor - 1) < 0.01) return;
+  viewer.updateScale({ scaleFactor: pinchFactor, origin: pinchOrigin, drawingDelay: 250 });
+  pinchFactor = 1;
+}
+els.container.addEventListener('wheel', (e) => {
+  if (!e.ctrlKey && !e.metaKey) return;
+  e.preventDefault();
+  const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
+  pinchFactor *= Math.exp(-dy * (e.ctrlKey && !e.metaKey && Math.abs(dy) < 50 ? 0.01 : 0.0025));
+  pinchOrigin = [e.clientX, e.clientY];
+  if (!pinchRaf) pinchRaf = requestAnimationFrame(flushPinch);
+}, { passive: false });
+// Safari: cử chỉ pinch riêng
+let gestureStart = 1;
+els.container.addEventListener('gesturestart', (e) => { e.preventDefault(); gestureStart = viewer.currentScale; });
+els.container.addEventListener('gesturechange', (e) => {
+  e.preventDefault();
+  const target = gestureStart * e.scale;
+  viewer.updateScale({ scaleFactor: target / viewer.currentScale, origin: [e.clientX, e.clientY], drawingDelay: 250 });
+});
+// chặn zoom cả trang khi pinch ngoài vùng PDF
+window.addEventListener('wheel', (e) => { if (e.ctrlKey && !els.container.contains(e.target)) e.preventDefault(); }, { passive: false });
+
 $('zoom-in').onclick = () => { viewer.currentScale = Math.min(viewer.currentScale * 1.15, 5); };
 $('zoom-out').onclick = () => { viewer.currentScale = Math.max(viewer.currentScale / 1.15, 0.25); };
 $('zoom-level').onclick = () => { viewer.currentScaleValue = 'page-width'; };
@@ -140,6 +167,24 @@ function renderAttachments() {
   attachments.forEach((a, i) => {
     const chip = document.createElement('div');
     chip.className = 'chip';
+    if (a.type === 'file') {
+      chip.classList.add('file');
+      if (a.uploading) chip.classList.add('uploading');
+      if (a.preview) { const img = document.createElement('img'); img.src = a.preview; chip.append(img); }
+      else { const ic = document.createElement('span'); ic.className = 'file-ic'; ic.innerHTML = '<svg class="ic"><use href="#i-file"/></svg>'; chip.append(ic); }
+      const main = document.createElement('div');
+      main.className = 'chip-main';
+      const n = document.createElement('div'); n.className = 'chip-name'; n.textContent = a.name;
+      const sz = document.createElement('div'); sz.className = 'chip-where';
+      sz.textContent = a.error ? `Lỗi: ${a.error}` : a.uploading ? 'Đang tải lên…' : `${(a.size / 1024).toFixed(a.size > 1e6 ? 0 : 1)} KB`;
+      main.append(n, sz);
+      const x = document.createElement('button');
+      x.textContent = '✕'; x.title = 'Bỏ';
+      x.onclick = () => { attachments.splice(i, 1); renderAttachments(); };
+      chip.append(main, x);
+      els.attachments.append(chip);
+      return;
+    }
     if (a.url) { const img = document.createElement('img'); img.src = a.url; chip.append(img); }
     const main = document.createElement('div');
     main.className = 'chip-main';
@@ -320,7 +365,7 @@ const thread = new Thread(els.thread, els.scroller);
 let running = false;
 
 function composePrompt(text) {
-  const parts = attachments.map((a, i) => {
+  const parts = attachments.filter((a) => a.type !== 'file').map((a, i) => {
     const head = a.type === 'region' ? 'Vùng khoanh trên PDF' : 'Đoạn bôi đen trên PDF';
     const lines = [`[${head} #${i + 1}]`];
     lines.push(`- Trang: số in ở chân trang "${a.label}" (trang thứ ${a.page} của file build/main.pdf)`);
@@ -408,9 +453,14 @@ function handleEvent(ev) {
 async function send() {
   const text = els.input.value.trim();
   if (running || (!text && !attachments.length)) return;
-  const atts = attachments;
+  if (attachments.some((a) => a.type === 'file' && a.uploading)) { els.chatStatus.textContent = 'Chờ tải tệp xong…'; return; }
+  const atts = attachments.filter((a) => !(a.type === 'file' && a.error));
+  const files = atts.filter((a) => a.type === 'file');
   const prompt = composePrompt(text);
-  thread.user(text, atts.map((a) => ({ where: whereText(a), text: a.text, url: a.url })));
+  thread.user(text,
+    [...atts.filter((a) => a.type !== 'file').map((a) => ({ where: whereText(a), text: a.text, url: a.url })),
+      ...files.filter((f) => !f.isImage).map((f) => ({ kind: 'file', name: f.name, url: f.url }))],
+    files.filter((f) => f.isImage).map((f) => f.url));
   els.input.value = '';
   autosize();
   attachments = [];
@@ -422,7 +472,7 @@ async function send() {
   try {
     res = await fetch('/api/chat', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ prompt, session: currentSession }),
+      body: JSON.stringify({ prompt, session: currentSession, files: files.map((f) => ({ path: f.path, name: f.name, type: f.mime })) }),
     });
   } catch (e) { thread.error(String(e)); setRunning(false); return; }
   if (!res.ok) { thread.error((await res.json().catch(() => ({}))).error || res.statusText); setRunning(false); return; }
@@ -505,6 +555,43 @@ els.divider.addEventListener('mousedown', (e) => {
 });
 window.addEventListener('resize', refit);
 
+// ================================================================ đính kèm tệp
+const IMAGE_MIME = /^image\/(png|jpeg|gif|webp)$/;
+async function addFiles(list) {
+  for (const file of list) {
+    const a = { type: 'file', name: file.name || 'anh-dan.png', size: file.size, mime: file.type || 'application/octet-stream', uploading: true, isImage: IMAGE_MIME.test(file.type) };
+    if (a.isImage) a.preview = URL.createObjectURL(file);
+    attachments.push(a);
+    renderAttachments();
+    fetch('/api/upload', { method: 'POST', headers: { 'content-type': a.mime, 'x-filename': encodeURIComponent(a.name) }, body: file })
+      .then(async (r) => { const j = await r.json(); if (!r.ok) throw new Error(j.error || r.statusText); Object.assign(a, { path: j.path, url: j.url, uploading: false }); })
+      .catch((e) => { a.uploading = false; a.error = e.message; })
+      .finally(() => { renderAttachments(); if (els.chatStatus.textContent === 'Chờ tải tệp xong…') els.chatStatus.textContent = ''; });
+  }
+  els.input.focus();
+}
+$('attach').onclick = () => $('file-input').click();
+$('file-input').onchange = (e) => { addFiles([...e.target.files]); e.target.value = ''; };
+els.input.addEventListener('paste', (e) => {
+  const files = [...(e.clipboardData?.files || [])];
+  if (files.length) { e.preventDefault(); addFiles(files); }
+});
+let dragDepth = 0;
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes('Files');
+els.chatPane.addEventListener('dragenter', (e) => { if (!hasFiles(e)) return; e.preventDefault(); dragDepth++; $('drop-overlay').hidden = false; });
+els.chatPane.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+els.chatPane.addEventListener('dragleave', () => { if (--dragDepth <= 0) { dragDepth = 0; $('drop-overlay').hidden = true; } });
+els.chatPane.addEventListener('drop', (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dragDepth = 0;
+  $('drop-overlay').hidden = true;
+  addFiles([...e.dataTransfer.files]);
+});
+// thả nhầm ra ngoài khung chat thì đừng để trình duyệt mở tệp
+window.addEventListener('dragover', (e) => { if (hasFiles(e)) e.preventDefault(); });
+window.addEventListener('drop', (e) => { if (hasFiles(e)) e.preventDefault(); });
+
 // ================================================================ popover
 let openPop = null;
 function closePop() {
@@ -544,6 +631,7 @@ const icon = (id) => { const ns = 'http://www.w3.org/2000/svg'; const sv = docum
 let gitState = null;
 function showGit(g) {
   gitState = g;
+  renderMergeBanner(g);
   $('branch-name').textContent = g.current;
   $('branch-dirty').hidden = !g.dirty;
   $('branch-btn').title = `Nhánh ${g.current}${g.dirty ? ` · ${g.dirty} file chưa commit` : ''}`;
@@ -558,7 +646,8 @@ function renderBranchMenu() {
   list.innerHTML = '';
   if (!g.branches.length) list.append(mk('div', 'pop-empty', `Chưa tìm thấy nhánh nào dựng từ ${g.base}.`));
   for (const b of g.branches) {
-    const it = mk('button', 'pop-item' + (b.name === g.current ? ' current' : ''));
+    const it = mk('div', 'pop-item branch' + (b.name === g.current ? ' current' : ''));
+    it.tabIndex = 0;
     it.append(b.name === g.current ? icon('i-check') : icon('i-branch'));
     const main = mk('div', 'main');
     const row = mk('div', 'row');
@@ -568,6 +657,13 @@ function renderBranchMenu() {
     main.append(row);
     if (b.subject) main.append(mk('div', 'sub', b.subject));
     it.append(main);
+    if (b.name !== g.current) {
+      const mb = mk('button', 'small-btn merge-btn');
+      mb.append(icon('i-merge'), document.createTextNode('Merge vào'));
+      mb.title = `Merge ${b.name} vào ${g.current}`;
+      mb.onclick = (e) => { e.stopPropagation(); doMerge(b.name); };
+      it.append(mb);
+    }
     it.onclick = () => doSwitch(b.name, false);
     list.append(it);
   }
@@ -581,6 +677,64 @@ async function doSwitch(name, create) {
   closePop();
   await refreshGit();
   thread.divider(`${create ? 'Tạo và chuyển sang' : 'Chuyển sang'} nhánh ${name}`);
+}
+async function doMerge(name) {
+  const g = gitState;
+  if (running) { showBranchError('Claude đang chạy, chờ xong rồi hãy merge.'); return; }
+  if (!confirm(`Merge nhánh "${name}" vào nhánh hiện tại "${g.current}"?\nNếu có conflict, Claude sẽ được nhờ giải.`)) return;
+  const r = await fetch('/api/git/merge', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) }).then((x) => x.json());
+  if (!r.ok && !r.conflict) { showBranchError(r.error || 'Merge không thành công.'); return; }
+  closePop();
+  await refreshGit();
+  if (r.ok) { thread.divider(`Đã merge ${r.ref} vào ${g.current}`); return; }
+  thread.divider(`Merge ${r.ref} vào ${r.current}: ${r.files.length} file bị conflict`);
+  askClaudeToResolve(r.ref, r.current, r.files);
+}
+function askClaudeToResolve(ref, current, files) {
+  const text = [
+    `Mình vừa merge nhánh \`${ref}\` vào \`${current}\` và bị conflict ở ${files.length} file:`,
+    ...files.map((f) => `- ${f}`),
+    '',
+    'Hãy giải conflict giúp mình:',
+    '1. Đọc từng file, xem hai bên (HEAD và nhánh được merge) mỗi bên đổi gì; dùng `git log`/`git diff` nếu cần biết ý định.',
+    '2. Gộp sao cho giữ được thay đổi hợp lý của cả hai bên; chỗ nào hai bên mâu thuẫn thật thì chọn một và nói rõ lý do.',
+    '3. Xoá hết dấu <<<<<<< ======= >>>>>>>, rồi `git add` từng file đã giải.',
+    '4. Nếu là file .tex, chờ Studio build lại và kiểm tra build không lỗi.',
+    '5. Hoàn tất bằng `git commit --no-edit` (không thêm dòng ghi công AI vào commit).',
+    'Cuối cùng tóm tắt cách giải từng file. Nếu chỗ nào không chắc, dừng lại hỏi mình thay vì đoán.',
+  ].join('\n');
+  els.input.value = text;
+  autosize();
+  send();
+}
+function renderMergeBanner(g) {
+  const bn = $('merge-banner');
+  if (!g.merging) { bn.hidden = true; return; }
+  bn.hidden = false;
+  bn.innerHTML = '';
+  const t = mk('div', 'mb-title');
+  t.append(icon('i-merge'), document.createTextNode(g.conflicts.length ? `Đang merge, còn ${g.conflicts.length} file conflict` : 'Đang merge: đã giải hết conflict, chờ commit'));
+  bn.append(t);
+  if (g.mergingFrom) bn.append(mk('div', 'muted', g.mergingFrom));
+  if (g.conflicts.length) { const ul = mk('ul'); g.conflicts.forEach((f) => ul.append(mk('li', null, f))); bn.append(ul); }
+  const acts = mk('div', 'mb-actions');
+  const abort = mk('button', 'small-btn', 'Hủy merge');
+  abort.onclick = async () => {
+    if (!confirm('Hủy merge và trả các file về như trước khi merge?')) return;
+    const r = await fetch('/api/git/merge-abort', { method: 'POST' }).then((x) => x.json());
+    if (!r.ok) thread.error(r.error || 'Không hủy được merge.');
+    else thread.divider('Đã hủy merge');
+    refreshGit();
+  };
+  const ask = mk('button', 'small-btn primary', g.conflicts.length ? 'Nhờ Claude giải' : 'Nhờ Claude commit');
+  ask.onclick = () => {
+    if (running) return;
+    const from = (g.mergingFrom.match(/'([^']+)'/) || [])[1] || 'nhánh kia';
+    if (g.conflicts.length) askClaudeToResolve(from, g.current, g.conflicts);
+    else { els.input.value = 'Merge đã giải hết conflict. Kiểm tra build rồi hoàn tất bằng `git commit --no-edit`.'; autosize(); send(); }
+  };
+  acts.append(abort, ask);
+  bn.append(acts);
 }
 function showBranchError(msg) { const e = $('branch-error'); e.textContent = msg; e.hidden = false; }
 $('branch-btn').onclick = async () => { await refreshGit(); togglePop($('branch-btn'), $('branch-menu'), renderBranchMenu); };

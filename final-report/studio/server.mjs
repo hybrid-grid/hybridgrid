@@ -21,6 +21,7 @@ const REPO_ROOT = path.resolve(HERE, '../..');
 const BUILD_DIR = path.join(REPORT_DIR, 'build');
 const PDF_PATH = path.join(BUILD_DIR, 'main.pdf');
 const SNIP_DIR = path.join(HERE, '.snips');
+const UPLOAD_DIR = path.join(HERE, '.uploads');
 const PUBLIC_DIR = path.join(HERE, 'public');
 const PDFJS_DIR = path.join(HERE, 'node_modules/pdfjs-dist');
 
@@ -33,7 +34,7 @@ const PORT = Number(argVal('--port', process.env.PORT || 4600));
 const DEFAULT_SESSION = argVal('--session', process.env.STUDIO_SESSION || '');
 const PERMISSION_MODE = process.env.STUDIO_PERMISSION_MODE || 'acceptEdits';
 const ALLOWED_TOOLS = (process.env.STUDIO_ALLOWED_TOOLS ||
-  'Read,Edit,Write,Glob,Grep,Bash(tectonic:*),Bash(ls:*),Bash(grep:*),Bash(cat:*),Bash(sed -n:*)')
+  'Read,Edit,Write,Glob,Grep,Bash(tectonic:*),Bash(ls:*),Bash(grep:*),Bash(cat:*),Bash(sed -n:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*)')
   .split(',').map((s) => s.trim()).filter(Boolean);
 
 const SYSTEM_NOTE = [
@@ -190,7 +191,11 @@ function parseAttachments(text) {
     a.text = q.join('\n');
     atts.push(a);
     return '';
-  }).trim();
+  }).replace(/^\[Tệp đính kèm: (.+?) — (.+?)\]$/gm, (_m, name, p) => {
+    const f = path.resolve(p);
+    atts.push({ kind: 'file', name, url: f.startsWith(UPLOAD_DIR + path.sep) ? `/uploads/${path.basename(f)}` : null });
+    return '';
+  }).replace(/^\(dùng Read để đọc các tệp trên\)$/m, '').trim();
   return { text: rest, attachments: atts };
 }
 
@@ -380,11 +385,31 @@ async function switchBranch(name, create) {
   return { ok: true };
 }
 
+// Tin người dùng: chữ + ảnh (gửi thẳng cho mô hình như Claude chat) + tham chiếu file khác.
+const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp']);
+function buildUserContent(prompt, files) {
+  const blocks = [];
+  const refs = [];
+  for (const f of files) {
+    const full = path.resolve(UPLOAD_DIR, path.basename(String(f.path || '')));
+    if (!full.startsWith(UPLOAD_DIR + path.sep) || !fs.existsSync(full)) continue;
+    const st = fs.statSync(full);
+    if (IMAGE_TYPES.has(f.type) && st.size <= 5 * 1024 * 1024) {
+      blocks.push({ type: 'image', source: { type: 'base64', media_type: f.type, data: fs.readFileSync(full).toString('base64') } });
+    } else {
+      refs.push(`[Tệp đính kèm: ${f.name} — ${full}]`);
+    }
+  }
+  const text = [refs.length ? refs.join('\n') + '\n(dùng Read để đọc các tệp trên)' : '', prompt].filter(Boolean).join('\n\n');
+  if (!blocks.length) return text;
+  return [...blocks, { type: 'text', text: text || '(xem ảnh đính kèm)' }];
+}
+
 // Quyền "luôn cho phép" trong lúc server chạy: tên công cụ, hoặc Bash:<lệnh chính xác>
 const alwaysAllow = new Set();
 const permKey = (tool, input) => (tool === 'Bash' ? `Bash:${input?.command || ''}` : tool);
 
-function startChat(res, { prompt, session }) {
+function startChat(res, { prompt, session, files = [] }) {
   if (chat) {
     res.writeHead(409, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: 'Claude đang trả lời tin trước, hãy chờ hoặc bấm Dừng.' }));
@@ -396,7 +421,7 @@ function startChat(res, { prompt, session }) {
     // hỏi quyền qua stdin/stdout: Studio hiện thẻ Cho phép / Từ chối thay vì tự chặn
     '--permission-prompt-tool', 'stdio',
     '--append-system-prompt', SYSTEM_NOTE,
-    '--add-dir', REPORT_DIR,
+    '--add-dir', REPORT_DIR, UPLOAD_DIR,
   ];
   if (ALLOWED_TOOLS.length) cliArgs.push('--allowedTools', ...ALLOWED_TOOLS);
   if (session) cliArgs.push('--resume', session);
@@ -422,7 +447,7 @@ function startChat(res, { prompt, session }) {
     return true;
   };
 
-  toCli({ type: 'user', message: { role: 'user', content: prompt } });
+  toCli({ type: 'user', message: { role: 'user', content: buildUserContent(prompt, files) } });
 
   const onLine = (line) => {
     let o;
@@ -611,13 +636,24 @@ const server = http.createServer(async (req, res) => {
       await fsp.writeFile(file, Buffer.from(m[1], 'base64'));
       return json(res, 200, { path: file, url: `/snips/${path.basename(file)}` });
     }
+    if (p === '/api/upload' && req.method === 'POST') {
+      const name = decodeURIComponent(String(req.headers['x-filename'] || 'tep')).replace(/[^\p{L}\p{N}._-]+/gu, '_').slice(0, 120) || 'tep';
+      const chunks = [];
+      let size = 0;
+      for await (const c of req) { size += c.length; if (size > 50 * 1024 * 1024) return json(res, 413, { error: 'Tệp lớn hơn 50 MB' }); chunks.push(c); }
+      await fsp.mkdir(UPLOAD_DIR, { recursive: true });
+      const file = path.join(UPLOAD_DIR, `${Date.now()}-${crypto.randomBytes(2).toString('hex')}-${name}`);
+      await fsp.writeFile(file, Buffer.concat(chunks));
+      return json(res, 200, { path: file, url: `/uploads/${path.basename(file)}`, name, size, type: String(req.headers['content-type'] || '') });
+    }
+    if (p.startsWith('/uploads/')) return serveFile(res, path.join(UPLOAD_DIR, decodeURIComponent(path.basename(p))), UPLOAD_DIR);
     if (p.startsWith('/snips/')) return serveFile(res, path.join(SNIP_DIR, path.basename(p)), SNIP_DIR);
     if (p === '/api/chat' && req.method === 'POST') {
       const body = JSON.parse(await readBody(req));
-      if (!body.prompt || !String(body.prompt).trim()) return json(res, 400, { error: 'tin nhắn trống' });
+      if (!String(body.prompt || '').trim() && !(body.files || []).length) return json(res, 400, { error: 'tin nhắn trống' });
       const session = String(body.session || '').trim();
       if (session && !/^[0-9a-f-]{36}$/i.test(session)) return json(res, 400, { error: 'session id không hợp lệ' });
-      return startChat(res, { prompt: String(body.prompt), session });
+      return startChat(res, { prompt: String(body.prompt || ''), session, files: Array.isArray(body.files) ? body.files : [] });
     }
     if (p === '/api/permission' && req.method === 'POST') {
       const { id, behavior, always } = JSON.parse(await readBody(req));

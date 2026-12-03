@@ -309,3 +309,35 @@ button.stop span { width: 10px; height: 10px; background: #fff; border-radius: 2
 
 /* màn hẹp: ẩn chữ trên nút, bớt thông tin phụ */
 @media (max-width: 1100px) { .tool-btn span { display: none; } .tool-btn { width: 32px; padding: 0; justify-content: center; } #build-info { display: none; } }
+
+/* ---------- đính kèm tệp ---------- */
+#chat-pane { position: relative; }
+#drop-overlay {
+  position: absolute; inset: 8px; z-index: 60; border: 2px dashed var(--accent); border-radius: 16px;
+  background: rgba(250, 249, 245, .92); display: grid; place-items: center; pointer-events: none;
+  font: 500 15px var(--sans); color: var(--accent);
+}
+#drop-overlay div { display: flex; gap: 8px; align-items: center; }
+.composer-row #attach { margin-left: -6px; color: var(--muted); }
+.composer-row #attach:hover { color: var(--text-2); }
+.chip.file { align-items: center; }
+.chip .file-ic { width: 34px; height: 34px; border-radius: 7px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
+.chip .chip-name { color: var(--text); max-width: 220px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 500; }
+.chip.uploading { opacity: .6; }
+.file-card { display: inline-flex; align-items: center; gap: 8px; margin: 8px 6px 0 0; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px 6px 6px; font-size: 13px; color: var(--text); text-decoration: none; max-width: 100%; }
+.file-card .file-ic { width: 28px; height: 28px; border-radius: 6px; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; flex-shrink: 0; }
+.file-card span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+/* ---------- merge ---------- */
+.pop-item.branch { cursor: pointer; }
+.pop-item .merge-btn { opacity: 0; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; align-self: center; }
+.pop-item:hover .merge-btn, .pop-item .merge-btn:focus { opacity: 1; }
+#merge-banner {
+  margin: 8px 12px 0; padding: 10px 12px; border-radius: 12px; border: 1px solid #ecd9a8; background: #fdf7e6;
+  font-size: 13px; color: var(--text-2); display: flex; flex-direction: column; gap: 6px;
+}
+#merge-banner .mb-title { font-weight: 600; color: var(--text); display: flex; gap: 6px; align-items: center; }
+#merge-banner ul { margin: 0; padding-left: 18px; font: 12px var(--mono); color: var(--text-2); max-height: 90px; overflow: auto; }
+#merge-banner .mb-actions { display: flex; gap: 6px; justify-content: flex-end; }
+#merge-banner .primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+#merge-banner .primary:hover { background: var(--accent-hover); }
