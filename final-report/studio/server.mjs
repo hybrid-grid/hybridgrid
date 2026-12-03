@@ -321,9 +321,46 @@ async function branchState() {
     }
   }
   const status = (await git(['status', '--porcelain'])).out.split('\n').filter(Boolean);
+  const gitDir = (await git(['rev-parse', '--absolute-git-dir'])).out;
+  const merging = !!gitDir && fs.existsSync(path.join(gitDir, 'MERGE_HEAD'));
+  const conflicts = merging ? (await git(['diff', '--name-only', '--diff-filter=U'])).out.split('\n').filter(Boolean) : [];
+  let mergingFrom = '';
+  if (merging) { try { mergingFrom = (await fsp.readFile(path.join(gitDir, 'MERGE_MSG'), 'utf8')).split('\n')[0]; } catch { /* không có */ } }
   const branches = [...names.values()].sort((a, b) => (a.name === BASE_BRANCH ? -1 : b.name === BASE_BRANCH ? 1 : b.date - a.date));
-  return { current: cur, base: BASE_BRANCH, branches, dirty: status.length, dirtyFiles: status.slice(0, 20) };
+  return { current: cur, base: BASE_BRANCH, branches, dirty: status.length, dirtyFiles: status.slice(0, 20), merging, mergingFrom, conflicts };
 }
+// Merge một nhánh (cùng họ final-report) vào nhánh hiện tại. Conflict thì để nguyên trạng thái merge
+// và trả danh sách file để giao diện nhờ Claude giải.
+async function mergeBranch(name) {
+  if (chat) return { ok: false, error: 'Claude đang chạy, chờ xong rồi hãy merge.' };
+  const st = await branchState();
+  if (st.merging) return { ok: false, error: 'Đang có một lần merge dở. Giải xong conflict hoặc hủy merge trước.' };
+  const b = st.branches.find((x) => x.name === name);
+  if (!b) return { ok: false, error: `Chỉ merge được nhánh dựng từ ${BASE_BRANCH}.` };
+  if (name === st.current) return { ok: false, error: 'Không merge một nhánh vào chính nó.' };
+  if (b.remote) await git(['fetch', '--quiet', 'origin', name]);
+  // ưu tiên bản mới hơn giữa local và origin
+  let ref = b.local ? name : `origin/${name}`;
+  if (b.local && b.remote) {
+    const behind = await git(['merge-base', '--is-ancestor', name, `origin/${name}`]);
+    if (behind.code === 0) ref = `origin/${name}`;
+  }
+  const r = await git(['merge', '--no-ff', '--no-edit', ref]);
+  const after = await branchState();
+  broadcast('git', after);
+  runBuild(`merge ${ref}`);
+  if (r.code === 0) return { ok: true, ref, message: r.out.split('\n').slice(-3).join('\n') };
+  if (after.merging && after.conflicts.length) return { ok: false, conflict: true, ref, current: after.current, files: after.conflicts };
+  return { ok: false, error: r.err || r.out };
+}
+async function abortMerge() {
+  if (chat) return { ok: false, error: 'Claude đang chạy, chờ xong hoặc bấm Dừng trước.' };
+  const r = await git(['merge', '--abort']);
+  broadcast('git', await branchState());
+  runBuild('hủy merge');
+  return r.code === 0 ? { ok: true } : { ok: false, error: r.err || r.out };
+}
+
 async function switchBranch(name, create) {
   if (chat) return { ok: false, error: 'Claude đang chạy, chờ xong rồi hãy đổi nhánh.' };
   if (!/^[\w./-]+$/.test(name) || name.includes('..')) return { ok: false, error: 'Tên nhánh không hợp lệ.' };
@@ -553,6 +590,15 @@ const server = http.createServer(async (req, res) => {
     if (p === '/api/git/switch' && req.method === 'POST') {
       const { name, create } = JSON.parse(await readBody(req));
       const r = await switchBranch(String(name || ''), !!create);
+      return json(res, r.ok ? 200 : 400, r);
+    }
+    if (p === '/api/git/merge' && req.method === 'POST') {
+      const { name } = JSON.parse(await readBody(req));
+      const r = await mergeBranch(String(name || ''));
+      return json(res, r.ok || r.conflict ? 200 : 400, r);
+    }
+    if (p === '/api/git/merge-abort' && req.method === 'POST') {
+      const r = await abortMerge();
       return json(res, r.ok ? 200 : 400, r);
     }
     if (p === '/api/history')return json(res, 200, await readHistory(url.searchParams.get('session') || ''));
