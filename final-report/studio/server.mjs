@@ -412,8 +412,9 @@ function commitMessage(files) {
   const rel = files.map((f) => f.replace(/^final-report\/bao-cao\//, '').replace(/^final-report\//, ''));
   const tex = rel.filter((f) => /\.(tex|bib)$/.test(f));
   const scope = tex.length ? 'bao-cao' : rel.every((f) => f.startsWith('studio/')) ? 'studio' : 'final-report';
-  const shown = (tex.length ? tex : rel).slice(0, 3).join(', ');
-  const more = files.length > 3 ? ` và ${files.length - 3} file khác` : '';
+  const list = (tex.length ? tex : rel).slice(0, 3);
+  const shown = list.join(', ');
+  const more = files.length > list.length ? ` và ${files.length - list.length} file khác` : '';
   return `docs(${scope}): cập nhật ${shown}${more}`;
 }
 async function autoCommit() {
