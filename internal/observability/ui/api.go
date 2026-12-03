@@ -184,10 +184,22 @@ func encodeList(w http.ResponseWriter, key string, items interface{}) {
 	count := 0
 	switch v := items.(type) {
 	case []*WorkerInfo:
+		if v == nil {
+			v = []*WorkerInfo{}
+			items = v
+		}
 		count = len(v)
 	case []*TaskInfo:
+		if v == nil {
+			v = []*TaskInfo{}
+			items = v
+		}
 		count = len(v)
 	case []*BuildInfo:
+		if v == nil {
+			v = []*BuildInfo{}
+			items = v
+		}
 		count = len(v)
 	}
 	w.Header().Set("Content-Type", "application/json")
