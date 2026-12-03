@@ -428,6 +428,9 @@ async function captureRegion(pageEl, sel) {
 
 // ================================================================ chat
 const SESSION_KEY = 'studio.session';
+const AGENT_KEY = 'studio.agent';
+let currentAgent = 'claude'; // claude | omp, đổi bằng ô chọn trên thanh trên
+const agentLabel = () => (currentAgent === 'omp' ? 'omp' : 'Claude');
 const thread = new Thread(els.thread, els.scroller);
 let running = false;
 
@@ -451,7 +454,7 @@ function setRunning(on) {
   running = on;
   els.send.hidden = on;
   els.stop.hidden = !on;
-  els.chatStatus.textContent = on ? 'Claude đang làm…' : '';
+  els.chatStatus.textContent = on ? `${agentLabel()} đang làm…` : '';
   thread.setBusy(on);
   updateGlow();
 }
@@ -461,7 +464,8 @@ let sessionsCache = [];
 function setSession(id, title) {
   const changed = id !== currentSession;
   currentSession = id || '';
-  if (currentSession) localStorage.setItem(SESSION_KEY, currentSession); else localStorage.removeItem(SESSION_KEY);
+  if (currentSession) localStorage.setItem(`${SESSION_KEY}.${currentAgent}`, currentSession);
+  else localStorage.removeItem(`${SESSION_KEY}.${currentAgent}`);
   const known = sessionsCache.find((x) => x.id === currentSession);
   const t = title || (known && (known.title || known.first)) || (currentSession ? `Session ${currentSession.slice(0, 8)}` : 'Cuộc trò chuyện mới');
   if (changed || title) $('session-title').textContent = t.split('\n')[0];
@@ -511,7 +515,7 @@ function handleEvent(ev) {
     els.chatStatus.textContent = 'Đang chờ anh/chị cho phép…';
   } else if (ev.type === 'studio_permission_resolved') {
     thread.permissionResolved(ev.id, ev.behavior, ev.always);
-    els.chatStatus.textContent = 'Claude đang làm…';
+    els.chatStatus.textContent = `${agentLabel()} đang làm…`;
   } else if (ev.type === 'studio_end') {
     thread.endText();
     if (ev.code && ev.code !== 0 && ev.stderr) thread.error(ev.stderr);
@@ -541,7 +545,7 @@ async function send() {
   try {
     res = await fetch('/api/chat', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ prompt, session: currentSession, purpose, files: files.map((f) => ({ path: f.path, name: f.name, type: f.mime })) }),
+      body: JSON.stringify({ prompt, session: currentSession, agent: currentAgent, purpose, files: files.map((f) => ({ path: f.path, name: f.name, type: f.mime })) }),
     });
   } catch (e) { thread.error(String(e)); setRunning(false); return; }
   if (!res.ok) { thread.error((await res.json().catch(() => ({}))).error || res.statusText); setRunning(false); return; }
@@ -892,6 +896,7 @@ function renderSessionMenu() {
     const main = mk('div', 'main');
     const row = mk('div', 'row');
     row.append(mk('span', 'name', x.title || x.first.split('\n')[0] || x.id));
+    if (x.agent === 'omp') row.append(mk('span', 'tag', 'omp'));
     if (x.branch) row.append(mk('span', 'tag', x.branch));
     row.append(mk('span', 'when', ago(x.updated)));
     main.append(row);
@@ -902,14 +907,28 @@ function renderSessionMenu() {
     if (sn.childNodes.length) main.append(sn);
     it.append(main);
     it.title = x.id;
-    it.onclick = () => pickSession(x.id);
+    it.onclick = () => pickSession(x.id, x.agent);
     list.append(it);
   }
 }
-function pickSession(id) {
+function pickSession(id, agent) {
   closePop();
-  if (running) { thread.error('Claude đang chạy, chờ xong rồi hãy đổi cuộc trò chuyện.'); return; }
+  if (running) { thread.error(`${agentLabel()} đang chạy, chờ xong rồi hãy đổi cuộc trò chuyện.`); return; }
+  if (agent && agent !== currentAgent) { currentAgent = agent; localStorage.setItem(AGENT_KEY, agent); syncAgentSelect(); }
   setSession(id);
+  loadHistory();
+}
+function syncAgentSelect() {
+  const sel = $('agent-select');
+  if (sel) sel.value = currentAgent;
+  if (els.input) els.input.placeholder = `Nhắn cho ${agentLabel()}…`;
+}
+function switchAgent(agent) {
+  if (running || !agent || agent === currentAgent) { syncAgentSelect(); return; }
+  currentAgent = agent;
+  localStorage.setItem(AGENT_KEY, agent);
+  syncAgentSelect();
+  setSession(localStorage.getItem(`${SESSION_KEY}.${agent}`) || '');
   loadHistory();
 }
 $('session-btn').onclick = () => togglePop($('session-btn'), $('session-menu'), async () => {
@@ -927,8 +946,22 @@ $('session-search').addEventListener('keydown', (e) => {
 // ================================================================ khởi động
 const cfg = await fetch('/api/config').then((r) => r.json());
 const params = new URLSearchParams(location.search);
+const agentSel = $('agent-select');
+for (const a of cfg.agents || ['claude']) {
+  const o = document.createElement('option');
+  o.value = a;
+  o.textContent = a === 'omp' ? 'omp' : 'Claude';
+  agentSel.append(o);
+}
+agentSel.onchange = () => switchAgent(agentSel.value);
+const saved = localStorage.getItem(AGENT_KEY) || cfg.defaultAgent || 'claude';
+currentAgent = (cfg.agents || ['claude']).includes(saved) ? saved : 'claude';
+const initial = params.get('session') || localStorage.getItem(`${SESSION_KEY}.${currentAgent}`) || cfg.defaultSession || '';
 await loadSessions();
-setSession(params.get('session') || localStorage.getItem(SESSION_KEY) || cfg.defaultSession || '');
+const known = initial && sessionsCache.find((x) => x.id === initial);
+if (known && known.agent) currentAgent = known.agent;
+syncAgentSelect();
+setSession(initial);
 loadHistory();
 refreshGit();
 autosize();

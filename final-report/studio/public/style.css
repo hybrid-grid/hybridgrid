@@ -50,6 +50,11 @@ code { font: .9em var(--mono); }
 .icon-btn:active, .chip-btn:active, .tool-btn:active { transform: translateY(.5px); }
 .dirty-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--warn); }
 #branch-btn { max-width: 42%; }
+#agent-select {
+  height: 32px; border: 1px solid transparent; background: transparent; border-radius: 8px;
+  color: var(--text-2); font-size: 13px; font-family: inherit; padding: 0 4px 0 8px; cursor: pointer;
+}
+#agent-select:hover { background: var(--bg-3); }
 .push-btn { flex-shrink: 0; padding: 0 8px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .push-btn.has-commits { color: var(--accent); border-color: #ecd0c3; background: var(--accent-soft); }
 .push-btn.has-commits:hover { background: #f3dccf; }
