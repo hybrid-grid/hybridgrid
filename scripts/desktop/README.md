@@ -12,17 +12,29 @@ also uses Xcode command-line tools and must run on macOS.
 
 ```sh
 npm --prefix internal/observability/ui/web ci
-scripts/desktop/package.sh darwin arm64
-scripts/desktop/package.sh windows amd64
+scripts/desktop/package.sh all
 ```
 
-The Coordinator and Worker installers are written to `dist/desktop/`.
-Pass `coordinator` or `worker` as the third argument to package just that
-app. Both platforms also accept the other architecture. The default
-macOS signature is ad hoc for local
-testing. To prepare a macOS release, set `HG_DESKTOP_CODESIGN_ID` to the
-Developer ID identity and sign the nested binaries and disk image with
-the release configuration before notarizing. The Windows setup program
+Each platform has a Coordinator and a Worker directory under `dist/desktop/`.
+
+| Platform | Directories | Architectures |
+| --- | --- | --- |
+| macOS 13+ | `mac/Coordinator/`, `mac/Worker/` | `x64` (Intel), `arm64` (Apple Silicon) |
+| Windows | `win/Coordinator/`, `win/Worker/` | `x64`, `arm64`, `x86` (32-bit) |
+
+To build a subset, for example, run `scripts/desktop/package.sh win arm64 worker`.
+The architecture names `amd64` and `386` are accepted aliases for `x64`
+and `x86`. Use `scripts/desktop/package.sh win` to build every Windows
+installer from a host without Xcode.
+
+The Windows x86 installer runs a 32-bit app. The build protocol currently
+has explicit targets for x64 and ARM64, so Windows x86 workers do not
+advertise a separate native x86 compile target.
+
+The default macOS signature is ad hoc for local testing. To prepare a
+macOS release, set `HG_DESKTOP_CODESIGN_ID` to the Developer ID identity
+and sign the nested binaries and disk image with the release
+configuration before notarizing. The Windows setup program
 is built unsigned. Sign it and the embedded applications in release
 builds.
 
@@ -31,12 +43,14 @@ builds.
 - Open the Coordinator or Worker installer for the role you want to run.
   On macOS, drag that app into Applications and open it. On Windows, use
   its Start menu shortcut after setup.
-- In **Hybrid-Grid Coordinator**, click **Enable service**.
-  Copy its cluster token to provision workers. **Open Web Console**
-  opens the desktop machine's dashboard over loopback.
-- To contribute a worker, open **Hybrid-Grid Worker**, enter
-  the coordinator address and cluster token, select the resource-sharing
-  checkbox and click **Enable service**. Set the CPU thresholds from
+- In **Hybrid-Grid Coordinator**, open **Advanced** to set its gRPC, ops HTTP
+  and Web Console ports or replace the generated cluster token. Defaults are
+  `9000`, `8080` and `2604`. Click **Enable service**. Copy its cluster token
+  to provision workers. **Open Web Console** opens the desktop machine's
+  dashboard over loopback.
+- To contribute a worker, open **Hybrid-Grid Worker**. Under **Advanced**, set
+  the coordinator address (`host:port`) and cluster token. Select the
+  resource-sharing checkbox and click **Enable service**. Set the CPU thresholds from
   **Settings → Cluster scheduling** in the coordinator's Web Console.
   The worker receives that policy on its next heartbeat and runs one
   build task at a time. Its task list and usage chart come from coordinator
@@ -50,5 +64,8 @@ Both apps start at user sign-in when enabled. Each app stores its data
 under its own subdirectory of the user's HybridGrid configuration directory.
 If you installed the earlier combined app, disable its service before
 starting the two separate apps to free the service ports.
-The coordinator uses gRPC port 9000 and the local dashboard uses 8081.
+To build desktop packages from source, run `scripts/desktop/package.sh mac`
+on macOS with Xcode command-line tools, or `scripts/desktop/package.sh win`
+on a host with Go and Node.js. The installers are written to
+`dist/desktop/mac/` and `dist/desktop/win/`.
 For an isolated development instance use `hg-desktop --data-dir <path> --port-offset <number>`.

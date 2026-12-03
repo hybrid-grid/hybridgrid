@@ -21,8 +21,18 @@ type ports struct {
 	metrics     int
 }
 
-func desktopPorts(offset int) ports {
-	return ports{9000 + offset, 8080 + offset, 8081 + offset, 50052 + offset, 9090 + offset}
+func desktopPorts(offset int, cfg settings) ports {
+	coordinator, ops, dashboard := cfg.CoordinatorPort, cfg.OpsPort, cfg.DashboardPort
+	if coordinator == 0 {
+		coordinator = 9000
+	}
+	if ops == 0 {
+		ops = 8080
+	}
+	if dashboard == 0 {
+		dashboard = 2604
+	}
+	return ports{coordinator + offset, ops + offset, dashboard + offset, 50052 + offset, 9090 + offset}
 }
 
 func (p ports) coordinatorAddress() string { return fmt.Sprintf("127.0.0.1:%d", p.coordinator) }
@@ -40,6 +50,7 @@ type desktop struct {
 	binaries string
 	program  string
 	ports    ports
+	offset   int
 	startup  []string
 	cfg      settings
 	children []*child
@@ -180,6 +191,7 @@ func (app *desktop) apply(cfg settings) error {
 		app.stopLocked()
 	}
 	app.cfg = cfg
+	app.ports = desktopPorts(app.offset, cfg)
 	app.retryAt = time.Time{}
 	app.message = ""
 	app.reconcile()

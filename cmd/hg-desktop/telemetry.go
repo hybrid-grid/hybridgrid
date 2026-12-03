@@ -44,18 +44,19 @@ func (app *desktop) stateLocked() string {
 func (app *desktop) status(w http.ResponseWriter, r *http.Request) {
 	app.mu.Lock()
 	cfg := app.cfg
+	ports := app.ports
 	out := desktopStatus{State: app.stateLocked(), Message: app.message}
 	app.mu.Unlock()
 	if cfg.Enabled || (app.role == workerRole && cfg.Token != "") {
-		app.readTelemetry(r.Context(), cfg, &out)
+		app.readTelemetry(r.Context(), cfg, ports, &out)
 	}
 	writeJSON(w, out)
 }
 
-func (app *desktop) readTelemetry(ctx context.Context, cfg settings, out *desktopStatus) {
+func (app *desktop) readTelemetry(ctx context.Context, cfg settings, ports ports, out *desktopStatus) {
 	address, token := cfg.Coordinator, cfg.Token
 	if app.role == coordinatorRole {
-		address, token = app.ports.coordinatorAddress(), cfg.ClusterToken
+		address, token = ports.coordinatorAddress(), cfg.ClusterToken
 	}
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

@@ -27,6 +27,9 @@ interface Settings {
   resource_consent: boolean
   web_console: string
   cluster_port: number
+  coordinator_port: number
+  ops_port: number
+  dashboard_port: number
 }
 
 interface DesktopStatus {
@@ -153,8 +156,14 @@ function ServicePanel({ config }: { config: Settings }) {
         <fieldset disabled={save.isPending} className="divide-y divide-(--color-hairline)">
           {worker && (
             <div className="grid gap-3 px-4 py-3">
-              <Field label={t('desktop.address')} name="coordinator" defaultValue={config.coordinator} required />
-              <Field label={t('desktop.token')} name="token" defaultValue={config.token} required secret />
+              <details className="text-[13px]">
+                <summary className="cursor-pointer font-medium">{t('desktop.advanced')}</summary>
+                <div className="mt-3 grid gap-3">
+                  <Field label={t('desktop.address')} name="coordinator" defaultValue={config.coordinator} required />
+                  <p className={subtitle}>{t('desktop.addressNote')}</p>
+                  <Field label={t('desktop.token')} name="token" defaultValue={config.token} required secret />
+                </div>
+              </details>
               <p className={subtitle}>{t('desktop.cpuPolicyNote')}</p>
             </div>
           )}
@@ -165,7 +174,19 @@ function ServicePanel({ config }: { config: Settings }) {
               <span>{t('desktop.consent')}</span>
             </label>
           ) : (
-            <p className={`${subtitle} px-4 py-3`}>{t('desktop.coordinatorNote', { port: config.cluster_port })}</p>
+            <div className="grid gap-2 px-4 py-3">
+              <p className={subtitle}>{t('desktop.coordinatorNote', { port: config.cluster_port })}</p>
+              <details className="text-[13px]">
+                <summary className="cursor-pointer font-medium">{t('desktop.advanced')}</summary>
+                <div className="mt-3 grid gap-3">
+                  <Field type="number" label={t('desktop.grpcPort')} name="coordinator_port" defaultValue={config.coordinator_port} required />
+                  <Field type="number" label={t('desktop.opsPort')} name="ops_port" defaultValue={config.ops_port} required />
+                  <Field type="number" label={t('desktop.dashboardPort')} name="dashboard_port" defaultValue={config.dashboard_port} required />
+                  <Field label={t('desktop.token')} name="cluster_token" defaultValue={config.cluster_token} required secret />
+                  <p className={subtitle}>{t('desktop.tokenNote')}</p>
+                </div>
+              </details>
+            </div>
           )}
           <div className="flex flex-wrap items-center gap-2 px-4 py-3">
             <Button type="submit" name="action" value="start" variant="primary" disabled={worker && !consent}>
@@ -181,18 +202,20 @@ function ServicePanel({ config }: { config: Settings }) {
   )
 }
 
-function Field({ name, label, defaultValue, required, secret }: {
+function Field({ name, label, defaultValue, required, secret, type = 'text' }: {
   name: string
   label: string
-  defaultValue: string
+  defaultValue: string | number
   required?: boolean
   secret?: boolean
+  type?: 'text' | 'number'
 }) {
   return (
     <div className="grid gap-1.5">
       <label htmlFor={`desktop-${name}`} className="text-[13px] font-medium">{label}</label>
       <input id={`desktop-${name}`} className={`${fieldClass} font-mono`} name={name}
-        type={secret ? 'password' : 'text'} autoComplete="off" spellCheck={false} defaultValue={defaultValue} required={required} />
+        type={secret ? 'password' : type} autoComplete="off" spellCheck={false} defaultValue={defaultValue} required={required}
+        min={type === 'number' ? 1 : undefined} max={type === 'number' ? 65535 : undefined} step={type === 'number' ? 1 : undefined} />
     </div>
   )
 }

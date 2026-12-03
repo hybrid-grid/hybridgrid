@@ -119,7 +119,7 @@ docker compose up -d
 docker compose up -d --scale worker=4
 
 # View dashboard
-open http://localhost:8080
+open http://localhost:2604
 ```
 
 ### Standalone Frontend Image
@@ -356,11 +356,19 @@ To turn a fresh Windows, Linux or macOS machine into a worker (pinned toolchain,
 
 ### Docker Images
 
+Build the three separate services with Docker targets, or pull the published Linux amd64/arm64 images:
+
 ```bash
+docker build --target hg-coord -t hybridgrid/hg-coord:local .
+docker build --target hg-worker -t hybridgrid/hg-worker:local .
+docker build --target hg-dashboard -t hybridgrid/hg-dashboard:local .
+
 docker pull ghcr.io/h3nr1-d14z/hybridgrid/hg-coord:latest
 docker pull ghcr.io/h3nr1-d14z/hybridgrid/hg-worker:latest
-docker pull ghcr.io/h3nr1-d14z/hybridgrid/flutter-android:3.19.6
+docker pull ghcr.io/h3nr1-d14z/hybridgrid/hg-dashboard:latest
 ```
+
+The Worker image includes GCC, G++ and Clang. Run the Coordinator, Worker and standalone dashboard on a shared Docker network with the same cluster token. The dashboard is reachable on host port `2604`; workers must advertise an address the Coordinator can dial. See the [installation guide](docs/installation.md) for complete `docker run` commands, the [Desktop app guide](scripts/desktop/README.md), and [Docker clustering](site/src/content/docs/docs/docker-and-clustering.md).
 
 ### From Source
 

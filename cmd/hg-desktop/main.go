@@ -107,7 +107,8 @@ func launch(role appRole, dir, program string, background bool, offset int) erro
 	defer cancel()
 	app := &desktop{
 		role: role, dir: dir, binaries: filepath.Dir(program), program: program, cfg: cfg, cancel: cancel,
-		ports:   desktopPorts(offset),
+		ports:   desktopPorts(offset, cfg),
+		offset:  offset,
 		startup: []string{"--background", "--data-dir=" + dir, "--port-offset=" + strconv.Itoa(offset)},
 	}
 	srv := &http.Server{Handler: app.routes(host, key, "hgdesktop_"+strconv.Itoa(port)), ReadHeaderTimeout: 5 * time.Second}
@@ -231,6 +232,21 @@ func (app *desktop) changeService(w http.ResponseWriter, r *http.Request) {
 			cfg.Coordinator = strings.TrimSpace(r.PostForm.Get("coordinator"))
 			cfg.Token = strings.TrimSpace(r.PostForm.Get("token"))
 			cfg.Consent = r.PostForm.Get("consent") == "on"
+		} else {
+			var err error
+			if cfg.CoordinatorPort, err = strconv.Atoi(r.PostForm.Get("coordinator_port")); err != nil {
+				writeJSON(w, map[string]string{"error": "enter a valid gRPC port"})
+				return
+			}
+			if cfg.OpsPort, err = strconv.Atoi(r.PostForm.Get("ops_port")); err != nil {
+				writeJSON(w, map[string]string{"error": "enter a valid ops HTTP port"})
+				return
+			}
+			if cfg.DashboardPort, err = strconv.Atoi(r.PostForm.Get("dashboard_port")); err != nil {
+				writeJSON(w, map[string]string{"error": "enter a valid Web Console port"})
+				return
+			}
+			cfg.ClusterToken = strings.TrimSpace(r.PostForm.Get("cluster_token"))
 		}
 		cfg.Enabled = true
 	case "stop":

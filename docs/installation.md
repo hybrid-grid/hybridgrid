@@ -1,10 +1,34 @@
 # Installation Guide
 
-## Requirements
+## Choose an installation
 
-- Go 1.26+ (for building from source)
-- Docker 20.10+ (optional, for containerized deployment)
-- GCC/Clang (on worker nodes for native compilation)
+- **Desktop app** for a Coordinator or Worker with a tray icon and settings UI on macOS or Windows.
+- **Docker images** for headless services and Linux/container deployments.
+- **CLI binaries** for Linux hosts or scripted deployments.
+
+The Coordinator accepts build requests and schedules work. Workers connect to its gRPC address (default `:9000`). The Coordinator's ops HTTP port defaults to `8080`. The standalone Web Console is a separate `hg-dashboard` service; desktop Coordinator bundles it on `127.0.0.1:2604`.
+
+## Desktop apps (macOS and Windows)
+
+Use the **Coordinator** or **Worker** installer for your platform. The apps are separate and their role cannot be changed in settings. macOS packages support Intel and Apple Silicon; Windows packages support x64, ARM64 and x86.
+
+To build desktop installers from source, install Go 1.26+, Node.js and (for macOS packages) Xcode command-line tools, then run:
+
+```bash
+npm --prefix internal/observability/ui/web ci
+scripts/desktop/package.sh mac   # Run on macOS; produces Intel and Apple Silicon DMGs
+scripts/desktop/package.sh win   # Produces Windows x64, ARM64 and x86 setup files
+```
+
+The role-specific packages are written under `dist/desktop/mac/` and `dist/desktop/win/`. macOS packages use ad hoc signing and Windows setup files are unsigned unless release signing is configured.
+
+1. Install and open **Hybrid-Grid Coordinator** on the machine that will manage the cluster.
+2. Select **Advanced** to set its gRPC, ops HTTP and Web Console ports or replace the generated cluster token. Defaults are `9000`, `8080` and `2604`.
+3. Click **Enable service**. Copy the token shown in the Coordinator window and open **Web Console** to manage workers and scheduling.
+4. On each machine that contributes compute, open **Hybrid-Grid Worker**. Under **Advanced**, enter the Coordinator host and gRPC port (for example `192.168.1.20:9000`) and the same cluster token.
+5. Select the resource-sharing checkbox and click **Enable service**. Set CPU thresholds in **Web Console → Settings → Cluster scheduling**; the Coordinator owns that policy.
+
+Both services run in the background and start at user sign-in when enabled. The Worker uses the compilers and SDKs installed for the signed-in user.
 
 ## Installation Methods
 
@@ -45,32 +69,62 @@ On a fresh Windows, Linux or macOS worker machine, `scripts/worker-setup/setup-w
 `setup-worker.sh` installs a pinned compiler toolchain, opens the worker ports and starts a registered worker.
 See [scripts/worker-setup/README.md](../scripts/worker-setup/README.md).
 
-### 2. Docker Images
+### 2. Docker images (CLI deployment)
+
+Build the separate service images from the repository root, or pull the published multi-architecture images:
 
 ```bash
-# Pull images
+docker build --target hg-coord -t hybridgrid/hg-coord:local .
+docker build --target hg-worker -t hybridgrid/hg-worker:local .
+docker build --target hg-dashboard -t hybridgrid/hg-dashboard:local .
+
+# Or pull images published for Linux amd64 and arm64
 docker pull ghcr.io/h3nr1-d14z/hybridgrid/hg-coord:latest
 docker pull ghcr.io/h3nr1-d14z/hybridgrid/hg-worker:latest
-docker pull ghcr.io/h3nr1-d14z/hybridgrid/hgbuild:latest
-
-# Run coordinator
-docker run -d --name hg-coord \
-  -p 9000:9000 -p 8080:8080 \
-  ghcr.io/h3nr1-d14z/hybridgrid/hg-coord:latest
-
-# Run worker
-docker run -d --name hg-worker \
-  -e HG_COORDINATOR_ADDR=host.docker.internal:9000 \
-  ghcr.io/h3nr1-d14z/hybridgrid/hg-worker:latest
+docker pull ghcr.io/h3nr1-d14z/hybridgrid/hg-dashboard:latest
 ```
 
-### 3. Docker Compose
+For a standalone Docker deployment, put the Coordinator, Worker and dashboard on one Docker network. Use the same token on all clients and keep Coordinator data in a named volume:
+
+```bash
+export HG_TOKEN="$(openssl rand -hex 32)"
+docker network create hybridgrid
+
+docker run -d --name hg-coord --network hybridgrid \
+  -p 9000:9000 -p 8080:8080 \
+  -v hg-coord-data:/home/hybridgrid/.cache/hybridgrid \
+  ghcr.io/h3nr1-d14z/hybridgrid/hg-coord:latest \
+  serve --grpc-port=9000 --http-port=8080 --token="$HG_TOKEN"
+
+# This image includes GCC, G++ and Clang for native C/C++ tasks.
+# Docker socket access is only needed for Docker cross-compilation.
+docker run -d --name hg-worker --network hybridgrid \
+  -p 50052:50052 -p 9090:9090 \
+  ghcr.io/h3nr1-d14z/hybridgrid/hg-worker:latest \
+  serve --coordinator=hg-coord:9000 --token="$HG_TOKEN" --require-lease \
+  --advertise-address=hg-worker:50052
+
+# Dashboard is a separate service. Host port 2604 maps to container port 8081.
+docker run -d --name hg-dashboard --network hybridgrid \
+  -p 2604:8081 \
+  ghcr.io/h3nr1-d14z/hybridgrid/hg-dashboard:latest \
+  serve --listen-host=0.0.0.0 --port=8081 \
+  --coordinator=hg-coord:9000 --coordinator-token="$HG_TOKEN" --insecure
+```
+
+Open `http://localhost:2604`. A Worker in Docker must advertise an address the Coordinator can dial back to; `hg-worker:50052` works for containers on this shared network. For workers on another host, use an address reachable from that host and publish the worker gRPC port. The optional Docker executor needs the host Docker daemon and socket; mounting `/var/run/docker.sock` gives the worker control over that Docker daemon.
+
+To build a multi-architecture image, use `docker buildx build --platform linux/amd64,linux/arm64 --target hg-worker -t <tag> --push .` and repeat with `--target hg-coord` or `--target hg-dashboard`. The release workflow builds and publishes Linux amd64 and arm64 images.
+
+### 3. Docker Compose (local demo)
 
 ```bash
 git clone https://github.com/h3nr1-d14z/hybridgrid.git
 cd hybridgrid
-docker compose up -d
+docker compose up -d --scale worker=3
 ```
+
+The Compose file is intended for a local demo. For persistent or multi-host use, use the separate images above with a shared token and routable worker advertise addresses.
 
 ### 4. From Source
 

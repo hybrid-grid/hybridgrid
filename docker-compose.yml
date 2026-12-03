@@ -1,34 +1,26 @@
-# Hybrid-Grid Build - Development Environment
-# Usage: docker compose up -d
-# Scale workers: docker compose up -d --scale worker=3
-#
-# NOTE: Uses alpine-based all-in-one image for development (has wget for healthcheck)
-# Production deployments should use scratch-based images (hg-coord, hg-worker targets)
+# Hybrid-Grid local Docker demo
+# Usage: docker compose up -d --scale worker=3
 
 services:
   coordinator:
     build:
       context: .
       dockerfile: Dockerfile
-      target: all-in-one  # Alpine-based for dev (has wget)
+      target: hg-coord
       args:
         VERSION: dev
         COMMIT: local
         BUILD_TIME: ${BUILD_TIME:-unknown}
     container_name: hg-coordinator
-    command: ["serve", "--grpc-port=9000", "--http-port=8080"]
+    command: ["serve", "--grpc-port=9000", "--http-port=8080", "--data-dir=/home/hybridgrid/.cache/hybridgrid/data"]
     ports:
       - "9000:9000"   # gRPC
       - "8080:8080"   # HTTP dashboard + metrics
     environment:
       - HG_LOG_LEVEL=debug
       - HG_HEARTBEAT_TTL=30s
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:8080/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 5s
+    volumes:
+      - coordinator-data:/home/hybridgrid/.cache/hybridgrid
     networks:
       - hybridgrid
     restart: unless-stopped
@@ -37,7 +29,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      target: all-in-one  # Alpine-based for dev (has wget)
+      target: hg-worker
       args:
         VERSION: dev
         COMMIT: local
@@ -57,7 +49,7 @@ services:
       start_period: 5s
     depends_on:
       coordinator:
-        condition: service_healthy
+        condition: service_started
     networks:
       - hybridgrid
     restart: unless-stopped
@@ -66,7 +58,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-      target: all-in-one  # Alpine-based for dev (has wget)
+      target: hg-dashboard
       args:
         VERSION: dev
         COMMIT: local
@@ -75,18 +67,12 @@ services:
     entrypoint: ["/usr/local/bin/hg-dashboard"]
     command: ["serve", "--port=8081", "--coordinator=coordinator:9000", "--worker-connect-address=${HG_WORKER_CONNECT_ADDRESS:-:9000}", "--insecure"]
     ports:
-      - "8081:8081"   # Dashboard SPA + REST API + WebSocket
+      - "2604:8081"   # Dashboard SPA + REST API + WebSocket
     environment:
       - LOG_LEVEL=debug
-    healthcheck:
-      test: ["CMD-SHELL", "wget -q --spider http://localhost:8081/health || exit 1"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 5s
     depends_on:
       coordinator:
-        condition: service_healthy
+        condition: service_started
     networks:
       - hybridgrid
     restart: unless-stopped
@@ -94,6 +80,9 @@ services:
 networks:
   hybridgrid:
     driver: bridge
+
+volumes:
+  coordinator-data:
 
 # Optional: Prometheus + Grafana for monitoring
 # Uncomment to enable full observability stack
