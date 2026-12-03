@@ -42,6 +42,7 @@ const SYSTEM_NOTE = [
   `Nguồn LaTeX nằm ở ${REPORT_DIR} (main.tex, chuong/, trang-dau/, cauhinh/, tai-lieu/).`,
   'Studio tự build lại bằng Tectonic mỗi khi một file nguồn được lưu, nên không cần tự biên dịch trừ khi muốn đọc log lỗi.',
   'Người dùng có thể đính kèm đoạn văn bôi đen hoặc vùng khung chọn trên PDF (kèm số trang và ảnh PNG). Hãy tìm đoạn tương ứng trong nguồn .tex rồi sửa ở đó.',
+  'Code hiện tại trong repo là nguồn tin cậy: đọc code trước khi mô tả thiết kế, số liệu hay hành vi của hệ thống; chỗ nào quyển báo cáo lệch với code thì theo code và báo cho người dùng.',
   'Trả lời bằng tiếng Việt, ngắn gọn.',
 ].join('\n');
 
@@ -158,7 +159,8 @@ async function contextBlock(purpose) {
   const lines = [
     'Bối cảnh hội thoại (Studio đồ án tự thêm vào tin nhắn đầu tiên)',
     `- Mục đích: ${purpose}`,
-    `- Công việc: viết quyển đồ án tốt nghiệp PTIT${title ? ` cho đề tài "${title}"` : ''}; mã nguồn hệ thống nằm trong chính repo này, đọc code khi cần số liệu hay mô tả thiết kế.`,
+    `- Công việc: viết quyển đồ án tốt nghiệp PTIT${title ? ` cho đề tài "${title}"` : ''}; mã nguồn hệ thống nằm trong chính repo này.`,
+    '- Nguồn tin cậy: luôn đọc code hiện tại trong repo (cmd/, internal/, proto/, docs/, test/) trước khi viết hay sửa nội dung mô tả hệ thống. Code ở nhánh đang làm là sự thật; không dựa vào trí nhớ, lịch sử hội thoại hay chữ đã có trong quyển nếu chúng lệch với code, và nói rõ khi phát hiện chỗ lệch.',
     `- Nguồn LaTeX: ${rel(REPORT_DIR)}/ (main.tex, chuong/, trang-dau/, cauhinh/, tai-lieu/). Studio tự build lại bằng Tectonic mỗi khi lưu file và hiện PDF bên cạnh.`,
     `- Nhánh git: ${branch} (dựng từ ${BASE_BRANCH})${who ? `, người làm: ${who}` : ''}.`,
     '- Skill trong repo nên dùng: do-an (quy cách PTIT), academic-prose (văn phong học thuật), bachelor-thesis-writing/-review (viết và rà).',
@@ -363,6 +365,7 @@ async function branchState() {
     }
   }
   const status = (await git(['status', '--porcelain'])).out.split('\n').filter(Boolean);
+  const toCommit = await commitCandidates();
   const gitDir = (await git(['rev-parse', '--absolute-git-dir'])).out;
   const merging = !!gitDir && fs.existsSync(path.join(gitDir, 'MERGE_HEAD'));
   const conflicts = merging ? (await git(['diff', '--name-only', '--diff-filter=U'])).out.split('\n').filter(Boolean) : [];
@@ -384,22 +387,63 @@ async function branchState() {
     }
   }
   const branches = [...names.values()].sort((a, b) => (a.name === BASE_BRANCH ? -1 : b.name === BASE_BRANCH ? 1 : b.date - a.date));
-  return { current: cur, base: BASE_BRANCH, branches, dirty: status.length, dirtyFiles: status.slice(0, 20), merging, mergingFrom, conflicts, hasOrigin, upstream, ahead, behind };
+  return { current: cur, base: BASE_BRANCH, branches, dirty: status.length, dirtyFiles: status.slice(0, 20), merging, mergingFrom, conflicts, hasOrigin, upstream, ahead, behind, toCommit: toCommit.length };
 }
-// Đẩy nhánh hiện tại lên origin (không bao giờ force). Lần đầu thì đặt upstream.
+// Nút Push tự commit trước: chỉ các thay đổi của quyển báo cáo và Studio (final-report/) cùng
+// skill/lệnh dùng chung trong .claude/. File khác trong repo (code hệ thống, settings.local.json) không đụng tới.
+const COMMIT_PATHS = [MARKER_PATH, '.claude/skills', '.claude/commands', '.claude/settings.json'];
+async function commitCandidates() {
+  const r = await git(['status', '--porcelain', '-z', '-uall', '--', ...COMMIT_PATHS]);
+  const out = [];
+  const parts = r.out.split('\0').filter(Boolean);
+  for (let i = 0; i < parts.length; i++) {
+    const code = parts[i].slice(0, 2), file = parts[i].slice(3);
+    if (code[0] === 'R' || code[0] === 'C') i++; // đổi tên: phần tử sau là tên cũ
+    // bỏ symlink trỏ ra ngoài repo (skill cài riêng trên máy một người)
+    try {
+      const abs = path.join(REPO_ROOT, file);
+      if (fs.lstatSync(abs).isSymbolicLink() && !fs.realpathSync(abs).startsWith(REPO_ROOT + path.sep)) continue;
+    } catch { /* file đã xoá: vẫn commit việc xoá */ }
+    out.push(file);
+  }
+  return out;
+}
+function commitMessage(files) {
+  const rel = files.map((f) => f.replace(/^final-report\/bao-cao\//, '').replace(/^final-report\//, ''));
+  const tex = rel.filter((f) => /\.(tex|bib)$/.test(f));
+  const scope = tex.length ? 'bao-cao' : rel.every((f) => f.startsWith('studio/')) ? 'studio' : 'final-report';
+  const shown = (tex.length ? tex : rel).slice(0, 3).join(', ');
+  const more = files.length > 3 ? ` và ${files.length - 3} file khác` : '';
+  return `docs(${scope}): cập nhật ${shown}${more}`;
+}
+async function autoCommit() {
+  const files = await commitCandidates();
+  if (!files.length) return { committed: 0 };
+  const add = await git(['add', '-A', '--', ...files]);
+  if (add.code !== 0) return { error: `git add lỗi: ${add.err || add.out}` };
+  const msg = commitMessage(files);
+  const c = await git(['commit', '-m', msg, '--', ...files]);
+  if (c.code !== 0) return { error: `git commit lỗi: ${c.err || c.out}` };
+  return { committed: files.length, message: msg };
+}
+
+// Bấm Push: tự commit rồi đẩy nhánh hiện tại lên origin (không bao giờ force). Lần đầu thì đặt upstream.
 async function pushBranch() {
   if (chat) return { ok: false, error: 'Claude đang chạy, chờ xong rồi hãy push.' };
   const st = await branchState();
   if (st.current === '(detached)') return { ok: false, error: 'Đang không ở nhánh nào, không push được.' };
   if (!st.hasOrigin) return { ok: false, error: 'Repo chưa có remote origin.' };
   if (st.merging) return { ok: false, error: 'Đang merge dở, giải xong conflict và commit trước khi push.' };
+  const cm = await autoCommit();
+  if (cm.error) { broadcast('git', await branchState()); return { ok: false, error: cm.error }; }
+  const before = await branchState();
   const r = await git(['push', '--porcelain', '-u', 'origin', `HEAD:refs/heads/${st.current}`]);
   const after = await branchState();
   broadcast('git', after);
-  if (r.code === 0) return { ok: true, branch: st.current, pushed: st.ahead, dirty: after.dirty };
+  if (r.code === 0) return { ok: true, branch: st.current, pushed: before.ahead, committed: cm.committed, message: cm.message, dirty: after.dirty };
   const msg = r.err || r.out;
   if (/rejected|non-fast-forward|fetch first/i.test(msg)) {
-    return { ok: false, rejected: true, error: `origin/${st.current} có commit mới mà máy này chưa có. Merge origin/${st.current} về trước rồi push lại.` };
+    return { ok: false, rejected: true, committed: cm.committed, error: `${cm.committed ? `Đã commit ${cm.committed} file ("${cm.message}") nhưng ` : ''}origin/${st.current} có commit mới mà máy này chưa có. Merge origin/${st.current} về trước rồi push lại.` };
   }
   if (/terminal prompts disabled|Authentication failed|could not read Username|Permission denied/i.test(msg)) {
     return { ok: false, error: 'Git cần đăng nhập để push. Chạy git push một lần trong terminal (hoặc cài credential helper / SSH key) rồi thử lại.' };

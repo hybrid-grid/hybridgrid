@@ -715,19 +715,25 @@ function renderPush(g) {
   btn.hidden = !g.hasOrigin || g.current === '(detached)';
   if (btn.hidden) return;
   const fresh = !g.upstream;
-  $('push-count').textContent = fresh ? 'Push' : g.ahead ? `${g.ahead}` : '';
-  btn.classList.toggle('has-commits', fresh || g.ahead > 0);
+  const files = g.toCommit || 0;
+  $('push-count').textContent = files ? `${files} file` : g.ahead ? `${g.ahead}` : fresh ? 'Push' : '';
+  btn.classList.toggle('has-commits', fresh || g.ahead > 0 || files > 0);
   btn.classList.toggle('behind', g.behind > 0);
-  const lines = [fresh ? `Nhánh ${g.current} chưa có trên origin — bấm để đẩy lên` : g.ahead ? `Push ${g.ahead} commit lên ${g.upstream}` : `Đã đồng bộ với ${g.upstream}`];
+  const lines = [];
+  if (files) lines.push(`Commit ${files} file thay đổi (báo cáo, Studio, skill) rồi push lên ${g.upstream || 'origin'}`);
+  else if (g.ahead) lines.push(`Push ${g.ahead} commit lên ${g.upstream}`);
+  else if (fresh) lines.push(`Nhánh ${g.current} chưa có trên origin — bấm để đẩy lên`);
+  else lines.push(`Đã đồng bộ với ${g.upstream}`);
   if (g.behind) lines.push(`${g.upstream} có ${g.behind} commit mới chưa merge về`);
-  if (g.dirty) lines.push(`${g.dirty} file chưa commit sẽ không được push`);
+  const other = (g.dirty || 0) - files;
+  if (other > 0) lines.push(`${other} file khác trong repo (ngoài báo cáo) không được commit`);
   btn.title = lines.join('\n');
 }
 $('push-btn').onclick = async () => {
   const g = gitState;
   if (!g) return;
   if (running) { thread.error('Claude đang chạy, chờ xong rồi hãy push.'); return; }
-  if (g.upstream && !g.ahead && !g.behind) { thread.system(`Nhánh ${g.current} đã đồng bộ với ${g.upstream}, không có gì để push.`); return; }
+  if (g.upstream && !g.ahead && !g.behind && !g.toCommit) { thread.system(`Nhánh ${g.current} đã đồng bộ với ${g.upstream}, không có gì để push.`); return; }
   const btn = $('push-btn');
   btn.classList.add('busy'); btn.disabled = true;
   try {
@@ -735,7 +741,8 @@ $('push-btn').onclick = async () => {
     await refreshGit();
     if (r.ok) {
       thread.divider(`Đã push ${r.branch} lên origin${r.pushed ? ` (${r.pushed} commit)` : ''}`);
-      if (r.dirty) thread.system(`Còn ${r.dirty} file chưa commit nên chưa nằm trong lần push này.`);
+      if (r.committed) thread.system(`Đã tự commit ${r.committed} file: “${r.message}”`);
+      if (r.dirty) thread.system(`Còn ${r.dirty} file ngoài báo cáo chưa commit, không nằm trong lần push này.`);
     } else {
       thread.error(r.error || 'Push không thành công.');
       if (r.rejected && confirm(`origin/${g.current} có commit mới. Merge về nhánh ${g.current} ngay bây giờ?\nNếu có conflict, Claude sẽ được nhờ giải.`)) doMerge(g.current, true);

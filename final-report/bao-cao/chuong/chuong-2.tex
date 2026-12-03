@@ -2,6 +2,55 @@
 \label{chap:thiet-ke}
 
 \section{Yêu cầu chức năng và phi chức năng}
+\label{sec:yeu-cau}
+% Nguồn: cmd/{hgbuild,hg-coord,hg-worker}, internal/{discovery,cache,cli,coordinator,worker/executor,security}, docs/plugins.md.
+
+Các yêu cầu của Hybrid-Grid xuất phát từ ba nhóm người liên quan tới hệ thống. \textit{Người dùng build} là lập trình viên hoặc hệ thống CI, gọi \texttt{hgbuild} để build dự án và chỉ quan tâm build xong nhanh và cho kết quả đúng. \textit{Người vận hành cụm} cài đặt coordinator và worker, cấu hình bảo mật và theo dõi cụm qua dashboard. \textit{Chủ máy worker} là người đang dùng chính chiếc máy trạm được góp vào cụm, và cần máy của mình không bị việc build chiếm hết tài nguyên. Từ nhu cầu của ba nhóm này và từ những hạn chế của các công cụ đã nêu ở Mục~\ref{sec:he-build-phan-tan}, đồ án xác định các yêu cầu chức năng và phi chức năng dưới đây.
+
+\subsection{Yêu cầu chức năng}
+
+Bảng~\ref{tab:yeu-cau-chuc-nang} liệt kê các yêu cầu chức năng, đánh mã từ CN1 đến CN8 để các mục sau tham chiếu.
+
+\begin{table}[htbp]
+\centering
+\caption{Yêu cầu chức năng của hệ thống Hybrid-Grid}
+\label{tab:yeu-cau-chuc-nang}
+{\setstretch{1.0}\small
+\begin{tabular}{|L{1cm}|L{3.6cm}|L{9.6cm}|}
+\hline
+\textbf{Mã} & \textbf{Chức năng} & \textbf{Mô tả}\\ \hline
+CN1 & Phát hiện và quản lý worker & Worker tự tìm coordinator qua mDNS trong mạng LAN, đăng ký kèm năng lực của mình (hệ điều hành, kiến trúc, CPU, bộ nhớ, trình biên dịch, Docker, các loại build hỗ trợ) và gửi heartbeat định kỳ. Worker ngừng gửi heartbeat quá thời hạn bị đưa ra khỏi lập lịch.\\ \hline
+CN2 & Biên dịch C/C++ phân tán & \texttt{hgbuild} đứng trước \texttt{make}, \texttt{ninja} hoặc thay trực tiếp trình biên dịch (\texttt{cc}, \texttt{c++}). Mỗi tệp nguồn được tiền xử lý tại máy cục bộ, đơn vị dịch được gửi tới worker để biên dịch bằng trình biên dịch có sẵn hoặc trong container Docker, rồi tệp đối tượng được trả về.\\ \hline
+CN3 & Cache theo nội dung & Trước khi gửi đi, hệ thống tra cache cục bộ theo khóa tính từ mã đã tiền xử lý, định danh trình biên dịch, cờ biên dịch và kiến trúc đích. Trúng cache thì trả kết quả ngay; kết quả biên dịch mới được lưu lại cho lần sau.\\ \hline
+CN4 & Lập lịch theo năng lực & Coordinator chỉ giao tác vụ cho worker có đủ công cụ mà tác vụ cần. Thuật toán chọn worker được chọn qua cấu hình, gồm các quy tắc heuristic và các bộ lập lịch học, và có thể thay bằng một bộ lập lịch ngoài giao tiếp qua gRPC.\\ \hline
+CN5 & Quay về build cục bộ & Khi không kết nối được coordinator hoặc việc gửi đi thất bại, \texttt{hgbuild} tự biên dịch trên máy cục bộ để lần build không bị dừng, trừ khi người dùng tắt cơ chế này bằng cờ \texttt{-{}-no-fallback}.\\ \hline
+CN6 & Build cả dự án & Hệ thống build được các dự án Flutter cho Android, Unity, TypeScript (\texttt{tsc -b}) và Rust (\texttt{cargo}). Dự án được đồng bộ lên kho nội dung của worker theo giá trị băm, chỉ gửi những tệp worker chưa có, và đầu ra được trả về máy người dùng.\\ \hline
+CN7 & Mở rộng loại build & Người vận hành bổ sung loại build mới bằng cách đặt một chương trình \texttt{hg-exec-<id>} vào thư mục plugin của worker, không phải sửa mã nguồn hệ thống. Worker tự phát hiện plugin và khai báo loại build tương ứng với coordinator.\\ \hline
+CN8 & Giám sát cụm & Dashboard web hiển thị worker, tác vụ, lần build và nhật ký đầu ra của từng tác vụ theo thời gian thực. Coordinator xuất số liệu Prometheus, hỗ trợ tracing OpenTelemetry và gửi sự kiện tới hệ thống ngoài qua webhook.\\ \hline
+\end{tabular}}
+\end{table}
+
+Trong các yêu cầu trên, CN2 và CN6 là hai đường build chính, ứng với hai loại đơn vị việc đã phân tích ở Chương~\ref{chap:tong-quan}: tệp nguồn C/C++ đơn lẻ và cả một dự án. CN4 là nơi đặt bộ lập lịch học trình bày ở Chương~3; yêu cầu thay được thuật toán chọn worker bằng cấu hình cho phép chạy bộ lập lịch học và các heuristic trên cùng một đường dispatch khi so sánh.
+
+\subsection{Yêu cầu phi chức năng}
+
+Ngoài các chức năng, hệ thống phải thỏa các yêu cầu phi chức năng sau.
+
+\textit{PCN1. Trong suốt với dự án.} Người dùng không phải sửa tệp build hay đổi công cụ build của dự án. Kết quả build qua Hybrid-Grid phải tương đương build trên máy cục bộ; vì vậy khóa cache phải bao gồm mọi yếu tố ảnh hưởng tới tệp đối tượng, để một thay đổi ở tệp tiêu đề, cờ biên dịch hay phiên bản trình biên dịch không trả về kết quả cũ.
+
+\textit{PCN2. Chạy trên cụm không đồng nhất.} Worker chạy được trên Linux, macOS và Windows, và có thể biên dịch bằng bộ công cụ cài sẵn trên máy hoặc trong container Docker, nhờ đó một máy Linux cũng nhận được tác vụ biên dịch chéo cho nền tảng khác.
+
+\textit{PCN3. Chịu lỗi.} Lỗi của một worker, của mạng hay của coordinator không được làm hỏng lần build của người dùng. Worker mất kết nối bị loại khỏi lập lịch; tác vụ gửi tới một worker bị lỗi được chuyển sang worker khác đủ điều kiện, và worker lỗi nhiều lần bị circuit breaker tạm ngừng giao việc; khi cụm không dùng được thì có cơ chế quay về build cục bộ (CN5). Plugin lập lịch hay plugin build bị lỗi, chậm hoặc trả kết quả sai cũng không được làm dừng phần lõi.
+
+\textit{PCN4. Tôn trọng máy dùng chung.} Worker có thể chạy trên máy trạm mà chủ máy vẫn đang dùng. Người vận hành phải giới hạn được số tác vụ chạy song song trên mỗi worker, và cấu hình được để worker từ chối nhận việc mới khi các chương trình khác của chủ máy đang dùng CPU vượt một ngưỡng.
+
+\textit{PCN5. Bảo mật trong mạng nội bộ.} Kết nối giữa các thành phần được xác thực bằng token dùng chung và có thể mã hóa bằng TLS, kể cả xác thực hai chiều (mTLS). Khi client gửi mã nguồn thẳng tới worker, worker có thể yêu cầu một giấy phép do coordinator ký cho đúng tác vụ đó, để không ai gọi thẳng worker mà bỏ qua bước lập lịch. Dữ liệu đầu vào từ client được kiểm tra trước khi thực thi.
+
+\textit{PCN6. Hiệu năng.} Chi phí phụ của hệ thống, gồm tiền xử lý, tra cache, lập lịch và truyền dữ liệu, phải nhỏ so với thời gian biên dịch được tiết kiệm. Với build cả dự án, chỉ những tệp worker chưa có mới được truyền qua mạng.
+
+\textit{PCN7. Quan sát được và thay đổi được.} Mỗi quyết định giao việc và thời gian thực thi của từng tác vụ phải được ghi lại để giải thích hành vi của bộ lập lịch. Các bộ lập lịch được cài đặt sau một giao diện chung, để thêm hoặc thay thuật toán mà không ảnh hưởng tới các thành phần khác.
+
+% [MISSING: chỉ tiêu định lượng cho PCN6 (ví dụ chi phí phụ tối đa mỗi tác vụ) nếu nhóm có đặt; nếu không, giữ định tính và để Chương 4 báo số đo thực.]
 
 \section{Kiến trúc tổng thể}
 % hgbuild, hg-coord, hg-worker, hg-dashboard; gRPC, mDNS. Nguồn: docs/architecture.md, CLAUDE.md.

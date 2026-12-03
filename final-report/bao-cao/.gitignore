@@ -1,4 +1,6 @@
-build/
+# Giữ build/main.pdf trên git để người không cài LaTeX vẫn xem được bản mới nhất
+build/*
+!build/main.pdf
 *.aux
 *.log
 *.toc
