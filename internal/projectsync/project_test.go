@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -63,7 +64,7 @@ func TestFromDir_ListsAndHashes(t *testing.T) {
 	if strings.Join(got, ",") != strings.Join(want, ",") {
 		t.Fatalf("files = %v, want %v (excluded dir and symlink left out, sorted)", got, want)
 	}
-	if p.Files[0].Mode != 0o755 || p.Files[1].Mode != 0o644 {
+	if runtime.GOOS != "windows" && (p.Files[0].Mode != 0o755 || p.Files[1].Mode != 0o644) {
 		t.Fatalf("modes = %o %o", p.Files[0].Mode, p.Files[1].Mode)
 	}
 	if p.Files[1].SHA256 != sum("void main() {}") {
