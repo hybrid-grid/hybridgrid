@@ -7,6 +7,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -56,8 +57,13 @@ func TestStore_PutOpenMaterialize(t *testing.T) {
 		t.Fatal(err)
 	}
 	info, err := os.Stat(dest)
-	if err != nil || info.Mode().Perm() != 0o755 {
-		t.Fatalf("materialized mode = %v, err = %v", info.Mode(), err)
+	if err != nil {
+		t.Fatalf("materialized file: %v", err)
+	}
+	// Windows has no executable-bit equivalent: a file created with 0600
+	// still reports 0666, so the mode contract only holds on unix.
+	if runtime.GOOS != "windows" && info.Mode().Perm() != 0o755 {
+		t.Fatalf("materialized mode = %v, want 0755", info.Mode())
 	}
 	// A build rewriting its copy must not change the stored blob.
 	if err := os.WriteFile(dest, []byte("changed"), 0o755); err != nil {
