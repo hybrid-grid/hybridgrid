@@ -1,0 +1,48 @@
+% Quyển đồ án tốt nghiệp Hybrid-Grid, theo Phụ lục 1 QĐ 4228/QĐ-HV.
+% Biên dịch bằng XeLaTeX (Overleaf: Menu → Compiler → XeLaTeX), hoặc: latexmk main.tex
+\documentclass[
+  fontsize=13pt, a4paper, oneside,
+  numbers=noenddot,
+  toc=listof, toc=bibliography,
+  listof=entryprefix, listof=nochaptergap,
+  open=any
+]{scrreprt}
+
+\usepackage{etoolbox}
+\input{cauhinh/thong-tin}
+\input{cauhinh/dinh-dang}
+
+\begin{document}
+
+% ===== Các trang không đánh số: bìa → lời cam đoan =====
+\pagenumbering{Alph} % số trang ẩn (pagestyle empty), tránh trùng neo trang của hyperref
+\pagestyle{empty}
+\input{trang-dau/bia}          % Mẫu 1 (bìa ngoài) và Mẫu 2 (bìa phụ)
+\input{trang-dau/nhiem-vu}     % Phê duyệt, giao nhiệm vụ đề tài
+\input{trang-dau/phan-cong}    % Mẫu 3
+\input{trang-dau/cam-doan}     % Mẫu 5
+
+% ===== Đánh số i, ii, iii: lời cảm ơn → danh mục hình vẽ =====
+\pagestyle{scrheadings}
+\pagenumbering{roman}
+\input{trang-dau/cam-on}       % Mẫu 6
+\cleardoublepage\addcontentsline{toc}{chapter}{\contentsname}
+\tableofcontents               % Mẫu 7
+\input{trang-dau/ky-hieu}      % Mẫu 8
+\listoftables                  % Mẫu 9
+\listoffigures                 % Mẫu 9
+
+% ===== Đánh số 1, 2, 3: mở đầu → phụ lục =====
+\cleardoublepage
+\pagenumbering{arabic}
+\input{chuong/mo-dau}
+\input{chuong/chuong-1}
+\input{chuong/chuong-2}
+\input{chuong/chuong-3}
+\input{chuong/chuong-4}
+\input{chuong/ket-luan}
+\input{tai-lieu/tai-lieu-tham-khao} % Mẫu 11
+\appendix
+\input{chuong/phu-luc}
+
+\end{document}

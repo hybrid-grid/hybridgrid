@@ -1,0 +1,36 @@
+% Mở đầu (mục II.5): ngắn gọn; lý do chọn đề tài, mục đích, tình hình nghiên cứu,
+% phạm vi và phương pháp nghiên cứu, kết cấu đề tài. Hết phần thì sang trang.
+\addchap{MỞ ĐẦU}
+
+\addsec{Lý do chọn đề tài}
+% Nguồn: mã nguồn (internal/cli, internal/worker/executor, docs/*.md) và
+% Paper_Hybrid_Grid/hgd-overleaf/paper-hg-d-vi.tex (số liệu P99/P50).
+
+Phần mềm ngày nay được phát hành theo chu kỳ ngắn, và tích hợp liên tục, triển khai liên tục (CI/CD) đã trở thành cách làm quen thuộc của các nhóm phát triển. Mỗi lần lập trình viên đẩy mã lên, hệ thống CI phải build lại dự án và chạy kiểm thử trước khi thay đổi được chấp nhận. Một ngày làm việc của cả nhóm có thể sinh ra hàng chục, hàng trăm lần build như vậy, nên thời gian build quyết định trực tiếp việc lập trình viên phải chờ bao lâu mới biết thay đổi của mình đúng hay sai.
+
+Các nhà cung cấp đám mây cho thuê máy build mạnh theo giờ, nhưng không phải tổ chức nào cũng chọn cách này. Chi phí thuê tăng theo số lần build, mã nguồn phải gửi ra ngoài mạng nội bộ, và nhiều quy định về bảo mật không cho phép điều đó. Trong khi đó, công ty đã có sẵn nhiều máy trong mạng LAN: máy trạm của nhân viên, máy chủ CI, máy chủ nội bộ, phần lớn thời gian chỉ dùng một phần CPU. Vì vậy không ít đơn vị vẫn build ngay trong mạng nội bộ bằng tài nguyên sẵn có.
+
+Vấn đề chính nằm ở các dự án lớn. Một công ty phần mềm thường cùng lúc duy trì nhiều loại dự án: thư viện và ứng dụng C/C++, ứng dụng di động Flutter, trò chơi Unity, monorepo TypeScript, dịch vụ viết bằng Rust. Mỗi loại có công cụ build riêng nhưng cùng một điểm chung: khi dự án lớn lên, build tập trung trên một máy trở nên rất chậm. Một lần build sạch dự án C/C++ cỡ LLVM hay Chromium phải dịch hàng chục nghìn tệp và có thể mất hàng giờ; một bản build Android hay Unity chiếm trọn máy của lập trình viên trong nhiều phút mỗi lần chạy. Hàng đợi CI vì thế ùn lại, trong khi CPU của các máy khác trong mạng vẫn để trống. Các công cụ biên dịch phân tán hiện có như distcc~\cite{distcc} chỉ phục vụ C/C++, còn các hệ thực thi từ xa như Buildbarn~\cite{buildbarn} đòi hỏi dự án phải chuyển sang hệ build tương thích. Một hệ thống dùng chung một cụm máy nội bộ cho nhiều loại dự án, mà không bắt dự án đổi công cụ build, vẫn là nhu cầu thực tế.
+
+Khi tận dụng máy trong mạng nội bộ, khó khăn lớn nhất là chọn máy để giao việc. Các máy không giống nhau về hệ điều hành, số lõi, tốc độ CPU, bộ nhớ và bộ công cụ cài sẵn. Máy trạm lại là máy dùng chung: chủ máy vẫn đang làm việc trên đó, nên một máy đang build nhanh có thể chậm hẳn đi khi chủ máy bắt đầu render video hay build dự án riêng, trong khi cấu hình nó khai báo với hệ thống không đổi. Gán tác vụ cho các máy không đồng nhất là bài toán NP-khó~\cite{lenstra1990} và phải giải ngay khi tác vụ tới~\cite{graham1969}. Thời gian thực thi cũng dao động mạnh: khi đo biên dịch C/C++ trên các cụm của nhóm, thời gian ở phân vị 99 gấp tới 26 lần trung vị. Các quy tắc phổ biến như chọn máy đang chạy ít tác vụ nhất không phân biệt được hai máy cùng rảnh nhưng một máy đã chậm đi, nên vẫn gửi việc cho máy chậm và kéo dài cả lần build.
+
+Từ thực tế đó, nhóm chọn đề tài “\TenDeTai”. Nội dung chính của đề tài gồm hai phần. Thứ nhất, xây dựng một hệ thống build phân tán chạy trên các máy sẵn có trong mạng nội bộ, hỗ trợ C/C++, Flutter Android, Unity, TypeScript và Rust, cho phép bổ sung loại build mới qua plugin. Thứ hai, thiết kế một bộ lập lịch học từ thời gian thực thi quan sát được, để tự tránh những máy đang chậm đi thay vì chỉ dựa vào cấu hình chúng khai báo.
+
+\addsec{Mục đích nghiên cứu}
+
+Đề tài hướng tới một hệ thống mà một nhóm phát triển có thể cài lên các máy sẵn có trong mạng nội bộ và dùng ngay cho dự án của mình, đồng thời trả lời được câu hỏi về lập lịch đã nêu ở trên. Cụ thể, đề tài đặt ra ba mục đích sau.
+
+\begin{enumerate}[leftmargin=*,label=\arabic*)]
+\item Xây dựng hệ thống build phân tán Hybrid-Grid chạy trên cụm máy không đồng nhất trong mạng nội bộ. Hệ thống phải tự phát hiện các máy worker, chỉ giao việc cho máy có đủ bộ công cụ cần thiết, dùng lại kết quả đã build qua bộ nhớ đệm theo nội dung, và tự quay về build trên máy cục bộ khi cụm gặp sự cố. Người dùng không phải đổi công cụ build của dự án: hệ thống đứng trước \texttt{make}, \texttt{ninja}, trình biên dịch C/C++, \texttt{cargo}, \texttt{tsc}, Flutter và Unity, và nhận thêm loại build mới qua plugin.
+\item Thiết kế bộ lập lịch học trực tuyến cho hệ thống. Bộ lập lịch học tốc độ thực của từng worker từ chính thời gian thực thi quan sát được trong lúc hệ thống chạy, không cần mô phỏng hay huấn luyện trước, và nhận ra worker đã chậm đi để giảm lượng việc giao cho nó.
+\item Đánh giá bộ lập lịch bằng thực nghiệm trên cụm worker không đồng nhất, trong đó một số worker bị chiếm CPU bởi tải nền giữa chừng. Bộ lập lịch được so sánh với các quy tắc heuristic phổ biến theo một kế hoạch đo cố định từ trước, có kiểm định thống kê, để xác định nó rút ngắn thời gian build trong điều kiện nào và vì sao.
+\end{enumerate}
+
+\addsec{Tình hình nghiên cứu}
+% distcc, Bazel Remote Build Execution, Incredibuild, ccache; lập lịch heuristic và bandit.
+
+\addsec{Đối tượng và phạm vi nghiên cứu}
+
+\addsec{Phương pháp nghiên cứu}
+
+\addsec{Kết cấu của đồ án}

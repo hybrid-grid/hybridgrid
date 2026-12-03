@@ -1,0 +1,13 @@
+% Phê duyệt, giao nhiệm vụ đề tài: bản có đủ chữ ký do Khoa phát.
+% Scan bản đã ký thành trang-dau/nhiem-vu-da-ky.pdf; khi có tệp, trang giữ chỗ bên dưới tự được thay.
+\IfFileExists{trang-dau/nhiem-vu-da-ky.pdf}{%
+  \includepdf[pages=-,pagecommand={\thispagestyle{empty}}]{trang-dau/nhiem-vu-da-ky.pdf}%
+}{%
+  \clearpage
+  \begin{center}
+    {\bfseries\fontsize{14pt}{17pt}\selectfont PHÊ DUYỆT, GIAO NHIỆM VỤ ĐỀ TÀI\par}
+    \vspace{2cm}
+    [Chèn bản scan có chữ ký: trang-dau/nhiem-vu-da-ky.pdf]
+  \end{center}
+  \clearpage
+}

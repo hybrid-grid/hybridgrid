@@ -1,0 +1,21 @@
+\chapter{PHÂN TÍCH VÀ THIẾT KẾ HỆ THỐNG HYBRID-GRID}
+\label{chap:thiet-ke}
+
+\section{Yêu cầu chức năng và phi chức năng}
+
+\section{Kiến trúc tổng thể}
+% hgbuild, hg-coord, hg-worker, hg-dashboard; gRPC, mDNS. Nguồn: docs/architecture.md, CLAUDE.md.
+
+\section{Vòng đời một tác vụ biên dịch và cache theo nội dung}
+% Nguồn: internal/cache, internal/compiler, build.CacheKey.
+
+\section{Đường dispatch, circuit breaker và quay về biên dịch cục bộ}
+% Nguồn: internal/coordinator/{server,scheduler,resilience}.
+
+\section{Build dự án qua BuildDirect và content store}
+% Flutter, Unity, tsc -b, rustc. Nguồn: internal/projectsync, internal/worker/cas.
+
+\section{Bảo mật và khả năng quan sát}
+% Token, TLS/mTLS; Prometheus, OpenTelemetry, nhật ký tác vụ, dashboard.
+
+\section{Kết chương}

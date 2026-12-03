@@ -1,0 +1,56 @@
+% Mẫu 1 (bìa ngoài) và Mẫu 2 (bìa phụ) của QĐ 4228: cùng nội dung, khung chữ nhật đơn.
+% Gáy (họ tên SV, chuyên ngành, khóa, thành phố năm) do nơi đóng bìa cứng in, không nằm trong PDF.
+% Muốn dùng khung hoa văn như các đồ án mẫu: đổi \KhungHoaVanfalse thành \KhungHoaVantrue
+% (QĐ 4228 không dùng hoa văn ở Mẫu 1/Mẫu 2).
+\newif\ifKhungHoaVan
+\KhungHoaVanfalse
+
+\newcommand{\TrangBia}{%
+  \begin{titlepage}
+  \begin{tikzpicture}[remember picture,overlay]
+    \ifKhungHoaVan
+      \node at (current page.center) {\includegraphics[width=17.6cm,height=26.2cm]{khung-hoa-van}};
+    \else
+      \draw[line width=0.8pt]
+        ([xshift=2.6cm,yshift=-1.6cm]current page.north west)
+        rectangle ([xshift=-1.6cm,yshift=1.6cm]current page.south east);
+    \fi
+  \end{tikzpicture}%
+  \setstretch{1.0}%
+  \centering
+  \vspace*{0.2cm}
+  {\bfseries BỘ KHOA HỌC VÀ CÔNG NGHỆ\par}
+  \vspace{4pt}
+  {\bfseries HỌC VIỆN CÔNG NGHỆ BƯU CHÍNH VIỄN THÔNG\par}
+  \vspace{2pt}
+  {\rule{6cm}{0.4pt}\par}
+  \vspace{1.6cm}
+  \includegraphics[width=3.6cm]{ptit-logo}\par
+  \vspace{1.4cm}
+  {\bfseries\fontsize{16pt}{20pt}\selectfont ĐỒ ÁN\\[4pt] TỐT NGHIỆP ĐẠI HỌC\par}
+  \vspace{1.6cm}
+  \begin{minipage}{14cm}
+    \raggedright
+    {\bfseries\itshape Đề tài:}\par\vspace{6pt}
+    \centering{\bfseries\fontsize{15pt}{20pt}\selectfont \TenDeTaiHoa\par}
+  \end{minipage}\par
+  \vspace{2cm}
+  \begin{minipage}{14cm}
+    \raggedright
+    {\bfseries Giảng viên hướng dẫn:}\enspace \GVHD\par\vspace{10pt}
+    {\bfseries Sinh viên/Nhóm sinh viên thực hiện:}\par\vspace{4pt}
+    \begin{tabular}{@{}l@{\hspace{1.5cm}}l@{}}
+      Mã SV: \MaSVa & Họ và tên: \TenSVa\\
+      Mã SV: \MaSVb & Họ và tên: \TenSVb\\
+      Mã SV: \MaSVc & Họ và tên: \TenSVc\\
+    \end{tabular}
+  \end{minipage}
+  \vfill
+  {\bfseries \MakeUppercase{\ThanhPho} - \NamIn\par}
+  \vspace*{0.3cm}
+  \end{titlepage}}
+
+\TrangBia      % bìa ngoài (Mẫu 1)
+\cleardoublepage
+\null\thispagestyle{empty}\newpage % trang lót, để trắng
+\TrangBia      % bìa phụ (Mẫu 2)

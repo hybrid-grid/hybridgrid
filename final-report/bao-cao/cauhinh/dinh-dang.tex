@@ -1,0 +1,91 @@
+% Định dạng theo Phụ lục 1, QĐ 4228/QĐ-HV (30/11/2026), mục II.5 và Mẫu 7–11.
+% Chi tiết và các điểm QĐ tự mâu thuẫn: .claude/skills/do-an/references/quy-cach.md
+
+% ---------- Font, ngôn ngữ ----------
+\usepackage{fontspec}
+\IfFontExistsTF{Times New Roman}
+  {\setmainfont{Times New Roman}}
+  {\setmainfont{TeX Gyre Termes}} % Overleaf không có Times New Roman
+\usepackage{polyglossia}
+\setdefaultlanguage{vietnamese}
+
+% ---------- Trang: A4, lề trên/dưới 2, trái 3, phải 2 cm; header/footer 1 cm ----------
+\usepackage[a4paper,top=2cm,bottom=2cm,left=3cm,right=2cm,
+            headheight=15pt,headsep=0.47cm,footskip=1cm]{geometry}
+
+% ---------- Đoạn: căn đều, cách đoạn 3 pt trước/sau, giãn dòng ~1,2 kiểu Word ----------
+\usepackage{setspace}
+\setstretch{1.15}
+\setlength{\parskip}{6pt plus 1pt}
+\setlength{\parindent}{1cm}
+
+% ---------- Gói chung ----------
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs,longtable,array,multirow}
+\usepackage{enumitem}
+\usepackage{pdfpages}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning,fit,backgrounds}
+\usepackage{xurl}
+\urlstyle{same}
+\usepackage[hidelinks]{hyperref}
+\graphicspath{{hinh/}}
+
+% ---------- Đề mục: chương IN HOA đậm 14; mục trong chương đậm 13 ----------
+\setcounter{secnumdepth}{3}
+\setcounter{tocdepth}{2}
+\setkomafont{disposition}{\normalfont\bfseries}
+\setkomafont{chapter}{\fontsize{14pt}{17pt}\selectfont}
+\setkomafont{section}{\fontsize{13pt}{16pt}\selectfont}
+\setkomafont{subsection}{\fontsize{13pt}{16pt}\selectfont}
+\setkomafont{subsubsection}{\fontsize{13pt}{16pt}\selectfont}
+\renewcommand*{\raggedchapter}{\centering}
+\renewcommand*{\chapterformat}{\MakeUppercase{\chapapp}~\thechapter.\enskip}
+\RedeclareSectionCommand[beforeskip=0pt,afterskip=18pt]{chapter}
+\RedeclareSectionCommands[beforeskip=12pt plus 2pt,afterskip=6pt]{section,subsection,subsubsection}
+
+% ---------- Mục lục và danh mục: cỡ 12; chương in đậm (Mẫu 7, Mẫu 9) ----------
+\newcommand*{\SoChuongMucLuc}[1]{\mbox{\MakeUppercase{\chapapp}~#1.}}
+\RedeclareSectionCommand[tocentrynumberformat=\SoChuongMucLuc,tocdynnumwidth=true,tocnumwidth=7em]{chapter}
+\setkomafont{chapterentry}{\bfseries}
+\BeforeStartingTOC[toc]{\fontsize{12pt}{15pt}\selectfont}
+\BeforeStartingTOC[lof]{\fontsize{12pt}{15pt}\selectfont}
+\BeforeStartingTOC[lot]{\fontsize{12pt}{15pt}\selectfont}
+
+% ---------- Tên các trang tự sinh ----------
+\gappto\captionsvietnamese{%
+  \renewcommand{\contentsname}{MỤC LỤC}%
+  \renewcommand{\listtablename}{DANH MỤC CÁC BẢNG}%
+  \renewcommand{\listfigurename}{DANH MỤC CÁC HÌNH VẼ}%
+  \renewcommand{\bibname}{DANH MỤC TÀI LIỆU THAM KHẢO}%
+  \renewcommand{\figurename}{Hình}%
+  \renewcommand{\tablename}{Bảng}%
+  \renewcommand{\chaptername}{Chương}%
+  \renewcommand{\appendixname}{Phụ lục}}
+
+% ---------- Hình, bảng: đánh số theo chương; tên hình dưới hình ----------
+\usepackage{caption}
+\captionsetup{labelsep=period,font={stretch=1.0}}
+\captionsetup[table]{position=above}
+% Dưới mỗi bảng/hình ghi chú, giải thích, nguồn (Mẫu 9): \nguon{...}
+\newcommand{\nguon}[1]{\par\vspace{2pt}{\small\textit{Nguồn: #1}}}
+
+% ---------- Header/footer (mục II.5), cỡ 10 (Mẫu 10) ----------
+\usepackage[headsepline]{scrlayer-scrpage}
+\clearpairofpagestyles
+\automark[chapter]{chapter}
+\renewcommand*{\chaptermarkformat}{\chapapp~\thechapter.\enskip}
+\ihead{Đồ án tốt nghiệp Đại học}
+\ohead{\leftmark}
+\ifoot*{\FooterTrai}
+\ofoot*{\pagemark}
+\setkomafont{pageheadfoot}{\normalfont\fontsize{10pt}{12pt}\selectfont}
+\setkomafont{pagenumber}{}
+\renewcommand*{\chapterpagestyle}{scrheadings}
+
+% ---------- Tài liệu tham khảo (Mẫu 11): nhóm Tiếng Việt / Tiếng Anh / Website ----------
+% Đánh số liên tục qua các nhóm để \cite không trùng số.
+% Danh mục tài liệu căn trái để URL, DOI dài không giãn chữ
+\setbibpreamble{\raggedright}
+\newcommand{\nhomtltk}[1]{\item[]\hspace{-\labelwidth}\hspace{-\labelsep}\textbf{#1:}}
