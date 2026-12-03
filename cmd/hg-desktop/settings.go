@@ -15,12 +15,23 @@ import (
 )
 
 type settings struct {
-	Coordinator  string `json:"coordinator"`
-	Token        string `json:"token"`
-	ClusterToken string `json:"cluster_token"`
-	WorkerID     string `json:"worker_id"`
-	Enabled      bool   `json:"enabled"`
-	Consent      bool   `json:"resource_consent"`
+	Coordinator     string `json:"coordinator"`
+	Token           string `json:"token"`
+	ClusterToken    string `json:"cluster_token"`
+	CoordinatorPort int    `json:"coordinator_port"`
+	OpsPort         int    `json:"ops_port"`
+	DashboardPort   int    `json:"dashboard_port"`
+	WorkerID        string `json:"worker_id"`
+	Enabled         bool   `json:"enabled"`
+	Consent         bool   `json:"resource_consent"`
+}
+
+func defaultSettings(role appRole) settings {
+	cfg := settings{CoordinatorPort: 9000, OpsPort: 8080, DashboardPort: 2604}
+	if role == workerRole {
+		cfg.Coordinator = "127.0.0.1:9000"
+	}
+	return cfg
 }
 
 func randomKey() string {
@@ -30,10 +41,7 @@ func randomKey() string {
 }
 
 func loadSettings(dir string, role appRole) (settings, error) {
-	cfg := settings{}
-	if role == workerRole {
-		cfg.Coordinator = "127.0.0.1:9000"
-	}
+	cfg := defaultSettings(role)
 	raw, err := os.ReadFile(filepath.Join(dir, "settings.json"))
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return cfg, err
@@ -42,6 +50,9 @@ func loadSettings(dir string, role appRole) (settings, error) {
 		if err := json.Unmarshal(raw, &cfg); err != nil {
 			return cfg, err
 		}
+	}
+	if cfg.Coordinator == "" && role == workerRole {
+		cfg.Coordinator = "127.0.0.1:9000"
 	}
 	if role == coordinatorRole && cfg.ClusterToken == "" {
 		cfg.ClusterToken = randomKey()
@@ -55,6 +66,17 @@ func loadSettings(dir string, role appRole) (settings, error) {
 
 func (cfg settings) validate(role appRole) error {
 	if role == coordinatorRole {
+		for name, port := range map[string]int{"gRPC": cfg.CoordinatorPort, "ops HTTP": cfg.OpsPort, "Web Console": cfg.DashboardPort} {
+			if port < 1 || port > 65535 {
+				return fmt.Errorf("%s port must be between 1 and 65535", name)
+			}
+		}
+		if cfg.CoordinatorPort == cfg.OpsPort || cfg.CoordinatorPort == cfg.DashboardPort || cfg.OpsPort == cfg.DashboardPort {
+			return fmt.Errorf("gRPC, ops HTTP and Web Console ports must be different")
+		}
+		if strings.TrimSpace(cfg.ClusterToken) == "" {
+			return fmt.Errorf("enter a cluster token")
+		}
 		return nil
 	}
 	if role != workerRole {

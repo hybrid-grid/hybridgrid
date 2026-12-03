@@ -22,6 +22,7 @@ FROM golang:1.27.4-alpine AS builder
 
 # Install git for version info and ca-certificates for HTTPS
 RUN apk add --no-cache git ca-certificates tzdata
+RUN mkdir -p /home/hybridgrid/.cache/hybridgrid && chown -R 65534:65534 /home/hybridgrid
 
 # Set environment for static compilation
 ENV CGO_ENABLED=0
@@ -89,9 +90,11 @@ COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
 
 # Copy the binary
 COPY --from=builder /bin/hg-coord /usr/local/bin/hg-coord
+COPY --from=builder --chown=65534:65534 /home/hybridgrid /home/hybridgrid
 
 
 # Run as non-root user (numeric UID for scratch)
+ENV HOME=/home/hybridgrid
 USER 65534:65534
 
 # Expose gRPC and HTTP ports
@@ -106,13 +109,18 @@ CMD ["serve"]
 # =============================================================================
 # Stage 3: hg-worker - Worker image
 # =============================================================================
-FROM scratch AS hg-worker
+FROM alpine:3.22 AS hg-worker
 
-COPY --from=builder /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
-COPY --from=builder /usr/share/zoneinfo /usr/share/zoneinfo
+# A worker image should be able to compile native C/C++ tasks out of the box.
+# docker-cli is optional at runtime unless the host socket is mounted for
+# cross-architecture Docker execution.
+RUN apk add --no-cache ca-certificates tzdata build-base clang docker-cli \
+    && mkdir -p /home/hybridgrid/.cache/hybridgrid \
+    && chown -R 65534:65534 /home/hybridgrid
 
 COPY --from=builder /bin/hg-worker /usr/local/bin/hg-worker
 
+ENV HOME=/home/hybridgrid
 USER 65534:65534
 
 # Expose gRPC and metrics ports
