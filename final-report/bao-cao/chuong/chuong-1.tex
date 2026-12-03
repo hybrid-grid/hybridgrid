@@ -103,12 +103,92 @@ Hybrid-Grid & Cache và phân tán & C/C++, Flutter, Unity, TypeScript, Rust, pl
 
 \section{Lập lịch tác vụ trên cụm máy không đồng nhất}
 \label{sec:lap-lich}
-% R||Cmax, P2C, SED, HEFT. Nguồn: bài báo, mục Công trình liên quan.
+% Nguồn: Paper_Hybrid_Grid/hgd-overleaf/paper-hg-d-vi.tex, mục Công trình liên quan.
+
+\subsection{Bài toán và độ khó}
+
+Bài toán lập lịch trong biên dịch phân tán có thể phát biểu như sau. Có $m$ máy và $n$ tác vụ; tác vụ $j$ chạy trên máy $i$ mất thời gian $p_{ij}$. Mỗi tác vụ được giao cho đúng một máy, và mục tiêu là làm cho toàn bộ công việc xong sớm nhất, tức cực tiểu thời điểm hoàn thành của máy xong cuối cùng, ký hiệu $C_{\max}$. Khi $p_{ij}$ khác nhau tùy theo cặp máy và tác vụ, không theo một tỉ lệ cố định, bài toán được gọi là lập lịch trên các máy không liên quan và được ký hiệu $R||C_{\max}$. Đây là mô hình phù hợp với cụm máy không đồng nhất: một máy có thể nhanh với tệp này nhưng chậm với tệp khác, tùy bộ nhớ đệm, bộ nhớ trong và tải hiện tại.
+
+Lenstra, Shmoys và Tardos~\cite{lenstra1990} đã chứng minh $R||C_{\max}$ là bài toán NP-khó, và không có thuật toán thời gian đa thức nào đạt tỉ số xấp xỉ nhỏ hơn $3/2$ trừ khi P $=$ NP; đồng thời các tác giả đưa ra thuật toán xấp xỉ tỉ số $2$. Khoảng cách giữa $3/2$ và $2$ đến nay vẫn chưa được thu hẹp. Trong biên dịch phân tán, bài toán còn khó hơn ở hai điểm. Thứ nhất, tác vụ tới dần theo thời gian do công cụ build sinh ra, nên bộ lập lịch phải quyết định ngay khi tác vụ tới mà không biết các tác vụ sau; đây là bài toán lập lịch trực tuyến, mà ngay với máy đồng nhất, thuật toán tham lam của Graham chỉ bảo đảm tỉ số $2-1/m$~\cite{graham1969}. Thứ hai, $p_{ij}$ không biết trước mà chỉ quan sát được sau khi tác vụ chạy xong, và có thể thay đổi khi máy bị việc khác chiếm CPU.
+
+\subsection{Các heuristic phổ biến}
+
+Do bài toán khó, các hệ thống thực tế dùng heuristic. Gọi $n_i$ là số tác vụ máy $i$ đang chạy và $\mu_i$ là năng lực khai báo của máy (ví dụ số lõi).
+
+\textit{LeastLoaded} chọn máy có $n_i$ nhỏ nhất. Quy tắc này đơn giản và hiệu quả khi các máy gần giống nhau, nhưng không phân biệt máy mạnh với máy yếu.
+
+\textit{Shortest Expected Delay (SED)} chọn máy có $(n_i+1)/\mu_i$ nhỏ nhất, tức ước lượng thời gian chờ nếu thêm tác vụ mới vào máy đó, có tính đến năng lực. Máy nhiều lõi được nhận nhiều việc hơn tương ứng.
+
+\textit{Power of Two Choices (P2C)}~\cite{mitzenmacher2001} lấy ngẫu nhiên hai máy và chọn máy ít tải hơn. Kết quả lý thuyết nổi tiếng của Mitzenmacher cho thấy, trên $m$ máy đồng nhất, chỉ thêm một lựa chọn ngẫu nhiên thứ hai đã giảm tải lớn nhất từ $\Theta(\log m/\log\log m)$ xuống $\Theta(\log\log m)$, mà không cần biết trạng thái của mọi máy. Sparrow~\cite{sparrow} áp dụng ý tưởng này cho lập lịch phi tập trung với độ trễ thấp.
+
+\textit{HEFT}~\cite{heft} lập lịch một đồ thị tác vụ có phụ thuộc: xếp hạng các tác vụ theo độ dài đường đi tới cuối đồ thị, rồi giao từng tác vụ cho máy cho thời điểm hoàn thành sớm nhất. HEFT cho kết quả tốt nhưng cần biết trước chi phí của từng tác vụ trên từng máy.
+
+Điểm chung của LeastLoaded, SED và P2C là chúng chỉ dùng số tác vụ đang chạy và năng lực khai báo. Khi một máy chậm đi vì chủ máy chạy việc khác, năng lực khai báo không đổi, nên các quy tắc này chỉ nhận ra gián tiếp: tác vụ trên máy đó chạy lâu hơn, chiếm slot lâu hơn, nên máy trông có vẻ bận hơn. Nếu máy chậm vẫn còn slot trống, nó vẫn tiếp tục nhận việc.
+
+\subsection{Xử lý máy chậm}
+
+Trong các framework xử lý dữ liệu song song như MapReduce, máy chậm bất thường (straggler) là nguyên nhân chính kéo dài thời gian hoàn thành. LATE~\cite{late} ước lượng thời gian còn lại của từng tác vụ và chạy bản sao dự phòng của tác vụ chậm nhất trên máy khác. Mantri~\cite{mantri} phân tích nguyên nhân gây chậm và quyết định khởi động lại, chạy dự phòng hay di chuyển tác vụ. Các cách này xử lý sau khi tác vụ đã chậm và phải tốn thêm tài nguyên cho bản sao. Một hướng bổ sung là tránh gửi tác vụ \emph{tiếp theo} tới máy đang chậm, việc đòi hỏi bộ lập lịch phải ước lượng được tốc độ hiện tại của từng máy.
 
 \section{Multi-armed bandit và contextual bandit}
-% UCB1, LinUCB, D-UCB, D-LinUCB.
+\label{sec:bandit}
+
+\subsection{Bài toán multi-armed bandit}
+
+Bài toán multi-armed bandit mô tả tình huống phải chọn lặp đi lặp lại giữa $K$ lựa chọn, gọi là các \textit{arm}, mà phần thưởng của mỗi arm chưa biết trước~\cite{sutton2018,slivkins2019,lattimore2020}. Ở mỗi vòng $t$, người chơi chọn một arm $a_t$ và nhận phần thưởng $r_t$, là một biến ngẫu nhiên có kỳ vọng $\mu_{a_t}$. Mục tiêu là tối đa hóa tổng phần thưởng, hay tương đương là cực tiểu \textit{regret}, tức phần thưởng bị mất so với việc luôn chọn arm tốt nhất:
+\begin{equation}
+R(T) = T\mu^{*} - \mathbb{E}\Big[\sum_{t=1}^{T} r_t\Big], \qquad \mu^{*}=\max_a \mu_a .
+\end{equation}
+
+Khó khăn cốt lõi là cân bằng giữa \textit{khai thác} (chọn arm đang có vẻ tốt nhất) và \textit{khám phá} (thử các arm ít được chọn để biết thêm về chúng). Chỉ khai thác có thể mắc kẹt ở một arm kém vì vài quan sát ban đầu không may; khám phá quá nhiều lại lãng phí lượt chơi.
+
+Thuật toán UCB1~\cite{auer2002} giải quyết vấn đề này theo nguyên tắc lạc quan khi chưa chắc chắn: mỗi arm được chấm điểm bằng giá trị trung bình quan sát được cộng một khoảng tin cậy, và chọn arm có điểm cao nhất:
+\begin{equation}
+a_t = \arg\max_a \Big( \bar{r}_a + \sqrt{\frac{2\ln t}{n_a}} \Big),
+\end{equation}
+trong đó $\bar{r}_a$ là phần thưởng trung bình và $n_a$ là số lần arm $a$ đã được chọn. Arm ít được thử có số hạng thứ hai lớn nên vẫn được thử lại; khi $n_a$ tăng, số hạng này nhỏ dần và quyết định dựa chủ yếu vào giá trị trung bình. UCB1 đạt regret tăng theo $O(\log T)$.
+
+Trong bài toán lập lịch, mỗi worker có thể xem là một arm và phần thưởng gắn với thời gian thực thi của tác vụ: worker xong nhanh cho phần thưởng cao.
+
+\subsection{Contextual bandit và LinUCB}
+
+Bandit cơ bản giả định mỗi arm có một phần thưởng kỳ vọng cố định. Trong lập lịch, điều này không đúng: cùng một worker, tác vụ lớn chạy lâu hơn tác vụ nhỏ, và worker đang bận nhiều việc chạy chậm hơn lúc rảnh. Contextual bandit mở rộng mô hình bằng cách cho mỗi lần chọn kèm một vectơ \textit{ngữ cảnh} $x_{t,a}\in\mathbb{R}^d$ mô tả tình huống, và phần thưởng kỳ vọng phụ thuộc vào ngữ cảnh đó.
+
+LinUCB~\cite{li2010} giả định phần thưởng kỳ vọng tuyến tính theo ngữ cảnh, $\mathbb{E}[r_{t,a}\mid x_{t,a}] = \theta_a^{\top} x_{t,a}$, với $\theta_a$ là vectơ tham số chưa biết của arm $a$. Mỗi arm giữ hai đại lượng của hồi quy ridge:
+\begin{equation}
+A_a = \lambda I_d + \sum_{\tau} x_{\tau} x_{\tau}^{\top}, \qquad b_a = \sum_{\tau} r_{\tau} x_{\tau},
+\end{equation}
+với tổng lấy trên các vòng arm $a$ được chọn. Ước lượng tham số là $\hat{\theta}_a = A_a^{-1} b_a$, và arm được chọn theo
+\begin{equation}
+a_t = \arg\max_a \Big( \hat{\theta}_a^{\top} x_{t,a} + \alpha \sqrt{x_{t,a}^{\top} A_a^{-1} x_{t,a}} \Big),
+\label{eq:linucb}
+\end{equation}
+trong đó $\alpha$ điều chỉnh mức khám phá. Số hạng thứ hai lớn khi ngữ cảnh hiện tại ít gặp với arm đó, nên LinUCB tự khám phá ở những vùng ngữ cảnh chưa đủ dữ liệu. Sau mỗi quan sát, $A_a$ và $b_a$ được cập nhật bằng một phép cộng, và $A_a^{-1}$ có thể cập nhật trực tiếp bằng công thức Sherman--Morrison~\cite{sherman1950} với chi phí $O(d^2)$. Cận regret $\tilde{O}(\sqrt{Td})$ được chứng minh cho biến thể SupLinUCB~\cite{chu2011}; cận này không áp dụng trực tiếp cho thuật toán LinUCB cơ bản mà các hệ thống thực thường cài đặt.
+
+\subsection{Bandit trong môi trường thay đổi}
+
+Các thuật toán trên giả định phân phối phần thưởng không đổi theo thời gian. Khi môi trường thay đổi, như khi một worker đột ngột bị chiếm CPU, mọi quan sát cũ vẫn được tính ngang với quan sát mới, nên ước lượng cần rất nhiều quan sát mới mới thay đổi được. Garivier và Moulines~\cite{garivier2011} đề xuất hai cách khắc phục: \textit{D-UCB} chiết khấu các quan sát cũ theo cấp số nhân với hệ số $\gamma\in(0,1)$, và \textit{SW-UCB} chỉ giữ các quan sát trong một cửa sổ trượt. Với bandit tuyến tính, D-LinUCB của Russac và cộng sự~\cite{russac2019} áp dụng chiết khấu vào hồi quy ridge:
+\begin{equation}
+A_a \leftarrow \gamma A_a + x_t x_t^{\top} + (1-\gamma)\lambda I_d, \qquad b_a \leftarrow \gamma b_a + r_t x_t ,
+\end{equation}
+còn Cheung và cộng sự~\cite{cheung2019} nghiên cứu phiên bản cửa sổ trượt. Với chiết khấu $\gamma$, một quan sát cách đây $k$ bước có trọng số $\gamma^{k}$, nên bộ học ``nhớ'' xấp xỉ $1/(1-\gamma)$ quan sát gần nhất. $\gamma$ nhỏ giúp phản ứng nhanh với thay đổi nhưng ước lượng nhiễu hơn; $\gamma$ gần $1$ ổn định hơn nhưng chậm thích nghi.
+
+\subsection{Học độ trễ trong cân bằng tải}
+
+Ý tưởng chọn máy chủ dựa trên độ trễ quan sát được đã được dùng trong cân bằng tải mạng. Peak EWMA, dùng trong Linkerd và thư viện Tower~\cite{linkerd2016,towerpeak}, ước lượng độ trễ của mỗi máy chủ bằng trung bình trượt có trọng số giảm dần theo hàm mũ, rồi chấm điểm máy chủ bằng độ trễ ước lượng nhân với số yêu cầu đang chờ cộng một. C3~\cite{c3} kết hợp thời gian phục vụ do máy chủ báo về với độ dài hàng đợi để chọn bản sao trong kho dữ liệu phân tán. Các hệ này cho thấy kết hợp độ trễ quan sát được với khối lượng việc đang chờ là hướng đúng. Tuy nhiên, chúng giả định các yêu cầu có kích thước tương đối đồng đều, trong khi tác vụ biên dịch chênh lệch kích thước rất lớn, và thời gian phản hồi chính là thời gian biên dịch cần học.
 
 \section{Học máy cho lập lịch hệ thống}
-% Decima, DeepRM, Quasar, Resource Central.
+\label{sec:hoc-may-lap-lich}
+
+Ngoài bandit, nhiều công trình dùng học máy để ra quyết định lập lịch và quản lý tài nguyên. DeepRM~\cite{deeprm} biểu diễn trạng thái cụm dưới dạng ảnh và dùng học tăng cường với phương pháp policy gradient để quyết định cấp tài nguyên cho job. Decima~\cite{decima} dùng mạng nơ-ron đồ thị để biểu diễn đồ thị phụ thuộc của các job Spark và huấn luyện chính sách lập lịch bằng REINFORCE, cho kết quả tốt hơn các heuristic được chỉnh tay. Cả hai đều phải huấn luyện qua rất nhiều lượt trong môi trường mô phỏng trước khi triển khai.
+
+Một hướng khác dùng mô hình dự đoán học ngoại tuyến. Quasar~\cite{quasar} dùng kỹ thuật lọc cộng tác, giống hệ gợi ý, để dự đoán một job sẽ chạy thế nào trên từng loại máy từ vài lần chạy thử ngắn. Resource Central~\cite{resourcecentral} của Microsoft học từ dữ liệu lịch sử của nền tảng đám mây để dự đoán hành vi của máy ảo, như mức dùng CPU và thời gian sống, phục vụ việc đặt máy ảo.
+
+Các cách tiếp cận này phù hợp với trung tâm dữ liệu lớn, nơi có đủ dữ liệu lịch sử và có thể dựng môi trường mô phỏng. Với một cụm nhỏ trong mạng nội bộ, gồm máy trạm dùng chung mà trạng thái thay đổi liên tục, việc huấn luyện trước khó thực hiện và mô hình học ngoại tuyến nhanh chóng lỗi thời. Bộ lập lịch cần học trực tuyến ngay từ những tác vụ đầu tiên và liên tục cập nhật trong lúc hệ thống chạy, đúng là điều mà contextual bandit cung cấp.
 
 \section{Kết chương}
+
+Chương này đã trình bày các kiến thức nền của đề tài. Quá trình build C/C++ gồm nhiều đơn vị dịch độc lập, nên có thể chia cho nhiều máy cùng biên dịch; các loại dự án khác như Rust, TypeScript, Flutter, Unity cũng có những phần việc độc lập tương tự. Các công cụ hiện có hoặc chỉ cache kết quả, hoặc chỉ phục vụ một loại dự án, hoặc đòi hỏi đổi hệ build, và phần lớn chọn máy theo cấu hình tĩnh hay số việc đang chạy.
+
+Về lý thuyết, chọn máy cho tác vụ trên cụm không đồng nhất là bài toán NP-khó, phải giải trực tuyến với thời gian thực thi chưa biết trước. Các heuristic như LeastLoaded, SED, P2C dễ cài đặt nhưng không nhận ra máy đang chậm đi. Contextual bandit, đặc biệt là LinUCB và các biến thể có chiết khấu, cho phép học tốc độ của từng máy từ chính thời gian thực thi quan sát được, có tính đến đặc điểm của tác vụ, và thích nghi khi môi trường thay đổi mà không cần huấn luyện trước.
+
+Từ những cơ sở này, Chương~2 trình bày phân tích và thiết kế hệ thống Hybrid-Grid, còn Chương~3 trình bày bộ lập lịch HG-LinUCB và HG-LinUCB-D xây dựng trên nền contextual bandit.

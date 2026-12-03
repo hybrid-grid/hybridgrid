@@ -6,6 +6,7 @@ Một trang web chạy trên máy để viết quyển đồ án cùng Claude:
 - **Bên trái** là khung chat với Claude Code, ghi tiếp vào một session có sẵn hoặc mở session mới. Lịch sử hiện đủ suy nghĩ, kế hoạch, các bước gọi công cụ (bấm để xem lệnh, diff, kết quả) và ảnh.
 - **Bôi đen** một đoạn trên PDF rồi bấm *Đưa vào chat* (⌘L), hoặc **khoanh vùng** (phím R) để gửi kèm tin nhắn. Claude nhận được số trang, chương/mục, file `.tex` và dòng có khả năng chứa đoạn đó, nội dung chữ và ảnh chụp vùng.
 - **Nhánh git**: nút nhánh ở góc trái cho xem và chuyển giữa các nhánh dựng từ `final-report` (kể cả nhánh trên `origin` của người khác), hoặc tạo nhánh mới từ `final-report`, để mỗi người làm một nhánh rồi merge.
+- **Bối cảnh hội thoại**: hội thoại mới có ô *Hội thoại này để làm gì?*. Tin nhắn đầu tiên luôn kèm một khối `<studio-context>` gồm mục đích, tên đề tài, thư mục nguồn, nhánh git và người làm, để mở lại hội thoại ở Studio hay Claude Code chỗ khác vẫn biết nó để làm gì. Mục đích cũng là tên hội thoại trong danh sách.
 - **Xin quyền**: khi Claude cần chạy lệnh chưa được cho phép sẵn, khung chat hiện thẻ *Cho phép / Luôn cho phép / Từ chối*.
 
 ## Cần có
