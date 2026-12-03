@@ -343,7 +343,7 @@ function git(args) {
     let out = '', err = '';
     c.stdout.on('data', (d) => { out += d; });
     c.stderr.on('data', (d) => { err += d; });
-    c.on('close', (code) => resolve({ code, out: out.trim(), err: err.trim() }));
+    c.on('close', (code) => resolve({ code, out: out.trim(), raw: out, err: err.trim() }));
     c.on('error', (e) => resolve({ code: -1, out: '', err: e.message }));
   });
 }
@@ -395,7 +395,7 @@ const COMMIT_PATHS = [MARKER_PATH, '.claude/skills', '.claude/commands', '.claud
 async function commitCandidates() {
   const r = await git(['status', '--porcelain', '-z', '-uall', '--', ...COMMIT_PATHS]);
   const out = [];
-  const parts = r.out.split('\0').filter(Boolean);
+  const parts = r.raw.split('\0').filter(Boolean);
   for (let i = 0; i < parts.length; i++) {
     const code = parts[i].slice(0, 2), file = parts[i].slice(3);
     if (code[0] === 'R' || code[0] === 'C') i++; // đổi tên: phần tử sau là tên cũ
