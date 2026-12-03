@@ -198,6 +198,9 @@ func (app *desktop) routes(host, key, cookieName string) http.Handler {
 				return
 			}
 			if r.Method == http.MethodGet && r.URL.Path == "/" {
+				// The control center listens on plain HTTP over loopback only,
+				// so Secure would be inert here; the key is per-run and random.
+				// #nosec G124 -- HttpOnly and SameSite=Strict are set.
 				http.SetCookie(w, &http.Cookie{Name: cookieName, Value: key, HttpOnly: true, SameSite: http.SameSiteStrictMode, Path: "/"})
 				http.Redirect(w, r, "/", http.StatusSeeOther)
 				return

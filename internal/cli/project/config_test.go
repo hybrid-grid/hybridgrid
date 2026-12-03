@@ -204,7 +204,10 @@ func TestLoad_ResolvesAgainstFileDir(t *testing.T) {
 	if got := cfg.Resolve("dist"); got != filepath.Join(cfg.Dir, "dist") {
 		t.Fatalf("Resolve = %q", got)
 	}
-	if got := cfg.Resolve("/abs"); got != "/abs" {
-		t.Fatalf("Resolve abs = %q", got)
+	// Windows has no unix-rooted paths, so an absolute path there must
+	// carry a volume or UNC prefix for Resolve to leave it alone.
+	abs := filepath.Join(cfg.Dir, "abs")
+	if got := cfg.Resolve(abs); got != abs {
+		t.Fatalf("Resolve abs = %q, want %q", got, abs)
 	}
 }
