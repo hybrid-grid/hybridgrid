@@ -5,7 +5,7 @@ description: Start a Coordinator and Workers with the desktop apps, Docker image
 
 ## Choose how to run Hybrid-Grid
 
-- **Desktop apps (macOS/Windows):** download separate Coordinator and Worker apps from [GitHub Releases](https://github.com/h3nr1-d14z/hybridgrid/releases). Set the Coordinator token and ports under **Advanced**, then enter the Coordinator address and token under the Worker's **Advanced** section. The Worker requires explicit resource-sharing consent. See the [installation guide](/docs/installation/) for the complete flow.
+- **Desktop apps (macOS/Windows/Linux):** build separate Coordinator and Worker packages with `scripts/desktop/package.sh`. Set the Coordinator token and ports under **Advanced**, then enter the Coordinator address and token under the Worker's **Advanced** section. The Worker requires explicit resource-sharing consent. See the [installation guide](/docs/installation/) for the complete flow.
 - **Docker:** build separate `hg-coord`, `hg-worker` and `hg-dashboard` images. The Worker image includes GCC, G++ and Clang. See [Docker & clustering](/docs/docker-and-clustering/) for image builds and container networking.
 - **CLI:** build from source below, or download the platform binaries from GitHub Releases.
 

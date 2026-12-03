@@ -10,7 +10,7 @@ The Coordinator accepts build requests and schedules work. Workers connect to it
 
 ## Desktop apps (macOS and Windows)
 
-Use the **Coordinator** or **Worker** installer for your platform. The apps are separate and their role cannot be changed in settings. macOS packages support Intel and Apple Silicon; Windows packages support x64, ARM64 and x86.
+Use the **Coordinator** or **Worker** package for your platform. The apps are separate and their role cannot be changed in settings. macOS packages support Intel and Apple Silicon; Windows and Linux packages support x64, ARM64 and x86.
 
 To build desktop installers from source, install Go 1.26+, Node.js and (for macOS packages) Xcode command-line tools, then run:
 
@@ -18,9 +18,21 @@ To build desktop installers from source, install Go 1.26+, Node.js and (for macO
 npm --prefix internal/observability/ui/web ci
 scripts/desktop/package.sh mac   # Run on macOS; produces Intel and Apple Silicon DMGs
 scripts/desktop/package.sh win   # Produces Windows x64, ARM64 and x86 setup files
+scripts/desktop/package.sh linux # Produces Linux x64, ARM64 and x86 archives
 ```
 
-The role-specific packages are written under `dist/desktop/mac/` and `dist/desktop/win/`. macOS packages use ad hoc signing and Windows setup files are unsigned unless release signing is configured.
+The role-specific packages are written under `dist/desktop/{mac,win,linux}/`. Linux archives contain separate Coordinator and Worker apps and register user-session autostart through XDG. They do not include a native system-tray icon yet. macOS packages use ad hoc signing and Windows setup files are unsigned unless release signing is configured.
+
+On Linux, extract the right role and architecture archive to a stable folder and launch the app binary:
+
+```bash
+mkdir -p ~/Applications/HybridGrid/Worker
+tar -xzf dist/desktop/linux/Worker/HybridGridWorker-linux-x64.tar.gz -C ~/Applications/HybridGrid/Worker
+cd ~/Applications/HybridGrid/Worker
+./hg-desktop
+```
+
+Replace `Worker` with `Coordinator` when setting up the coordinator machine. Enabling the service adds an XDG autostart entry for the next login. Keep the extracted folder in place while autostart is enabled.
 
 1. Install and open **Hybrid-Grid Coordinator** on the machine that will manage the cluster.
 2. Select **Advanced** to set its gRPC, ops HTTP and Web Console ports or replace the generated cluster token. Defaults are `9000`, `8080` and `2604`.
