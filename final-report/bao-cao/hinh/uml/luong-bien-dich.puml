@@ -1,0 +1,24 @@
+@startuml
+!include vp-style.puml
+actor "Lập trình viên" as Dev
+participant "hgbuild" as CLI
+database "Bộ nhớ đệm\ncục bộ" as Cache
+participant "hg-coord" as Coord
+participant "hg-worker" as Worker
+
+Dev -> CLI : make -j / cc ...
+CLI -> CLI : phân tích tham số,\ntiền xử lý (gcc -E)
+CLI -> Cache : tra khoá băm
+alt có trong bộ nhớ đệm
+  Cache --> CLI : tệp .o
+else chưa có
+  CLI -> Coord : gửi tác vụ biên dịch
+  Coord -> Coord : chọn máy (P2C)
+  Coord -> Worker : giao tác vụ
+  Worker -> Worker : biên dịch\n(trực tiếp hoặc Docker)
+  Worker --> Coord : tệp .o
+  Coord --> CLI : tệp .o
+  CLI -> Cache : lưu kết quả
+end
+CLI --> Dev : tệp .o
+@enduml

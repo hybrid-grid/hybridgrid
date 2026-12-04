@@ -18,6 +18,9 @@
 \setstretch{1.15}
 \setlength{\parskip}{6pt plus 1pt}
 \setlength{\parindent}{1cm}
+% Cho phép giãn thêm khoảng trắng khi một từ dài (tên lệnh trong \texttt) không ngắt được,
+% thay vì để dòng tràn ra lề phải.
+\setlength{\emergencystretch}{2em}
 
 % ---------- Gói chung ----------
 \usepackage{amsmath,amssymb}
@@ -88,12 +91,12 @@
 % \addchap cũng gọi \chaptermark, nên đặt lại nhãn ngay sau tiêu đề
 \NewCommandCopy\addchapGoc\addchap
 \RenewDocumentCommand\addchap{O{#2} m}{\addchapGoc[#1]{#2}\markboth{#1}{}}
-\ihead{\TenDeTai}
+\ihead{\TenDeTaiHoa}
 \ohead{\leftmark\KiemTraHeader}
 % Cảnh báo khi tên đề tài cộng nhãn phải dài quá chiều rộng dòng
 \newsavebox{\HeaderDoDai}
 \newcommand*{\KiemTraHeader}{%
-  \sbox{\HeaderDoDai}{\TenDeTai\quad\leftmark}%
+  \sbox{\HeaderDoDai}{\TenDeTaiHoa\quad\leftmark}%
   \ifdim\wd\HeaderDoDai>\textwidth
     \PackageWarningNoLine{header}{Header trang \thepage\space qua dai}%
   \fi}

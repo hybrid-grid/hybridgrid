@@ -1,0 +1,158 @@
+' Kiểu vẽ giống Visual Paradigm cho mọi sơ đồ PlantUML của quyển.
+' Dùng: thêm dòng  !include vp-style.puml  ngay sau @startuml.
+' Màu, nét so theo ảnh mẫu trong hướng dẫn UML của Visual Paradigm (visual-paradigm.com/guide):
+' khối nền xanh trời #78CCF4, viền đen mảnh, tên lớp đậm, khung alt/loop nền trắng, action bo tròn.
+' Sơ đồ thực thể (ERD) dùng vp-erd.puml thay cho file này (bảng màu cam như ERD của Visual Paradigm).
+
+' Không cần cài Graphviz: dùng bộ dàn trang viết bằng Java có sẵn trong PlantUML
+!pragma layout smetana
+
+!$VP_FILL   = "#78CCF4"
+!$VP_BORDER = "#1F1F1F"
+!$VP_LINE   = "#1F1F1F"
+!$VP_NOTE   = "#78CCF4"
+!$VP_PACK   = "#FFFFFF"
+!$VP_FRAME  = "#8ACCEF"
+
+skinparam defaultFontName Arial
+skinparam defaultFontSize 11
+skinparam defaultFontColor #000000
+skinparam shadowing false
+' Không đặt roundCorner chung: nó làm vuông cả action của sơ đồ hoạt động
+skinparam classRoundCorner 0
+skinparam activityRoundCorner 25
+skinparam backgroundColor transparent
+skinparam ArrowColor $VP_LINE
+skinparam ArrowThickness 0.7
+skinparam ArrowFontSize 10
+skinparam padding 2
+skinparam nodesep 40
+skinparam ranksep 40
+
+' ---- lớp, giao diện, enum
+hide circle
+hide footbox
+skinparam class {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+  BorderThickness 0.7
+  FontStyle bold
+  StereotypeFontStyle normal
+  AttributeIconSize 0
+}
+skinparam stereotypeFontSize 10
+skinparam classAttributeIconSize 0
+
+' ---- tuần tự
+skinparam sequence {
+  ParticipantBackgroundColor $VP_FILL
+  ParticipantBorderColor $VP_BORDER
+  ActorBackgroundColor $VP_FILL
+  ActorBorderColor $VP_BORDER
+  LifeLineBorderColor $VP_LINE
+  LifeLineBackgroundColor $VP_FILL
+  BoxBackgroundColor $VP_PACK
+  BoxBorderColor $VP_BORDER
+  GroupBorderColor $VP_LINE
+  GroupBorderThickness 0.7
+  GroupBackgroundColor transparent
+  GroupHeaderFontStyle bold
+  GroupFontStyle normal
+  DividerBackgroundColor $VP_PACK
+  ReferenceBackgroundColor $VP_PACK
+}
+skinparam participant {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+}
+skinparam database {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+}
+skinparam queue {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+}
+
+' ---- use case
+skinparam actor {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+}
+skinparam usecase {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+}
+
+' ---- hoạt động, trạng thái
+skinparam activity {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+  DiamondBackgroundColor $VP_FILL
+  DiamondBorderColor $VP_BORDER
+  StartColor #000000
+  EndColor #000000
+  BarColor #000000
+}
+skinparam partition {
+  BackgroundColor $VP_PACK
+  BorderColor $VP_BORDER
+}
+skinparam swimlane {
+  BorderColor $VP_BORDER
+  TitleBackgroundColor $VP_PACK
+}
+skinparam state {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+  StartColor #000000
+  EndColor #000000
+}
+
+' ---- thành phần, triển khai
+skinparam component {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+}
+skinparam interface {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+}
+skinparam node {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+}
+skinparam artifact {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+}
+' khung hệ thống trong use case: nền xanh như Visual Paradigm
+skinparam rectangle {
+  BackgroundColor $VP_FRAME
+  BorderColor $VP_BORDER
+}
+skinparam package {
+  BackgroundColor $VP_PACK
+  BorderColor $VP_BORDER
+}
+skinparam frame {
+  BackgroundColor $VP_PACK
+  BorderColor $VP_BORDER
+}
+skinparam cloud {
+  BackgroundColor $VP_PACK
+  BorderColor $VP_BORDER
+}
+skinparam entity {
+  BackgroundColor $VP_FILL
+  BorderColor $VP_BORDER
+}
+
+' ---- ghi chú
+skinparam note {
+  BackgroundColor $VP_NOTE
+  BorderColor $VP_BORDER
+}
+
+' Khung hệ thống của use case (rectangle chứa use case) phải đặt cuối file mới ăn màu
+skinparam rectangleBackgroundColor $VP_FRAME

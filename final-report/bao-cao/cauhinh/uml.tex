@@ -1,0 +1,19 @@
+% ---------- Sơ đồ UML vẽ bằng PlantUML, kiểu Visual Paradigm ----------
+% Nguồn: hinh/uml/<tên>.puml (dòng đầu sau @startuml: !include vp-style.puml).
+% Studio tự dịch mỗi file .puml thành hinh/uml/<tên>.tex (TikZ) khi lưu; chữ trong hình dùng font của LaTeX
+% nên tiếng Việt hiển thị đúng và hình là vector.
+% Dùng trong figure:  \SoDoUML{ten-so-do}
+% Hình rộng hơn khổ chữ hoặc cao hơn 80% trang thì tự thu nhỏ cho vừa.
+\IfFontExistsTF{Arial}
+  {\newfontfamily\UMLfont{Arial}}
+  {\newfontfamily\UMLfont{TeX Gyre Heros}}
+\newsavebox\UMLbox
+\newcommand{\SoDoUML}[1]{%
+  \IfFileExists{hinh/uml/#1.tex}{%
+    % chữ nhỏ hơn cỡ PlantUML dùng để đo (11) một chút cho dấu tiếng Việt không chạm nhau
+    \sbox\UMLbox{\UMLfont\fontsize{10.5pt}{12pt}\selectfont\input{hinh/uml/#1.tex}}%
+    \ifdim\wd\UMLbox>\linewidth\sbox\UMLbox{\resizebox{\linewidth}{!}{\usebox\UMLbox}}\fi
+    \ifdim\ht\UMLbox>0.8\textheight\sbox\UMLbox{\resizebox{!}{0.8\textheight}{\usebox\UMLbox}}\fi
+    \usebox\UMLbox
+  }{\fbox{\ttfamily Chưa có hinh/uml/#1.tex: lưu file #1.puml trong Studio để dịch}}%
+}

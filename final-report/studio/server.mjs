@@ -102,7 +102,100 @@ function runBuild(reason) {
   });
 }
 
-const WATCH_EXT = new Set(['.tex', '.bib', '.sty', '.cls', '.png', '.jpg', '.jpeg', '.pdf', '.svg']);
+const WATCH_EXT = new Set(['.tex', '.bib', '.sty', '.cls', '.png', '.jpg', '.jpeg', '.pdf', '.svg', '.puml']);
+
+// ---------------------------------------------------------------- Sơ đồ PlantUML
+// Mỗi hinh/**/x.puml được dịch thành x.tex (TikZ) cạnh nó; LaTeX \SoDoUML{x} chèn file đó.
+// File .puml không có @startuml (ví dụ vp-style.puml) là file dùng chung: sửa nó thì dịch lại cả thư mục.
+const PLANTUML_VERSION = '1.2026.10';
+const PLANTUML_JAR = process.env.PLANTUML_JAR || path.join(HERE, 'vendor', 'plantuml.jar');
+let plantumlReady = null;
+function ensurePlantuml() {
+  if (fs.existsSync(PLANTUML_JAR)) return Promise.resolve(true);
+  if (!plantumlReady) {
+    plantumlReady = (async () => {
+      const url = `https://github.com/plantuml/plantuml/releases/download/v${PLANTUML_VERSION}/plantuml-${PLANTUML_VERSION}.jar`;
+      console.log(`Tải PlantUML ${PLANTUML_VERSION} (~26 MB) từ GitHub về ${path.relative(HERE, PLANTUML_JAR)}…`);
+      const r = await fetch(url);
+      if (!r.ok) throw new Error(`không tải được PlantUML: HTTP ${r.status}`);
+      await fsp.mkdir(path.dirname(PLANTUML_JAR), { recursive: true });
+      const tmp = PLANTUML_JAR + '.part';
+      await fsp.writeFile(tmp, Buffer.from(await r.arrayBuffer()));
+      await fsp.rename(tmp, PLANTUML_JAR);
+      return true;
+    })().catch((e) => { plantumlReady = null; throw e; });
+  }
+  return plantumlReady;
+}
+function renderPuml(abs) {
+  return new Promise((resolve) => {
+    // -failfast2: kiểm tra cú pháp trước, lỗi thì không sinh .tex hỏng và báo "Error line N"
+    const c = spawn('java', ['-Djava.awt.headless=true', '-jar', PLANTUML_JAR, '-charset', 'UTF-8', '-failfast2', '-stdrpt:1', '-tlatex:nopreamble', path.basename(abs)], { cwd: path.dirname(abs) });
+    let out = '';
+    c.stdout.on('data', (d) => { out += d; });
+    c.stderr.on('data', (d) => { out += d; });
+    c.on('error', (e) => resolve({ ok: false, error: e.code === 'ENOENT' ? 'Không tìm thấy java. Cài Java 17+ (ví dụ brew install openjdk) để vẽ sơ đồ PlantUML.' : e.message }));
+    c.on('close', async (code) => {
+      if (code === 0) return resolve({ ok: true });
+      const m = /Error line (\d+)/.exec(out);
+      if (m) {
+        const src = (await fsp.readFile(abs, 'utf8').catch(() => '')).split('\n')[Number(m[1]) - 1];
+        return resolve({ ok: false, error: `sai cú pháp ở dòng ${m[1]}${src !== undefined ? `: ${src.trim()}` : ''}` });
+      }
+      resolve({ ok: false, error: out.trim().split('\n').slice(0, 3).join(' ') || `PlantUML thoát với mã ${code}` });
+    });
+  });
+}
+async function pumlTargets(rel) {
+  const abs = path.join(REPORT_DIR, rel);
+  let text = '';
+  try { text = await fsp.readFile(abs, 'utf8'); } catch { return []; } // file vừa bị xoá
+  if (/@startuml/.test(text)) return [abs];
+  const dir = path.dirname(abs);
+  const all = [];
+  for (const f of await fsp.readdir(dir)) {
+    if (!f.endsWith('.puml')) continue;
+    const t = await fsp.readFile(path.join(dir, f), 'utf8').catch(() => '');
+    if (/@startuml/.test(t)) all.push(path.join(dir, f));
+  }
+  return all;
+}
+// Dịch các .puml vừa đổi; trả danh sách lỗi (rỗng nếu ổn). File .tex sinh ra sẽ tự kích hoạt build.
+async function renderPumls(rels) {
+  const targets = new Set();
+  for (const r of rels) for (const t of await pumlTargets(r)) targets.add(t);
+  if (!targets.size) return [];
+  try { await ensurePlantuml(); } catch (e) { return [e.message]; }
+  const errors = [];
+  for (const t of targets) {
+    const r = await renderPuml(t);
+    if (!r.ok) errors.push(`${path.relative(REPORT_DIR, t)}: ${r.error}`);
+  }
+  return errors;
+}
+// Khi mở Studio: dịch các sơ đồ chưa có .tex hoặc .tex cũ hơn nguồn (máy mới clone, sửa ngoài Studio)
+async function renderStalePumls() {
+  const stale = [];
+  const walk = async (dir) => {
+    for (const e of await fsp.readdir(dir, { withFileTypes: true }).catch(() => [])) {
+      if (e.name.startsWith('.') || e.name === 'build') continue;
+      const abs = path.join(dir, e.name);
+      if (e.isDirectory()) { await walk(abs); continue; }
+      if (!e.name.endsWith('.puml')) continue;
+      const out = abs.replace(/\.puml$/, '.tex');
+      const [a, b] = await Promise.all([fsp.stat(abs), fsp.stat(out).catch(() => null)]);
+      if (!b || b.mtimeMs < a.mtimeMs) stale.push(path.relative(REPORT_DIR, abs));
+    }
+  };
+  await walk(REPORT_DIR);
+  if (!stale.length) return;
+  const errors = await renderPumls(stale);
+  if (errors.length) reportPumlErrors(errors);
+}
+function reportPumlErrors(errors) {
+  buildState = { ...buildState, status: 'error', errors: errors.map((e) => `Sơ đồ PlantUML lỗi — ${e}`), log: '' };
+  broadcast('build', buildState);
+}
 let debounce = null;
 let changed = new Set();
 fs.watch(REPORT_DIR, { recursive: true }, (_ev, file) => {
@@ -112,11 +205,17 @@ fs.watch(REPORT_DIR, { recursive: true }, (_ev, file) => {
   if (!WATCH_EXT.has(path.extname(rel).toLowerCase())) return;
   changed.add(rel);
   clearTimeout(debounce);
-  debounce = setTimeout(() => {
+  debounce = setTimeout(async () => {
     const files = [...changed];
     changed = new Set();
     broadcast('changed', { files });
-    runBuild(files.join(', '));
+    const pumls = files.filter((f) => f.endsWith('.puml'));
+    if (pumls.length) {
+      const errors = await renderPumls(pumls);
+      if (errors.length) reportPumlErrors(errors);
+    }
+    const rest = files.filter((f) => !f.endsWith('.puml'));
+    if (rest.length) runBuild(rest.join(', '));
   }, 350);
 });
 
@@ -1022,4 +1121,5 @@ server.listen(PORT, '127.0.0.1', () => {
   console.log(`Studio: http://localhost:${PORT}`);
   console.log(`Nguồn: ${REPORT_DIR}`);
   if (!fs.existsSync(PDF_PATH)) runBuild('lần đầu');
+  renderStalePumls().catch((e) => console.error('PlantUML:', e.message));
 });

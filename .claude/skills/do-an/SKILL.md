@@ -101,3 +101,21 @@ uv run --with pymupdf python .claude/skills/do-an/scripts/pdf_tool.py info final
 - Thông tin bìa, tên SV, lớp, GVHD chỉ sửa ở `cauhinh/thong-tin.tex`; định dạng ở `cauhinh/dinh-dang.tex`.
 - Trang nhiệm vụ đã ký: lưu bản quét thành `trang-dau/nhiem-vu-da-ky.pdf`, tự được chèn.
 - Sau khi biên dịch, cảnh báo `Underfull` ở mục lục và tài liệu tham khảo là vô hại; `Overfull` thì phải sửa.
+
+## Vẽ sơ đồ UML (PlantUML, kiểu Visual Paradigm)
+
+Sơ đồ UML (use case, tuần tự, lớp, hoạt động, trạng thái, thành phần, triển khai) vẽ bằng PlantUML, không vẽ tay bằng TikZ:
+
+1. Tạo `final-report/bao-cao/hinh/uml/<ten-so-do>.puml`, tên không dấu, nối bằng gạch ngang. Dòng thứ hai luôn là `!include vp-style.puml` (khối xanh `#78CCF4`, viền đen mảnh, chữ Arial như Visual Paradigm); riêng sơ đồ thực thể (ERD) dùng `!include vp-erd.puml` (bảng cam `#F4B478` như ERD của Visual Paradigm, khóa chính đặt trên dấu `--` và ghi `<b>...</b>`, khóa ngoại `<i>...</i>`). Không đặt màu riêng trong từng sơ đồ; muốn đổi kiểu thì sửa `vp-style.puml` cho mọi hình.
+2. Chữ trong hình viết tiếng Việt có dấu. Tên lớp, hàm, gói, lệnh giữ nguyên như trong code (`hgbuild`, `BuildDirect`).
+3. Chèn vào chương:
+   ```latex
+   \begin{figure}[htbp]
+     \centering
+     \SoDoUML{ten-so-do}
+     \caption{...}\label{fig:ten-so-do}
+   \end{figure}
+   ```
+4. Studio tự dịch `.puml` thành `.tex` (TikZ) cạnh nó mỗi khi lưu rồi build lại PDF. Ngoài Studio thì dịch tay: `java -jar final-report/studio/vendor/plantuml.jar -charset UTF-8 -failfast2 -tlatex:nopreamble hinh/uml/<ten>.puml`. Commit cả `.puml` lẫn `.tex` (Overleaf không chạy được PlantUML).
+5. Lỗi cú pháp hiện ở thanh lỗi build của Studio dạng "sai cú pháp ở dòng N". Mẫu tham khảo: `hinh/uml/luong-bien-dich.puml` (sơ đồ tuần tự).
+6. Sơ đồ phải khớp code thật: đọc mã nguồn (`internal/`, `cmd/`, `proto/`) trước khi vẽ, không vẽ thành phần hay luồng mà code không có.

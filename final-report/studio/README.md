@@ -8,6 +8,7 @@ Một trang web chạy trên máy để viết quyển đồ án cùng agent l�
 - **Nhánh git**: nút nhánh ở góc trái cho xem và chuyển giữa các nhánh dựng từ `final-report` (kể cả nhánh trên `origin` của người khác), hoặc tạo nhánh mới từ `final-report`, để mỗi người làm một nhánh rồi merge.
 - **Bối cảnh hội thoại**: hội thoại mới có ô *Hội thoại này để làm gì?*. Tin nhắn đầu tiên luôn kèm một khối `<studio-context>` gồm mục đích, tên đề tài, thư mục nguồn, nhánh git và người làm, để mở lại hội thoại ở Studio hay Claude Code chỗ khác vẫn biết nó để làm gì. Mục đích cũng là tên hội thoại trong danh sách.
 - **Push**: nút ↑ cạnh tên nhánh tự commit các thay đổi trong `final-report/` (kể cả `bao-cao/build/main.pdf`) và skill/lệnh dùng chung trong `.claude/`, rồi push nhánh lên origin. File khác trong repo (code hệ thống, `settings.local.json`) không bị đụng tới. Không bao giờ force push; nếu origin có commit mới hơn, Studio hỏi merge về trước.
+- **Sơ đồ UML**: viết sơ đồ PlantUML vào `bao-cao/hinh/uml/*.puml` (kèm `!include vp-style.puml` để có kiểu Visual Paradigm). Lưu file là Studio dịch thành TikZ `.tex` rồi build lại; trong chương dùng `\SoDoUML{ten}`. Lần đầu Studio tự tải PlantUML (~26 MB) vào `vendor/`; cần Java 17+.
 - **Xin quyền**: khi Claude cần chạy lệnh chưa được cho phép sẵn, khung chat hiện thẻ *Cho phép / Luôn cho phép / Từ chối*. omp chạy không tương tác nên không hỏi giữa lượt: mặc định omp chỉ đọc/sửa/ghi tệp và grep/glob, còn lệnh shell bị từ chối (kết quả tool hiện lỗi đó). Đặt `STUDIO_OMP_ARGS="--auto-approve"` nếu muốn omp chạy được cả lệnh shell.
 
 ## Cần có
@@ -19,6 +20,7 @@ Một trang web chạy trên máy để viết quyển đồ án cùng agent l�
 | Claude Code CLI, đã đăng nhập (nếu dùng Claude) | `npm install -g @anthropic-ai/claude-code`, chạy `claude` một lần để đăng nhập |
 | omp CLI, đã đăng nhập (nếu dùng omp) | <https://omp.sh> |
 | git | có sẵn trong repo |
+| Java 17+ (để vẽ sơ đồ PlantUML) | `brew install openjdk@17` (macOS) hoặc <https://adoptium.net> |
 
 ## Chạy
 

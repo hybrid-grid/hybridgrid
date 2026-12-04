@@ -1,0 +1,11 @@
+' Kiểu sơ đồ thực thể (ERD) giống Visual Paradigm: bảng nền cam #F4B478, viền nâu, góc bo, khóa chính đậm.
+' Dùng: !include vp-erd.puml  (đã gồm vp-style.puml). Khóa chính đặt trên dấu --, ghi đậm bằng <b>...</b>.
+!include vp-style.puml
+skinparam classRoundCorner 8
+skinparam class {
+  BackgroundColor #F4B478
+  BorderColor #A07850
+  BorderThickness 0.8
+  FontStyle bold
+}
+skinparam ArrowColor #1F1F1F

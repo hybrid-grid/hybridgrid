@@ -44,7 +44,7 @@ Ngoài các chức năng, hệ thống phải thỏa các yêu cầu phi chức 
 
 \textit{PCN4. Tôn trọng máy dùng chung.} Worker có thể chạy trên máy trạm mà chủ máy vẫn đang dùng. Người vận hành phải giới hạn được số tác vụ chạy song song trên mỗi worker, và cấu hình được để worker từ chối nhận việc mới khi các chương trình khác của chủ máy đang dùng CPU vượt một ngưỡng.
 
-\textit{PCN5. Bảo mật trong mạng nội bộ.} Kết nối giữa các thành phần được xác thực bằng token dùng chung và có thể mã hóa bằng TLS, kể cả xác thực hai chiều (mTLS). Khi client gửi mã nguồn thẳng tới worker, worker có thể yêu cầu một giấy phép do coordinator ký cho đúng tác vụ đó, để không ai gọi thẳng worker mà bỏ qua bước lập lịch. Dữ liệu đầu vào từ client được kiểm tra trước khi thực thi.
+\textit{PCN5. Bảo mật trong mạng nội bộ.} Chỉ worker và dashboard nắm token dùng chung của cụm mới đăng ký được với coordinator và đọc được dữ liệu của nó. Kết nối có thể mã hóa bằng TLS, kể cả xác thực hai chiều (mTLS). Khi client gửi mã nguồn thẳng tới worker, worker có thể yêu cầu một giấy phép do coordinator ký cho đúng tác vụ đó, để không ai gọi thẳng worker mà bỏ qua bước lập lịch. Tệp nhận qua mạng không được phép ghi ra ngoài thư mục làm việc của tác vụ.
 
 \textit{PCN6. Hiệu năng.} Chi phí phụ của hệ thống, gồm tiền xử lý, tra cache, lập lịch và truyền dữ liệu, phải nhỏ so với thời gian biên dịch được tiết kiệm. Với build cả dự án, chỉ những tệp worker chưa có mới được truyền qua mạng.
 
@@ -178,10 +178,10 @@ Một trường hợp riêng là biên dịch chéo, khi kiến trúc đích kh�
 
 Cache của Hybrid-Grid dùng lại kết quả theo \textit{nội dung} đầu vào chứ không theo tên tệp hay thời điểm sửa đổi. Khóa cache là giá trị băm xxHash tính từ các thành phần sau:
 \begin{itemize}[leftmargin=*]
-\item tên trình biên dịch và định danh của nó (họ, phiên bản, kiến trúc đích của trình biên dịch);
-\item kiến trúc đích của tác vụ;
-\item tập cờ biên dịch và tập macro định nghĩa bằng \texttt{-D}, được sắp xếp trước khi băm để thứ tự viết trên dòng lệnh không làm đổi khóa;
-\item giá trị băm của đơn vị dịch cùng dãy cờ tiền xử lý giữ nguyên thứ tự, vì với cặp \texttt{-D} và \texttt{-U} cho cùng một macro, thứ tự quyết định kết quả.
+\item Tên trình biên dịch và định danh của nó (họ, phiên bản, kiến trúc đích của trình biên dịch);
+\item Kiến trúc đích của tác vụ;
+\item Tập cờ biên dịch và tập macro định nghĩa bằng \texttt{-D}, được sắp xếp trước khi băm để thứ tự viết trên dòng lệnh không làm đổi khóa;
+\item Giá trị băm của đơn vị dịch cùng dãy cờ tiền xử lý giữ nguyên thứ tự, vì với cặp \texttt{-D} và \texttt{-U} cho cùng một macro, thứ tự quyết định kết quả.
 \end{itemize}
 
 Băm đơn vị dịch thay vì tệp nguồn gốc là lựa chọn quan trọng nhất của thiết kế này. Đơn vị dịch đã chứa nội dung mọi tệp tiêu đề mà tệp nguồn dùng, nên sửa một tệp tiêu đề sẽ làm đổi khóa của mọi tệp nguồn \texttt{\#include} nó, kể cả gián tiếp. Hệ thống không cần tự theo dõi đồ thị phụ thuộc giữa các tệp tiêu đề mà vẫn không trả về kết quả cũ. Cái giá phải trả là bước tiền xử lý luôn phải chạy, kể cả khi cuối cùng trúng cache; như đã nêu ở Chương~\ref{chap:tong-quan}, bước này nhanh hơn nhiều so với biên dịch. ccache cũng dùng cách tương tự ở chế độ tiền xử lý.
@@ -192,14 +192,199 @@ Cache biên dịch C/C++ nói trên là cache cục bộ của từng máy ngư�
 
 \section{Đường dispatch, circuit breaker và quay về biên dịch cục bộ}
 \label{sec:dispatch}
-% Nguồn: internal/coordinator/{server,scheduler,resilience}.
+% Nguồn: internal/coordinator/server/{grpc_dispatch,grpc_compile_dispatch,grpc_compile_failover,
+% grpc_compile_retry,quarantine,slow_workers,owner_busy,hedge}.go, internal/coordinator/resilience/circuit.go,
+% internal/coordinator/scheduler/scheduler.go, cmd/hg-coord/main.go (newScheduler, cờ dispatch).
+
+Mục~\ref{sec:vong-doi} đã mô tả tác vụ từ phía \texttt{hgbuild}. Mục này trình bày phần việc của coordinator từ lúc nhận một tác vụ tới lúc có kết quả: chọn worker, xử lý khi cụm hết chỗ, xử lý khi worker lỗi, và ranh giới mà tại đó coordinator trả lỗi để \texttt{hgbuild} quay về biên dịch cục bộ. Đường xử lý này giống nhau cho cả chế độ gửi trực tiếp và chế độ chuyển tiếp qua coordinator; khác biệt chỉ ở chỗ ai truyền dữ liệu tới worker.
+
+\subsection{Chọn worker}
+
+Việc chọn worker cho tác vụ C/C++ được dồn về một luồng xử lý duy nhất trong coordinator. Mọi yêu cầu chọn worker được xếp vào một hàng, và luồng này lần lượt chọn worker rồi ghi nhận ngay worker đó có thêm một tác vụ đang chạy. Vì đọc số tác vụ đang chạy và ghi tăng nó diễn ra liền nhau trong cùng một luồng, hai tác vụ tới cùng lúc không thể cùng nhìn thấy một worker còn trống rồi cùng chọn nó. Điều này quan trọng khi build bắt đầu: \texttt{make -j} khởi động hàng loạt tiến trình \texttt{hgbuild} gần như đồng thời.
+
+Bộ lập lịch không chọn trên toàn bộ cụm mà chỉ trên những worker nhận được tác vụ. Một worker được đưa vào lựa chọn khi thỏa mọi điều kiện sau:
+\begin{itemize}[leftmargin=*]
+\item Worker hỗ trợ loại build của tác vụ, và chạy được kiến trúc đích, bằng kiến trúc gốc, bằng Docker hoặc bằng khả năng biên dịch chéo;
+\item Worker cùng hệ điều hành với client, hoặc có Docker;
+\item Trình biên dịch của worker tương thích với trình biên dịch đã tiền xử lý tác vụ (Mục~\ref{sec:vong-doi});
+\item Worker chưa thất bại với chính tác vụ này ở lần thử trước, và không đang bị cách ly (xem dưới đây);
+\item Worker còn heartbeat trong thời hạn và số tác vụ đang chạy chưa đạt giới hạn song song của nó.
+\end{itemize}
+
+Ngoài các điều kiện bắt buộc, coordinator còn \textit{tránh mềm} hai loại worker: worker đang chậm hơn hẳn tốc độ thường ngày của chính nó, và worker có chủ máy đang cần CPU (worker báo về khi bật giới hạn ở PCN4). Coordinator chọn trước trong tập không có các worker này; chỉ khi không còn ai khác nhận được thì mới giao cho chúng. Việc tránh mềm áp dụng cho mọi bộ lập lịch, nên một heuristic không học như LeastLoaded cũng không dồn việc vào worker đang chậm. Cách phát hiện worker chậm được trình bày cùng bộ lập lịch ở Chương~3.
+
+Trong số các worker còn lại sau bước lọc, bộ lập lịch đang dùng chọn một worker. Mọi bộ lập lịch cài cùng một giao diện: nhận loại build, kiến trúc đích, hệ điều hành của client cùng các đặc trưng của tác vụ, và trả về một worker. Các bộ lập lịch học còn nhận lại thời gian thực thi của tác vụ sau khi xong để cập nhật mô hình. Nhờ giao diện chung này, việc đổi bộ lập lịch, kể cả khi coordinator đang chạy qua dashboard, không ảnh hưởng tới phần còn lại của đường dispatch (PCN7).
+
+\subsection{Khi cụm hết chỗ}
+
+Worker tự kiểm soát số tác vụ nhận vào và từ chối khi đã đủ. Khi gặp từ chối, coordinator bỏ đặt chỗ ở worker đó và chọn lại sau một khoảng chờ ngắn tăng dần, trong một số lần thử giới hạn. Nếu hết số lần này mà mọi worker phù hợp vẫn bận, tác vụ chuyển sang \textit{hàng đợi dispatch}: thay vì báo lỗi, coordinator chờ tín hiệu có worker vừa xong việc hoặc có worker mới đăng ký rồi thử lại, cho tới khi hết thời gian chờ tối đa hoặc client hủy yêu cầu. Nhờ vậy một lần build với \texttt{-j} lớn hơn tổng năng lực của cụm bị kéo dài ra chứ không thất bại, miễn là có worker rảnh trước khi hết thời gian chờ. Thời gian chờ tối đa cấu hình được qua cờ \texttt{-{}-dispatch-queue-timeout}; đặt bằng không sẽ tắt hàng đợi.
+
+\subsection{Khi worker lỗi}
+
+Không phải lỗi nào trả về từ worker cũng là lỗi của worker. Coordinator phân loại kết quả của mỗi lần gửi, và mỗi loại được xử lý khác nhau như tóm tắt ở Bảng~\ref{tab:xu-ly-loi-dispatch}.
+
+\begin{table}[htbp]
+\centering
+\caption{Cách coordinator xử lý các loại kết quả của một lần gửi tác vụ}
+\label{tab:xu-ly-loi-dispatch}
+{\setstretch{1.0}\small
+\begin{tabular}{|L{4.6cm}|L{5.2cm}|L{4.4cm}|}
+\hline
+\textbf{Kết quả} & \textbf{Xử lý} & \textbf{Tính vào circuit breaker}\\ \hline
+Biên dịch thành công & Trả kết quả, báo thời gian thực thi cho bộ lập lịch & Thành công\\ \hline
+Worker từ chối vì đã đủ tải & Chọn lại, rồi vào hàng đợi dispatch; hết thời gian chờ thì trả kết quả thất bại cho client & Không\\ \hline
+Không kết nối được worker, worker báo lỗi hạ tầng (thiếu trình biên dịch, Docker không chạy, lỗi nội bộ) & Gửi lại cho worker khác, loại worker vừa lỗi khỏi các lần chọn sau của tác vụ & Thất bại\\ \hline
+Lỗi biên dịch & Thử lại đúng một lần trên worker khác; nếu lần hai cũng lỗi thì trả lỗi cho client & Chỉ tính thất bại cho worker đầu khi lần thử lại thành công\\ \hline
+Quá thời gian biên dịch, client hủy & Kết thúc tác vụ, không gửi lại & Không\\ \hline
+\end{tabular}}
+\end{table}
+
+\textit{Chuyển sang worker khác (failover).} Khi lỗi nằm ở worker hoặc đường mạng tới nó, coordinator gửi tác vụ cho một worker khác, với số lần chuyển có giới hạn và không bao giờ quay lại worker đã lỗi với tác vụ này. Lỗi biên dịch thông thường không thuộc loại này, vì biên dịch lại cùng đơn vị dịch ở máy khác cũng cho cùng lỗi. Nếu đã chuyển hết số lần cho phép mà vẫn thất bại, coordinator trả về một lỗi đánh dấu riêng để \texttt{hgbuild} biết các worker đã được thử và chuyển ngay sang biên dịch cục bộ thay vì gửi lại.
+
+\textit{Thử lại lỗi biên dịch và cách ly worker.} Như Mục~\ref{sec:vong-doi} đã nêu, một worker có trình biên dịch lệch với máy client có thể báo lỗi trên mã nguồn hoàn toàn hợp lệ, và lỗi này trông giống hệt lỗi thật. Kiểm tra phiên bản chính không bắt được mọi trường hợp lệch, nên coordinator thử lại mỗi lỗi biên dịch đúng một lần trên một worker khác. Nếu lần thử lại thành công, worker đầu bị ghi một lần ``lỗi ở đây nhưng chạy được ở chỗ khác''. Worker tích đủ một số lần như vậy trong một khoảng thời gian ngắn sẽ bị cách ly, tức không nhận tác vụ C/C++ trong một thời gian rồi tự được thả; worker đăng ký lại cũng được thả ngay. Nếu lần thử lại cũng lỗi, lỗi thuộc về mã nguồn: client nhận chẩn đoán của lần đầu và không worker nào bị tính lỗi. Cái giá của cơ chế này là một lỗi mã nguồn thật bị biên dịch hai lần trước khi tới người dùng; cái giá đó chỉ phát sinh ở những lần build vốn đã thất bại.
+
+\textit{Circuit breaker.} Mỗi worker có một circuit breaker riêng, cài đặt bằng thư viện gobreaker. Circuit breaker chỉ ghi nhận các kết quả nói lên sức khỏe của worker: thành công và lỗi hạ tầng. Lỗi biên dịch, từ chối vì đủ tải, quá thời gian hay client hủy không được tính, vì chúng không cho thấy worker hỏng. Khi tỉ lệ lỗi trong một cửa sổ thời gian vượt ngưỡng, circuit chuyển sang trạng thái \textit{mở} và các bộ lập lịch bỏ qua worker đó trong một khoảng thời gian; hết thời gian này, circuit chuyển sang \textit{nửa mở} và cho một số ít tác vụ đi qua để thử, thành công thì đóng lại, thất bại thì mở tiếp. Trong phiên bản hiện tại, circuit breaker được các bộ lập lịch P2C, SED, EWMA, HEFT, $\epsilon$-greedy, icecc-fastest và các biến thể LinUCB kiểm tra khi chọn worker; hai bộ LeastLoaded và Simple không kiểm tra, nên với hai bộ này, worker lỗi liên tục chỉ được tránh qua failover trên từng tác vụ.
+
+\textit{Biên dịch dự phòng tại chỗ (hedging).} Các cơ chế trên giúp những tác vụ \emph{sau} tránh worker có vấn đề, nhưng không cứu được tác vụ đã gửi tới một worker vừa chậm đi. Ở chế độ gửi trực tiếp, mỗi lần coordinator giao worker còn kèm một mốc thời gian, tính từ thời gian biên dịch ở phân vị 90 của các tác vụ cùng cỡ nhân với một hệ số, cộng thêm thời gian truyền dữ liệu. Nếu worker chưa trả kết quả khi qua mốc này, \texttt{hgbuild} đồng thời biên dịch chính đơn vị dịch đó tại máy cục bộ, kết quả nào về trước thì dùng, bên còn lại bị hủy. Cách làm này theo ý tưởng gửi yêu cầu dự phòng của Dean và Barroso cho các hệ thống có độ trễ đuôi lớn~\cite{tailatscale}. Số lần biên dịch dự phòng chạy cùng lúc trên một máy bị giới hạn theo số lõi để không làm quá tải máy người dùng.
+
+\subsection{Quay về biên dịch cục bộ}
+
+Coordinator không tự biên dịch; quyết định quay về biên dịch cục bộ nằm ở \texttt{hgbuild} (Bước 4 của Mục~\ref{sec:vong-doi}). \texttt{hgbuild} biên dịch tại máy cục bộ khi lời gọi tới cụm kết thúc bằng một \emph{lỗi} chứ không phải một kết quả biên dịch, gồm các trường hợp: không tìm thấy coordinator, mất kết nối hoặc lỗi mạng sau khi đã thử lại, và coordinator báo đã failover hết số lần cho phép. Trường hợp các worker còn sống nhưng không worker nào có trình biên dịch tương thích cũng được coordinator báo bằng cùng dấu hiệu lỗi đó, để client không phải chờ hết hàng đợi cho một worker sẽ không bao giờ phù hợp. Có hai ngoại lệ: người dùng đã tắt cơ chế này bằng \texttt{-{}-no-fallback}, khi đó lỗi được trả cho công cụ build; và tác vụ biên dịch chéo, vốn không biên dịch được bằng trình biên dịch cục bộ. Lỗi biên dịch của mã nguồn không bao giờ dẫn tới biên dịch cục bộ.
+
+Trong phiên bản hiện tại, hai trường hợp phía coordinator không thuộc nhóm trên: không có worker nào nhận được tác vụ, và hết thời gian chờ trong hàng đợi dispatch. Với hai trường hợp này, coordinator trả về một kết quả biên dịch thất bại kèm thông báo, chứ không trả lỗi. \texttt{hgbuild} xử lý kết quả đó như một lỗi biên dịch, nên tác vụ thất bại thay vì được biên dịch tại chỗ. Đây là một điểm chưa nhất quán với yêu cầu CN5 và được ghi nhận trong phần hạn chế.
+
+Ngoài hai trường hợp trên, khi toàn bộ cụm không dùng được, một lần build qua Hybrid-Grid trở về giống một lần build thường trên máy người dùng, chỉ chậm hơn ở phần thời gian dò coordinator và chờ các lần thử thất bại.
 
 \section{Build dự án qua BuildDirect và content store}
 \label{sec:build-du-an}
-% Flutter, Unity, tsc -b, rustc. Nguồn: internal/projectsync, internal/worker/cas.
+% Nguồn: proto/hybridgrid/v1/build.proto (Direct project builds), internal/grpc/client/project.go,
+% internal/coordinator/server/{grpc_build_direct,resultcache}.go, internal/worker/server/project_build.go,
+% internal/worker/cas, internal/projectsync, internal/depslayer, cmd/hg-worker (--gradle-cache-url).
+
+Với C/C++, đơn vị việc là một đơn vị dịch đã tự chứa đủ mọi thứ nó cần. Các loại build còn lại, gồm Flutter cho Android, Unity, TypeScript (\texttt{tsc -b}), Rust (\texttt{rustc} qua \texttt{hgbuild cargo}) và các plugin build, không có tính chất đó: công cụ build cần cả cây thư mục dự án, và đầu ra cũng là một tập tệp. Mục này trình bày cách Hybrid-Grid đưa một dự án tới worker và mang đầu ra về.
+
+\subsection{Mô tả dự án theo nội dung}
+
+Cách đơn giản nhất là nén cả dự án thành một tệp lưu trữ và gửi qua coordinator, và đây cũng là cách Hybrid-Grid dùng trước khi có \texttt{BuildDirect}. Cách này có hai nhược điểm. Mỗi lần build gửi lại toàn bộ dự án, dù giữa hai lần build chỉ vài tệp thay đổi; và cả dự án lẫn đầu ra phải đi qua coordinator trong giới hạn kích thước của một thông điệp gRPC.
+
+Thay vào đó, \texttt{hgbuild} mô tả dự án bằng một \textit{manifest}: danh sách các tệp, mỗi tệp gồm đường dẫn tương đối, giá trị băm SHA-256 của nội dung, kích thước và quyền truy cập. Để không phải băm lại cả dự án mỗi lần, \texttt{hgbuild} giữ một bộ nhớ đệm giá trị băm theo kích thước và thời điểm sửa đổi của từng tệp, nên lần build sau chỉ băm các tệp đã đổi. Tệp vừa được sửa quá sát thời điểm băm thì không được đưa vào bộ nhớ đệm này, vì một lần ghi khác trong cùng nhịp đồng hồ có thể không làm đổi thời điểm sửa đổi. Các thư mục đầu ra và thư mục cache nằm trong dự án bị loại khỏi manifest, để lần build sau không gửi đầu ra của lần trước đi như mã nguồn.
+
+Từ manifest, \texttt{hgbuild} tính một giá trị băm đại diện cho cả dự án. Giá trị này được thiết kế trùng với giá trị băm mà coordinator tính từ tệp lưu trữ của cùng tập tệp, trong đó tên, quyền và nội dung được tính còn thời điểm sửa đổi và chủ sở hữu thì không. Nhờ vậy khóa cache kết quả không phụ thuộc vào việc dự án được gửi theo manifest hay theo tệp lưu trữ, và cũng không phụ thuộc vào máy hay thư mục mà dự án được lấy ra.
+
+\subsection{Luồng một lần build dự án}
+
+Hình~\ref{fig:build-du-an} trình bày luồng một lần build dự án ở chế độ gửi trực tiếp.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  ben/.style={draw,rounded corners=2pt,font=\small,minimum width=2.6cm,minimum height=0.7cm},
+  tin/.style={font=\footnotesize,above,midway},
+  >={Stealth}]
+\node[ben] (c) at (0,0) {\texttt{hgbuild}};
+\node[ben] (k) at (5.2,0) {coordinator};
+\node[ben] (w) at (10.4,0) {worker};
+\foreach \n in {c,k,w} \draw[dashed,gray] (\n.south) -- ++(0,-7.6);
+\draw[->] (0,-0.9) -- node[tin]{bắt đầu: mô tả build, giá trị băm dự án} (5.2,-0.9);
+\draw[->] (5.2,-1.6) -- node[tin]{giao: worker, lease} (0,-1.6);
+\draw[->] (0,-2.4) -- node[tin,pos=0.72]{mở \texttt{RunBuild}: manifest, lease} (10.4,-2.4);
+\draw[->] (10.4,-3.1) -- node[tin,pos=0.72]{danh sách tệp còn thiếu} (0,-3.1);
+\draw[->] (0,-3.8) -- node[tin,pos=0.72]{các khối dữ liệu của tệp còn thiếu} (10.4,-3.8);
+\draw[fill=black!5] (10.15,-4.1) rectangle (10.65,-5.3);
+\node[font=\footnotesize,align=left,anchor=west] at (10.75,-4.7) {dựng dự án\\từ kho, build};
+\draw[->] (10.4,-5.7) -- node[tin,pos=0.72]{kết quả, các khối dữ liệu của đầu ra} (0,-5.7);
+\draw[->] (0,-6.5) -- node[tin]{báo kết quả (không kèm đầu ra)} (5.2,-6.5);
+\draw[->] (5.2,-7.2) -- node[tin]{chốt: lần thử được dùng} (0,-7.2);
+\end{tikzpicture}
+\caption{Luồng một lần build dự án qua \texttt{BuildDirect} và \texttt{RunBuild}}
+\label{fig:build-du-an}
+\end{figure}
+
+\texttt{hgbuild} mở luồng \texttt{BuildDirect} tới coordinator, gửi mô tả lần build kèm giá trị băm của dự án nhưng không gửi tệp nào. Coordinator chạy các bước như với tác vụ C/C++: tra cache kết quả, chọn worker có năng lực phù hợp với loại build, xếp hàng khi cụm hết chỗ, rồi giao cho client một worker kèm lease. Client mở lời gọi \texttt{RunBuild} thẳng tới worker đó và gửi manifest. Worker so manifest với kho nội dung của mình và trả về danh sách các tệp còn thiếu; client chỉ gửi những tệp này, chia thành các khối nhỏ. Worker dựng cây thư mục dự án từ kho, chạy công cụ build tương ứng, rồi gửi kết quả cùng đầu ra về cho client cũng theo từng khối. Cuối cùng client báo kết quả cho coordinator, không kèm đầu ra, để coordinator ghi nhận, cập nhật bộ lập lịch và chốt lần thử được dùng.
+
+Nếu worker lỗi giữa chừng, coordinator giao lần thử tiếp theo cho một worker khác trên cùng luồng \texttt{BuildDirect}, giống cơ chế failover ở Mục~\ref{sec:dispatch}. Với Flutter và Unity, những lần build kéo dài nhiều phút, worker còn tự theo dõi tiến độ: nếu tiến trình build không ghi đầu ra và gần như không dùng CPU trong một khoảng thời gian cấu hình được, worker coi lần build bị treo, dừng nó và trả lại cho coordinator để chạy lại ở worker khác.
+
+Luồng trên có các đường lui tương tự biên dịch C/C++. Khi client không kết nối được tới worker, hoặc worker không bật kho nội dung, lần thử đó được chuyển qua coordinator dưới dạng tệp lưu trữ. Khi coordinator không hỗ trợ \texttt{BuildDirect}, client dùng lại cách gửi tệp lưu trữ qua lời gọi \texttt{Build}.
+
+\subsection{Kho nội dung trên worker}
+
+Mỗi worker bật chế độ build dự án giữ một \textit{kho định địa chỉ theo nội dung}: mỗi tệp được lưu một lần dưới tên là giá trị SHA-256 của nó, bất kể nó thuộc dự án nào hay xuất hiện ở bao nhiêu đường dẫn. Kho có các tính chất sau.
+\begin{itemize}[leftmargin=*]
+\item \textit{Kiểm tra khi nhận.} Worker tính lại giá trị băm của mỗi tệp nhận được và từ chối tệp không khớp với khóa của nó, nên một tệp hỏng trên đường truyền hay một client gửi sai không thể làm bẩn kho.
+\item \textit{Giới hạn dung lượng.} Khi kho đầy, các tệp lâu không được dùng nhất bị xóa trước. Các tệp mà một lần build đang chạy cần được \textit{ghim} lại, để không bị xóa trong khoảng giữa lúc worker báo đã có tệp và lúc nó chép tệp vào thư mục build.
+\item \textit{Dựng thư mục build rẻ.} Thư mục build được dựng bằng cách nhân bản tệp từ kho theo cơ chế copy-on-write của hệ thống tệp (\texttt{clonefile} trên APFS, \texttt{FICLONE} trên Linux); trên hệ thống tệp không hỗ trợ thì sao chép thông thường. Nhân bản không tốn thêm dung lượng và cho phép công cụ build sửa tệp trong thư mục build mà không làm hỏng bản trong kho.
+\item \textit{Không giữ toàn bộ trong bộ nhớ.} Tệp và đầu ra đều được truyền theo khối và ghi thẳng xuống đĩa, nên kích thước dự án không bị giới hạn bởi kích thước một thông điệp gRPC mà chỉ bởi giới hạn cấu hình trên worker.
+\end{itemize}
+
+Kết quả là lần build đầu tiên của một dự án trên một worker phải gửi toàn bộ tệp, nhưng các lần sau chỉ gửi những tệp đã thay đổi kể từ lần worker đó thấy dự án gần nhất; các tệp giống nhau giữa nhiều dự án cũng chỉ gửi một lần.
+
+\subsection{Phụ thuộc và cache kết quả}
+
+Thư mục \texttt{node\_modules} của dự án TypeScript thường lớn hơn nhiều so với mã nguồn và ít thay đổi giữa các lần build. Hybrid-Grid đóng gói cây phụ thuộc này thành một \textit{lớp phụ thuộc} riêng, có khóa tính từ siêu dữ liệu của các tệp (đường dẫn, quyền, kích thước, thời điểm sửa đổi, đích của liên kết mềm) để không phải đọc nội dung mỗi lần chạy. Lớp phụ thuộc được gửi tới mỗi worker một lần và dùng lại cho mọi tác vụ sau. Các liên kết mềm được giữ nguyên, vì các trình quản lý gói như npm, yarn hay pnpm dùng chúng trong workspace, nhưng liên kết trỏ ra ngoài lớp bị từ chối khi giải nén.
+
+Coordinator có cache kết quả cho các loại build dự án. Khóa cache bao gồm giá trị băm của dự án và các yếu tố quyết định đầu ra của từng loại build. Ví dụ với \texttt{rustc}, khóa gồm chính xác trình biên dịch, các tham số, thư mục làm việc và thư mục đầu ra, các biến môi trường mà crate đọc được, và nội dung mọi tệp đầu vào; với \texttt{tsc}, kết quả chỉ được cache khi có lớp phụ thuộc, vì lớp này mang theo đúng phiên bản TypeScript của dự án, còn nếu không thì mỗi worker sẽ dùng phiên bản \texttt{tsc} của riêng nó. Ở chế độ gửi trực tiếp, cache của coordinator không giữ bản thân đầu ra mà chỉ giữ tham chiếu tới worker đang giữ đầu ra trong kho nội dung của nó. Khi trúng cache, coordinator chỉ cho client tới worker đó để lấy đầu ra qua lời gọi \texttt{FetchOutputs}; nếu worker đã xóa đầu ra, client yêu cầu lại kèm cờ bỏ qua cache và dự án được build như bình thường.
+
+Riêng Flutter cho Android dùng thêm build cache của Gradle. Coordinator có thể phục vụ một Gradle remote build cache, và worker được cấu hình để các lần build Gradle đọc, ghi vào đó, nhờ vậy các tác vụ Gradle đã chạy trên một worker không phải chạy lại trên worker khác.
 
 \section{Bảo mật và khả năng quan sát}
 \label{sec:bao-mat}
-% Token, TLS/mTLS; Prometheus, OpenTelemetry, nhật ký tác vụ, dashboard.
+% Nguồn: internal/coordinator/server/{grpc_workers,usage,artifacts,grpc_lease}.go, internal/telemetry/grpc.go,
+% internal/coordinator/opshttp/server.go, internal/security/{tls,lease}, internal/worker/server/project_build.go,
+% internal/worker/executor/archive.go, internal/coordinator/metrics, internal/coordinator/server/task_log.go,
+% internal/coordinator/webhook, internal/coordinator/store.
+
+Một hệ thống build phân tán gửi mã nguồn qua mạng và chạy lệnh trên máy của người khác, nên bảo mật không thể để sau. Mã nguồn thường là tài sản quan trọng nhất của một công ty phần mềm, và mỗi lần build, mã nguồn đó đi qua mạng tới những máy mà người gửi không trực tiếp quản lý. Ngược lại, worker không chỉ nhận dữ liệu mà còn thực thi: với C/C++ là trình biên dịch, nhưng với build dự án là cả các kịch bản build của dự án như Gradle, Unity Editor hay plugin build, tức là chạy mã do client gửi tới. Worker lại thường là máy trạm của một nhân viên khác. Nếu ai trong mạng cũng gửi được việc cho worker, worker trở thành chỗ chạy mã tùy ý trên máy của người khác.
+
+Hybrid-Grid được thiết kế cho mạng nội bộ của một tổ chức, nơi các máy nhìn chung tin cậy nhau. Mô hình đe dọa mà đồ án xét là một máy lạ hoặc một người không có quyền nằm trong cùng mạng LAN. Từ đó, hệ thống đặt ra ba mục tiêu: ngăn máy lạ tham gia cụm với vai trò worker hay đọc dữ liệu của coordinator; ngăn việc đọc trộm hoặc sửa mã nguồn và kết quả trên đường truyền; và ngăn việc dùng worker ngoài sự điều phối của coordinator. Ngoài phạm vi của đồ án là trường hợp chính một worker đã được cấp token cố tình trả kết quả sai, vì hệ thống không kiểm tra lại tệp đối tượng hay đầu ra mà worker trả về, và việc cô lập tiến trình build trên worker, vốn chỉ có khi worker chạy tác vụ trong container Docker.
+
+Mục này trình bày các cơ chế bảo mật theo ba mục tiêu trên, cùng với cách worker tự bảo vệ khi nhận tệp từ mạng. Phần cuối mục trình bày các công cụ giúp người vận hành quan sát cụm: trong một hệ phân tán, một lần build chậm có thể do bất kỳ worker nào, do mạng, hay do chính bộ lập lịch chọn sai, và chỉ có dữ liệu ghi lại từ từng tác vụ mới giúp phân biệt các nguyên nhân này.
+
+\subsection{Xác thực bằng token dùng chung}
+
+Người vận hành có thể đặt một token bí mật cho cụm bằng cờ \texttt{-{}-token} trên coordinator; để trống thì tắt xác thực. Khi có token, coordinator kiểm tra token ở các điểm sau:
+\begin{itemize}[leftmargin=*]
+\item Worker đăng ký (\texttt{Handshake}), gửi heartbeat và báo mức dùng CPU của máy, nên một máy không có token không thể tham gia cụm và nhận tác vụ;
+\item Mọi lời gọi của dịch vụ \texttt{TelemetryService}, nên chỉ \texttt{hg-dashboard} được cấu hình token mới đọc được danh sách worker, lịch sử tác vụ, đầu ra biên dịch, hay đổi được thiết lập của cụm;
+\item Việc tải tệp kết quả build lên coordinator, và một số đường dẫn HTTP vận hành như đổi mức ghi log hay luồng sự kiện.
+\end{itemize}
+Ở các đường dẫn HTTP, token được so sánh bằng phép so sánh thời gian hằng để không lộ thông tin qua thời gian phản hồi; các lời gọi gRPC hiện dùng phép so sánh chuỗi thông thường. Trong phiên bản hiện tại, các lời gọi gửi tác vụ từ \texttt{hgbuild} (\texttt{Compile}, \texttt{Build} và hai luồng trực tiếp) không mang token; coordinator nhận tác vụ từ mọi client kết nối được tới nó. Nếu cần giới hạn client, người vận hành phải dùng mTLS như trình bày dưới đây.
+
+\subsection{Mã hóa kết nối bằng TLS}
+
+Mặc định các kết nối gRPC không mã hóa, phù hợp khi thử nghiệm trong một mạng đã kiểm soát. Khi bật TLS bằng các cờ \texttt{-{}-tls-cert}, \texttt{-{}-tls-key} và \texttt{-{}-tls-ca}, kết nối giữa client, coordinator và worker được mã hóa với phiên bản tối thiểu TLS 1.2. Bật thêm \texttt{-{}-tls-require-client-cert}, coordinator chỉ chấp nhận bên kết nối có chứng chỉ do CA của cụm cấp (mTLS). Đây là cách xác thực client ở tầng vận chuyển, bù cho việc các lời gọi gửi tác vụ không mang token.
+
+\subsection{Giấy phép thực thi trên worker}
+
+Tách đường điều khiển và đường dữ liệu (Mục~\ref{sec:kien-truc}) mở ra một rủi ro: client gửi dữ liệu thẳng tới worker, nên về nguyên tắc một client có thể bỏ qua coordinator và gọi worker trực tiếp, hoặc một máy lạ trong mạng có thể dùng worker để chạy việc của mình. Để chặn điều này, mỗi lần coordinator giao một tác vụ cho worker, nó ký một \textit{lease} có dạng
+\[
+\langle \text{tác vụ}\rangle . \langle \text{worker}\rangle . \langle \text{thời điểm hết hạn}\rangle . \mathrm{HMAC\text{-}SHA256}_{K}(\text{ba trường trước}),
+\]
+trong đó khóa $K$ là token dùng chung của cụm. Lease không chứa bí mật nào và chỉ có hiệu lực cho đúng một tác vụ, trên đúng một worker, cho tới khi hết hạn. Worker chạy với cờ \texttt{-{}-require-lease} tự tính lại chữ ký bằng token của mình và từ chối mọi lời gọi \texttt{Compile}, \texttt{RunBuild} hay \texttt{FetchOutputs} không kèm lease hợp lệ. Như vậy chỉ những việc coordinator đã xếp lịch mới chạy được trên worker, và cơ chế này cần cùng một token ở cả coordinator lẫn worker.
+
+\subsection{An toàn khi nhận tệp}
+
+Worker nhận dữ liệu từ mạng rồi ghi xuống đĩa và giải nén, nên phải chặn việc một đường dẫn độc hại ghi đè tệp ngoài thư mục làm việc. Worker từ chối các đường dẫn tuyệt đối hoặc có thành phần \texttt{..} vượt ra ngoài thư mục build, cả trong manifest của build dự án lẫn khi đóng gói đầu ra; lớp phụ thuộc từ chối các liên kết mềm trỏ ra ngoài gốc của nó. Kho nội dung từ chối tệp không khớp giá trị băm (Mục~\ref{sec:build-du-an}). Phía coordinator giới hạn kích thước khi giải nén tệp lưu trữ để tính giá trị băm, tránh một tệp nén nhỏ giải ra dung lượng khổng lồ làm treo coordinator.
+
+\subsection{Khả năng quan sát}
+
+Bên cạnh bảo mật, người vận hành cần biết cụm đang làm gì và vì sao một lần build chậm. Hybrid-Grid cung cấp năm kênh quan sát.
+
+\textit{Số liệu Prometheus.} Cổng HTTP vận hành của coordinator xuất các số liệu theo định dạng Prometheus, gồm số worker, số tác vụ theo trạng thái, số tác vụ đang chạy và độ sâu hàng đợi, phân bố thời gian thực thi và thời gian chờ, độ trễ tới từng worker, số lần trúng và trượt cache, số lần quay về biên dịch cục bộ, lượng dữ liệu truyền qua mạng và trạng thái circuit breaker của từng worker. Các số liệu này có thể được thu thập và vẽ biểu đồ bằng các công cụ giám sát sẵn có.
+
+\textit{Truy vết phân tán.} Khi bật OpenTelemetry, coordinator ghi các span cho từng bước của một tác vụ như chọn worker và chuyển tiếp, giúp tìm ra bước nào làm tác vụ chậm. Tỉ lệ lấy mẫu và điểm nhận dữ liệu cấu hình được qua các cờ \texttt{-{}-tracing-*}.
+
+\textit{Nhật ký tác vụ.} Mỗi tác vụ hoàn thành sinh một bản ghi JSON trên một dòng (JSON Lines) với lược đồ cố định. Bản ghi gồm thông tin về tác vụ (loại build, kích thước mã nguồn, kiến trúc đích, kênh truyền là gửi trực tiếp, chuyển tiếp hay qua coordinator), về worker được chọn (năng lực, số tác vụ đang chạy lúc giao, mức CPU đang bị chương trình khác chiếm), trạng thái của các worker khác ngay trước khi chọn, các thời gian chờ, biên dịch và tổng, kết quả, và các giá trị nội bộ của bộ lập lịch như điểm số dự đoán hay lần chọn đó có phải là khám phá hay không. Việc ghi nhật ký không bao giờ làm hỏng tác vụ: lỗi ghi bị bỏ qua. Nhật ký này là nguồn dữ liệu chính cho phần phân tích ở Chương~4.
+
+\textit{Dashboard.} \texttt{hg-dashboard} hiển thị theo thời gian thực các worker cùng năng lực và tải, các lần build và tác vụ, đầu ra biên dịch của từng tác vụ, và cho phép tải về tệp kết quả build. Lịch sử tác vụ, đầu ra biên dịch và các thiết lập được coordinator lưu trong cơ sở dữ liệu nhúng, nên vẫn còn sau khi coordinator khởi động lại.
+
+\textit{Webhook sự kiện.} Coordinator có thể gửi sự kiện bắt đầu và kết thúc tác vụ tới các địa chỉ HTTP do người vận hành chỉ định, để tích hợp với hệ thống khác như CI hay kênh thông báo. Khi có khóa bí mật, mỗi yêu cầu được ký bằng HMAC-SHA256 trong một header riêng để bên nhận kiểm tra nguồn gửi. Việc gửi không bao giờ chặn đường dispatch: sự kiện được xếp vào một hàng có giới hạn, và bị bỏ (kèm một dòng log) khi bên nhận lỗi kéo dài.
 
 \section{Kết chương}
+
+Chương này đã phân tích yêu cầu và trình bày thiết kế của Hybrid-Grid. Từ nhu cầu của người dùng build, người vận hành cụm và chủ máy worker, đồ án xác định tám yêu cầu chức năng và bảy yêu cầu phi chức năng, trong đó hai yêu cầu xuyên suốt là trong suốt với dự án và chịu lỗi. Hệ thống được tổ chức theo mô hình client, coordinator và worker giao tiếp qua gRPC, tìm nhau qua mDNS, và tách đường điều khiển khỏi đường dữ liệu: coordinator chỉ ra quyết định, còn mã nguồn và kết quả đi thẳng giữa client và worker, có lease ký HMAC bảo đảm worker chỉ chạy việc đã được xếp lịch.
+
+Với C/C++, \texttt{hgbuild} chen vào lời gọi trình biên dịch mà không sửa tệp build, tiền xử lý tại chỗ, dùng lại kết quả qua cache khóa theo nội dung đơn vị dịch, và chỉ ghép tác vụ với worker có trình biên dịch tương thích. Với các loại dự án khác, dự án được mô tả bằng manifest theo nội dung và đồng bộ lên kho nội dung của worker, nên các lần build sau chỉ gửi những tệp đã thay đổi. Trên đường dispatch, coordinator lọc worker theo năng lực, tránh mềm worker đang chậm hoặc đang bị chủ máy dùng, xếp hàng khi cụm hết chỗ, chuyển tác vụ sang worker khác khi worker lỗi, và dùng circuit breaker, cách ly cùng biên dịch dự phòng để hạn chế ảnh hưởng của worker có vấn đề. Nhật ký tác vụ, số liệu Prometheus, truy vết và dashboard cho phép quan sát và giải thích hành vi của cụm.
+
+Quá trình đối chiếu thiết kế với mã nguồn cũng chỉ ra một số điểm phiên bản hiện tại chưa đáp ứng trọn vẹn: khi không có worker nào nhận tác vụ hoặc hết thời gian chờ trong hàng đợi, tác vụ thất bại thay vì được biên dịch tại chỗ; hai bộ lập lịch LeastLoaded và Simple không kiểm tra circuit breaker; các lời gọi gửi tác vụ từ client không được xác thực bằng token; và cache biên dịch C/C++ chỉ nằm trên từng máy người dùng. Các điểm này được tổng hợp lại trong phần hạn chế của đồ án.
+
+Trong thiết kế trên, bộ lập lịch được tách thành một thành phần thay thế được: mọi bộ lập lịch dùng chung một giao diện và một đường dispatch, nên có thể thay thế cho nhau mà không ảnh hưởng tới phần còn lại. Chương~\ref{chap:lap-lich} trình bày bộ lập lịch học HG-LinUCB và HG-LinUCB-D được xây dựng trên giao diện đó.
