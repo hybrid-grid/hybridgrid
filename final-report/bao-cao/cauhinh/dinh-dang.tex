@@ -23,8 +23,10 @@
 \usepackage{amsmath,amssymb}
 \usepackage{graphicx}
 \usepackage{booktabs,longtable,array,multirow}
-% Cột bảng căn trái: cột hẹp mà căn đều thì chữ bị giãn cách xa nhau
-\newcolumntype{L}[1]{>{\raggedright\arraybackslash}p{#1}}
+% Cột bảng căn trái: cột hẹp mà căn đều thì chữ bị giãn cách xa nhau.
+% m{} thay p{} để nội dung nằm giữa ô theo chiều dọc.
+% Hai thanh rule vô hình chừa khoảng trên dòng đầu và dưới dòng cuối, để chữ không sát đường kẻ.
+\newcolumntype{L}[1]{>{\raggedright\arraybackslash\rule{0pt}{2.6ex}}m{#1}<{\rule[-1.2ex]{0pt}{0pt}}}
 \usepackage{enumitem}
 \usepackage{pdfpages}
 \usepackage{tikz}

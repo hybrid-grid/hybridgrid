@@ -53,18 +53,80 @@ Ngoài các chức năng, hệ thống phải thỏa các yêu cầu phi chức 
 % [MISSING: chỉ tiêu định lượng cho PCN6 (ví dụ chi phí phụ tối đa mỗi tác vụ) nếu nhóm có đặt; nếu không, giữ định tính và để Chương 4 báo số đo thực.]
 
 \section{Kiến trúc tổng thể}
-% hgbuild, hg-coord, hg-worker, hg-dashboard; gRPC, mDNS. Nguồn: docs/architecture.md, CLAUDE.md.
+\label{sec:kien-truc}
+% Nguồn: proto/hybridgrid/v1/*.proto, cmd/{hgbuild,hg-coord,hg-worker,hg-dashboard}/main.go,
+% internal/discovery/mdns, internal/coordinator/store; docs/architecture.md chỉ dùng cho
+% phần tách điều khiển/dữ liệu, đã đối chiếu với cờ --direct và security/lease.
+
+Hybrid-Grid theo mô hình client, coordinator và worker, gồm bốn chương trình viết bằng Go: công cụ dòng lệnh \texttt{hgbuild} chạy trên máy người dùng, coordinator \texttt{hg-coord}, worker \texttt{hg-worker} và dashboard \texttt{hg-dashboard}. Các thành phần giao tiếp với nhau qua gRPC, với giao diện được định nghĩa bằng Protocol Buffers. Hình~\ref{fig:kien-truc} trình bày các thành phần và đường giao tiếp giữa chúng.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  khoi/.style={draw,rounded corners=2pt,align=center,font=\small,minimum height=1cm,inner sep=4pt},
+  nhan/.style={font=\footnotesize,midway},
+  >={Stealth}]
+\node[khoi,minimum width=3.2cm] (cli) {\texttt{hgbuild}\\{\footnotesize cache cục bộ}};
+\node[khoi,right=2.2cm of cli,minimum width=4.6cm] (coord) {\texttt{hg-coord}\\{\footnotesize đăng ký worker, lập lịch,}\\{\footnotesize circuit breaker, cache kết quả dự án}};
+\node[khoi,above=1.1cm of coord,minimum width=3.2cm] (dash) {\texttt{hg-dashboard}\\{\footnotesize giao diện web}};
+\node[khoi,right=1.2cm of coord,minimum width=2.6cm] (db) {{\footnotesize CSDL nhúng}\\\texttt{coord.db}};
+\node[khoi,dashed,above=1.1cm of db,minimum width=2.6cm] (plg) {{\footnotesize plugin lập lịch}\\{\footnotesize (tùy chọn)}};
+\node[khoi,below=2.2cm of cli,minimum width=3.2cm] (w1) {\texttt{hg-worker} 1\\{\footnotesize native / Docker}};
+\node[khoi,below=2.2cm of coord,minimum width=3.2cm] (w2) {\texttt{hg-worker} 2\\{\footnotesize kho nội dung}};
+\node[right=0.6cm of w2,font=\small] (w3) {\dots};
+\draw[<->] (cli) -- node[nhan,above]{gRPC} node[nhan,below]{điều khiển} (coord);
+\draw[<->] (dash) -- node[nhan,right]{gRPC Telemetry} (coord);
+\draw[-] (coord) -- (db);
+\draw[<->,dashed] (coord.north east) -- node[nhan,above left,pos=0.6,align=right]{Select,\\Feedback} (plg.south west);
+\draw[<->] (coord.south) -- node[nhan,right,align=left]{đăng ký,\\heartbeat} (w2.north);
+\draw[<->] (coord.south west) -- (w1.north east);
+\draw[->,very thick] (cli.south) -- node[nhan,left,align=right]{dữ liệu\\(trực tiếp)} (w1.north);
+\draw[decorate,decoration={brace,mirror,amplitude=5pt}]
+  ([yshift=-0.3cm]w1.south west) -- ([yshift=-0.3cm]w3.south east)
+  node[midway,below=6pt,font=\footnotesize]{worker tìm coordinator qua mDNS};
+\end{tikzpicture}
+\caption{Kiến trúc tổng thể của Hybrid-Grid}
+\label{fig:kien-truc}
+\end{figure}
+
+\subsection{Các thành phần}
+
+\textit{Công cụ dòng lệnh \texttt{hgbuild}} là điểm vào của người dùng. Với C/C++, \texttt{hgbuild} đứng trước \texttt{make} hoặc \texttt{ninja}, hoặc được gọi thay trình biên dịch qua các lệnh \texttt{hgbuild cc} và \texttt{hgbuild c++}. Nó phân tích tham số biên dịch, tiền xử lý tại máy cục bộ, tra cache cục bộ và gửi tác vụ đi khi không trúng cache. Với các loại dự án khác, \texttt{hgbuild} có các lệnh riêng: \texttt{hgbuild flutter}, \texttt{hgbuild unity}, \texttt{hgbuild tsc}, \texttt{hgbuild cargo} và \texttt{hgbuild build} cho các plugin build. \texttt{hgbuild} cũng chịu trách nhiệm quay về build cục bộ khi cụm không dùng được (CN5).
+
+\textit{Coordinator \texttt{hg-coord}} là thành phần trung tâm, giữ danh sách worker cùng năng lực và trạng thái của chúng, và quyết định worker nào nhận mỗi tác vụ (CN4). Bên trong coordinator có bộ đăng ký worker, bộ lập lịch, bộ phát hiện worker đang chậm, circuit breaker theo từng worker và cache kết quả cho các lần build dự án. Bộ lập lịch được chọn qua cấu hình trong số các heuristic và bộ lập lịch học, hoặc ủy cho một plugin lập lịch chạy thành tiến trình riêng. Coordinator lưu những trạng thái cần giữ qua lần khởi động lại vào một cơ sở dữ liệu nhúng (bbolt), gồm trạng thái đã học của bộ lập lịch, lịch sử tác vụ, đầu ra biên dịch của từng tác vụ và các thiết lập vận hành. Coordinator còn mở một cổng HTTP cho kiểm tra tình trạng và số liệu Prometheus.
+
+\textit{Worker \texttt{hg-worker}} chạy trên từng máy góp vào cụm. Khi khởi động, worker phát hiện năng lực của máy, đăng ký với coordinator và sau đó gửi heartbeat định kỳ. Worker thực thi tác vụ bằng bộ công cụ cài sẵn trên máy hoặc trong container Docker, và có các bộ thực thi riêng cho MSVC, Flutter, Unity, \texttt{tsc}, \texttt{rustc} cùng các plugin build \texttt{hg-exec-<id>}. Để build cả dự án, worker giữ một kho nội dung lưu các tệp theo giá trị băm SHA-256, nhờ đó lần build sau chỉ cần nhận những tệp đã thay đổi.
+
+\textit{Dashboard \texttt{hg-dashboard}} là chương trình riêng phục vụ giao diện web. Nó không đọc trực tiếp dữ liệu của coordinator mà gọi dịch vụ gRPC \texttt{TelemetryService} của coordinator để lấy thống kê, danh sách worker, tác vụ, lần build, đầu ra của từng tác vụ và nhận sự kiện theo thời gian thực. Cũng qua dịch vụ này, người vận hành thay đổi được một số thiết lập của cụm khi đang chạy, như bộ lập lịch dùng cho các tác vụ mới.
+
+\subsection{Giao tiếp giữa các thành phần}
+
+Giao tiếp được định nghĩa trong ba dịch vụ gRPC. \texttt{BuildService} chứa các lời gọi chính của hệ thống: worker đăng ký bằng \texttt{Handshake} và báo còn sống bằng \texttt{Heartbeat}; client gửi tác vụ biên dịch bằng \texttt{Compile} hoặc \texttt{CompileDirect}, gửi build dự án bằng \texttt{Build} hoặc \texttt{BuildDirect}; client truyền dự án tới worker bằng \texttt{RunBuild} và lấy đầu ra đã cache bằng \texttt{FetchOutputs}. \texttt{TelemetryService} phục vụ dashboard như đã nêu. \texttt{SchedulerPlugin}, gồm hai lời gọi \texttt{Select} và \texttt{Feedback}, là giao diện mà một plugin lập lịch bên ngoài phải cài đặt: coordinator hỏi plugin nên chọn worker nào, rồi báo lại kết quả thực thi để plugin học.
+
+Trong mạng LAN, các thành phần tìm nhau qua mDNS. Coordinator quảng bá dịch vụ của mình, còn worker và \texttt{hgbuild} tìm coordinator khi không được cấu hình sẵn địa chỉ. Người vận hành có thể tắt quảng bá mDNS và chỉ định địa chỉ coordinator trực tiếp, ví dụ khi mạng chặn multicast.
+
+\subsection{Tách đường điều khiển và đường dữ liệu}
+
+Nếu mọi mã nguồn và kết quả biên dịch đều đi qua coordinator, coordinator sẽ thành nút cổ chai về băng thông khi cụm lớn lên. Vì vậy Hybrid-Grid tách hai loại lưu lượng. Trên \textit{đường điều khiển}, \texttt{hgbuild} mở luồng \texttt{CompileDirect} (với C/C++) hoặc \texttt{BuildDirect} (với dự án) tới coordinator, chỉ gửi thông tin mô tả tác vụ. Coordinator chọn worker, cấp cho client một giấy phép (lease) ký bằng HMAC cho đúng tác vụ và worker đó, rồi chờ client báo kết quả. Trên \textit{đường dữ liệu}, client gửi đơn vị dịch, hoặc các tệp dự án mà worker còn thiếu, thẳng tới worker được chọn kèm lease, và nhận kết quả trực tiếp từ worker. Worker bật chế độ bắt buộc lease sẽ từ chối mọi yêu cầu không có lease hợp lệ, nên client không thể bỏ qua bước lập lịch.
+
+Chế độ gửi trực tiếp được bật mặc định. Khi client không kết nối được tới worker được chọn, chẳng hạn vì tường lửa, yêu cầu của lần thử đó được gửi qua coordinator để coordinator chuyển tiếp. Với coordinator không hỗ trợ hai luồng trực tiếp nói trên, client dùng các lời gọi \texttt{Compile} và \texttt{Build}, khi đó coordinator nhận toàn bộ dữ liệu và chuyển tiếp tới worker.
+
+Các mục tiếp theo đi vào từng luồng xử lý: Mục~\ref{sec:vong-doi} trình bày vòng đời một tác vụ biên dịch C/C++, Mục~\ref{sec:dispatch} trình bày đường dispatch và các cơ chế chịu lỗi, Mục~\ref{sec:build-du-an} trình bày build cả dự án, và Mục~\ref{sec:bao-mat} trình bày bảo mật và khả năng quan sát.
 
 \section{Vòng đời một tác vụ biên dịch và cache theo nội dung}
+\label{sec:vong-doi}
 % Nguồn: internal/cache, internal/compiler, build.CacheKey.
 
 \section{Đường dispatch, circuit breaker và quay về biên dịch cục bộ}
+\label{sec:dispatch}
 % Nguồn: internal/coordinator/{server,scheduler,resilience}.
 
 \section{Build dự án qua BuildDirect và content store}
+\label{sec:build-du-an}
 % Flutter, Unity, tsc -b, rustc. Nguồn: internal/projectsync, internal/worker/cas.
 
 \section{Bảo mật và khả năng quan sát}
+\label{sec:bao-mat}
 % Token, TLS/mTLS; Prometheus, OpenTelemetry, nhật ký tác vụ, dashboard.
 
 \section{Kết chương}
