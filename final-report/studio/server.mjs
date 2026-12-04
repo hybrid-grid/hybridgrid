@@ -1,11 +1,13 @@
 // Studio cho quyển đồ án: bên trái chat với Claude (nối tiếp một session chỉ định),
 // bên phải xem PDF, tự build lại bằng Tectonic khi file nguồn thay đổi.
 //
-//   node server.mjs [--port 4600] [--session <uuid>]
+//   node server.mjs [--port 4600] [--session <uuid>] [--agent claude|omp]
 //
 // Biến môi trường:
+//   STUDIO_AGENT            agent mặc định cho cuộc trò chuyện mới: claude hoặc omp
 //   STUDIO_PERMISSION_MODE  chế độ quyền cho claude -p (mặc định acceptEdits)
 //   STUDIO_ALLOWED_TOOLS    danh sách công cụ cho phép, cách nhau dấu phẩy
+//   STUDIO_OMP_ARGS         cờ thêm cho omp (mặc định --approval-mode write)
 import http from 'node:http';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
@@ -32,7 +34,13 @@ const argVal = (name, def) => {
 };
 const PORT = Number(argVal('--port', process.env.PORT || 4600));
 const DEFAULT_SESSION = argVal('--session', process.env.STUDIO_SESSION || '');
+const AGENTS = ['claude', 'omp'];
+const DEFAULT_AGENT = (() => {
+  const a = argVal('--agent', process.env.STUDIO_AGENT || 'claude');
+  return AGENTS.includes(a) ? a : 'claude';
+})();
 const PERMISSION_MODE = process.env.STUDIO_PERMISSION_MODE || 'acceptEdits';
+const OMP_ARGS = (process.env.STUDIO_OMP_ARGS || '--approval-mode write').split(' ').filter(Boolean);
 const ALLOWED_TOOLS = (process.env.STUDIO_ALLOWED_TOOLS ||
   'Read,Edit,Write,Glob,Grep,Bash(tectonic:*),Bash(ls:*),Bash(grep:*),Bash(cat:*),Bash(sed -n:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*)')
   .split(',').map((s) => s.trim()).filter(Boolean);
@@ -133,6 +141,40 @@ function findTranscript(sessionId) {
   }
   return null;
 }
+
+// ---------------------------------------------------------------- Session omp
+// omp lưu ở ~/.omp/agent/sessions/<cwd bỏ tiền tố home, ký tự lạ thành ->/<thời điểm>_<uuid>.jsonl
+const OMP_BASE = path.join(os.homedir(), '.omp', 'agent', 'sessions');
+const OMP_SLUG = (() => {
+  const home = os.homedir();
+  const rel = REPO_ROOT.startsWith(home + path.sep) ? REPO_ROOT.slice(home.length) : REPO_ROOT;
+  return rel.replace(/[^a-zA-Z0-9]/g, '-');
+})();
+const OMP_PROJECT_DIR = path.join(OMP_BASE, OMP_SLUG);
+const isOmpFile = (f) => /^\d{4}-\d\d-\d\dT[\d-]+Z_[0-9a-f-]{36}\.jsonl$/i.test(f);
+const ompIdOf = (f) => (/^[\dTZ-]+_([0-9a-f-]{36})\.jsonl$/i.exec(f) || [])[1] || '';
+
+function findOmpTranscript(sessionId) {
+  if (!/^[0-9a-f-]{36}$/i.test(sessionId)) return null;
+  const inDir = (dir) => {
+    try {
+      const f = fs.readdirSync(dir).find((x) => isOmpFile(x) && ompIdOf(x) === sessionId);
+      return f ? path.join(dir, f) : null;
+    } catch { return null; }
+  };
+  const own = inDir(OMP_PROJECT_DIR);
+  if (own) return own;
+  let dirs = [];
+  try { dirs = fs.readdirSync(OMP_BASE); } catch { return null; }
+  for (const d of dirs) {
+    if (d === OMP_SLUG) continue;
+    const p = inDir(path.join(OMP_BASE, d));
+    if (p) return p;
+  }
+  return null;
+}
+// Agent của một session: session ID là UUID không phân biệt được, nên dò transcript ở cả hai nơi.
+const agentOf = (sessionId) => (findOmpTranscript(sessionId) ? 'omp' : 'claude');
 
 // Bỏ các khối hệ thống chèn vào tin người dùng (<system-reminder>…), giữ lời người dùng.
 function cleanUserText(t) {
@@ -237,6 +279,8 @@ function parseAttachments(text) {
 // Lịch sử dạng chuỗi sự kiện để giao diện vẽ giống luồng trực tiếp:
 // user | assistant | thinking | tool | tool_result | divider
 async function readHistory(sessionId, limit = 700) {
+  const ompFile = findOmpTranscript(sessionId);
+  if (ompFile) return readOmpHistory(ompFile, limit);
   const p = findTranscript(sessionId);
   if (!p) return { found: false, events: [] };
   const raw = await fsp.readFile(p, 'utf8');
@@ -279,6 +323,46 @@ async function readHistory(sessionId, limit = 700) {
   return { found: true, total: events.length, events: events.slice(start) };
 }
 
+// Lịch sử omp: mỗi dòng .jsonl là một bản ghi { type, message }; toolCall/toolResult là các vai riêng.
+async function readOmpHistory(file, limit = 700) {
+  const raw = await fsp.readFile(file, 'utf8');
+  const events = [];
+  for (const line of raw.split('\n')) {
+    if (!line.trim()) continue;
+    let o;
+    try { o = JSON.parse(line); } catch { continue; }
+    if (o.type !== 'message' || !o.message) continue;
+    const m = o.message;
+    const content = typeof m.content === 'string' ? [{ type: 'text', text: m.content }] : (m.content || []);
+    if (m.role === 'user') {
+      if (m.attribution === 'agent') continue; // nhắc hệ thống Studio chèn vào, không phải lời người dùng
+      const imgs = [];
+      let text = '';
+      for (const c of content) {
+        if (c.type === 'text') { const ctx = parseContext(c.text); if (ctx) events.push({ kind: 'context', ...ctx }); text += (text ? '\n' : '') + cleanUserText(c.text); }
+        else if (c.type === 'image') { const u = keepImage(c.source); if (u) imgs.push(u); }
+      }
+      text = text.trim();
+      if (text || imgs.length) {
+        const { text: rest, attachments } = parseAttachments(text);
+        events.push({ kind: 'user', text: rest, attachments, images: imgs, time: m.timestamp ? new Date(m.timestamp).toISOString() : undefined });
+      }
+    } else if (m.role === 'assistant') {
+      for (const c of content) {
+        if (c.type === 'text' && c.text.trim()) events.push({ kind: 'assistant', text: c.text });
+        else if (c.type === 'thinking' && c.thinking && c.thinking.trim()) events.push({ kind: 'thinking', text: clip(c.thinking, 8000) });
+        else if (c.type === 'toolCall') events.push({ kind: 'tool', id: c.id, name: c.name, input: clipInput(c.arguments) });
+      }
+    } else if (m.role === 'toolResult') {
+      const text = content.filter((x) => x.type === 'text').map((x) => x.text).join('\n');
+      events.push({ kind: 'tool_result', id: m.toolCallId, isError: !!m.isError, text: clip(text, 6000), images: [] });
+    }
+  }
+  let start = Math.max(0, events.length - limit);
+  while (start > 0 && events[start].kind !== 'user') start--;
+  return { found: true, total: events.length, events: events.slice(start) };
+}
+
 // Danh sách session của repo: tiêu đề, tin đầu, tin cuối, nhánh, thời gian.
 const sessionCache = new Map(); // file -> { mtimeMs, info }
 async function readSlice(file, start, len) {
@@ -295,9 +379,26 @@ function scanLines(text, info, fromEnd) {
   for (const line of lines) {
     let o;
     try { o = JSON.parse(line); } catch { continue; }
+    const isOmp = info.agent === 'omp';
+    if (isOmp && o.type === 'session' && o.title && !info.title) info.title = o.title;
+    if (isOmp && o.type === 'title' && o.title) { if (!info.title || fromEnd) info.title = o.title; }
     if (o.type === 'custom-title' && o.customTitle && (fromEnd || !info.title)) info.title = o.customTitle;
     if (o.type === 'summary' && o.summary && !info.title) info.title = o.summary;
     if (o.gitBranch) { if (fromEnd) { if (!info.branchEnd) info.branchEnd = o.gitBranch; } else if (!info.branch) info.branch = o.gitBranch; }
+    if (isOmp) {
+      if (o.type !== 'message' || !o.message) continue;
+      const m = o.message;
+      if (m.role !== 'user' || m.attribution === 'agent') continue;
+      const c = m.content;
+      const raw = typeof c === 'string' ? c : (Array.isArray(c) ? c.filter((x) => x.type === 'text').map((x) => x.text).join('\n') : '');
+      const ctx = !fromEnd && parseContext(raw);
+      if (ctx && ctx.purpose && !info.purpose) info.purpose = ctx.purpose;
+      const t = parseAttachments(cleanUserText(raw)).text;
+      if (!t) continue;
+      if (fromEnd && !info.last) info.last = t.slice(0, 220);
+      if (!fromEnd && !info.first) info.first = t.slice(0, 220);
+      continue;
+    }
     if (o.type === 'user' && o.message && !o.isMeta && !o.isCompactSummary && !o.isSidechain) {
       const c = o.message.content;
       const raw = typeof c === 'string' ? c : (Array.isArray(c) ? c.filter((x) => x.type === 'text').map((x) => x.text).join('\n') : '');
@@ -310,11 +411,11 @@ function scanLines(text, info, fromEnd) {
     }
   }
 }
-async function sessionInfo(file) {
+async function sessionInfo(file, agent = 'claude') {
   const st = await fsp.stat(file);
   const cached = sessionCache.get(file);
   if (cached && cached.mtimeMs === st.mtimeMs) return cached.info;
-  const info = { id: path.basename(file, '.jsonl'), updated: st.mtimeMs, size: st.size, title: '', first: '', last: '', branch: '' };
+  const info = { id: agent === 'omp' ? ompIdOf(path.basename(file)) : path.basename(file, '.jsonl'), agent, updated: st.mtimeMs, size: st.size, title: '', first: '', last: '', branch: '' };
   const W = 256 * 1024;
   scanLines(await readSlice(file, 0, Math.min(W, st.size)), info, false);
   if (st.size > W) scanLines(await readSlice(file, st.size - W, W), info, true);
@@ -327,9 +428,12 @@ async function sessionInfo(file) {
 }
 async function listSessions() {
   let files = [];
-  try { files = (await fsp.readdir(PROJECT_DIR)).filter((f) => f.endsWith('.jsonl')); } catch { return []; }
-  const infos = await Promise.all(files.map((f) => sessionInfo(path.join(PROJECT_DIR, f)).catch(() => null)));
-  return infos.filter((i) => i && (i.first || i.title)).sort((a, b) => b.updated - a.updated).slice(0, 80);
+  try { files = (await fsp.readdir(PROJECT_DIR)).filter((f) => f.endsWith('.jsonl')); } catch { /* chưa có */ }
+  const infos = await Promise.all(files.map((f) => sessionInfo(path.join(PROJECT_DIR, f), 'claude').catch(() => null)));
+  let ompFiles = [];
+  try { ompFiles = (await fsp.readdir(OMP_PROJECT_DIR)).filter(isOmpFile); } catch { /* chưa có */ }
+  const ompInfos = await Promise.all(ompFiles.map((f) => sessionInfo(path.join(OMP_PROJECT_DIR, f), 'omp').catch(() => null)));
+  return [...infos, ...ompInfos].filter((i) => i && i.id && (i.first || i.title)).sort((a, b) => b.updated - a.updated).slice(0, 80);
 }
 
 // ---------------------------------------------------------------- Git
@@ -526,13 +630,32 @@ function buildUserContent(prompt, files) {
 // Quyền "luôn cho phép" trong lúc server chạy: tên công cụ, hoặc Bash:<lệnh chính xác>
 const alwaysAllow = new Set();
 const permKey = (tool, input) => (tool === 'Bash' ? `Bash:${input?.command || ''}` : tool);
+const label = (agent) => (agent === 'omp' ? 'omp' : 'Claude');
 
-function startChat(res, { prompt, session, files = [], purpose = '' }) {
+function startChat(res, { prompt, session, agent = DEFAULT_AGENT, files = [], purpose = '' }) {
   if (chat) {
     res.writeHead(409, { 'content-type': 'application/json' });
-    res.end(JSON.stringify({ error: 'Claude đang trả lời tin trước, hãy chờ hoặc bấm Dừng.' }));
+    res.end(JSON.stringify({ error: `${label(chat.agent)} đang trả lời tin trước, hãy chờ hoặc bấm Dừng.` }));
     return;
   }
+  // session cũ giữ đúng agent của nó (transcript nằm ở kho Claude hay omp)
+  const use = session ? agentOf(session) : (AGENTS.includes(agent) ? agent : DEFAULT_AGENT);
+  res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-cache' });
+  // giữ chỗ ngay để hai tin gửi liền nhau không cùng spawn một lượt
+  chat = { agent: use, pending: new Map(), child: null };
+  broadcast('chat', { running: true, agent: use });
+  if (use === 'omp') {
+    startOmpChat(res, { prompt, session, files, purpose }).catch((e) => {
+      if (!res.writableEnded) res.write(JSON.stringify({ type: 'studio_end', code: -1, stderr: String(e?.stack || e) }) + '\n');
+      res.end();
+      chat = null;
+      broadcast('chat', { running: false });
+    });
+  } else startClaudeChat(res, { prompt, session, files, purpose });
+}
+
+// Claude Code: claude -p nói stream-json hai chiều; dòng CLI chuyển thẳng cho giao diện.
+function startClaudeChat(res, { prompt, session, files, purpose }) {
   const cliArgs = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--permission-mode', PERMISSION_MODE,
@@ -544,11 +667,10 @@ function startChat(res, { prompt, session, files = [], purpose = '' }) {
   if (ALLOWED_TOOLS.length) cliArgs.push('--allowedTools', ...ALLOWED_TOOLS);
   if (session) cliArgs.push('--resume', session);
 
-  res.writeHead(200, { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-cache' });
   const child = spawn('claude', cliArgs, { cwd: REPO_ROOT, env: process.env });
   const pending = new Map(); // id -> { request_id, tool, input }
-  chat = { child, session, pending };
-  broadcast('chat', { running: true });
+  Object.assign(chat, { child, session, pending, agent: 'claude' });
+  broadcast('chat', { running: true, agent: 'claude' });
 
   const toCli = (o) => { if (!child.stdin.destroyed) child.stdin.write(JSON.stringify(o) + '\n'); };
   const out = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
@@ -613,6 +735,101 @@ function startChat(res, { prompt, session, files = [], purpose = '' }) {
     broadcast('chat', { running: false });
   });
   res.on('close', () => { /* trình duyệt đóng: vẫn để claude chạy hết để không mất sửa đổi dở */ });
+}
+
+// omp: `omp -p --mode json` in sự kiện NDJSON một chiều. Dịch sang đúng dạng dòng mà giao diện
+// đang hiểu (system/stream_event/assistant/user/result) để không phải viết thêm bộ vẽ thứ hai.
+function ompResultText(r) {
+  if (typeof r === 'string') return r;
+  if (Array.isArray(r)) return ompResultText({ content: r });
+  if (Array.isArray(r?.content)) return r.content.filter((x) => x.type === 'text').map((x) => x.text).join('\n');
+  return r ? JSON.stringify(r) : '';
+}
+// Quyền cho omp: CLI chạy không tương tác nên không hỏi được giữa lượt như claude -p.
+// Lượt nào cũng chỉ một lần: nếu cần quyền mà ARGS chưa cho, omp tự từ chối tool đó và trả lời tiếp.
+async function startOmpChat(res, { prompt, session, files, purpose }) {
+  const sessionId = session || crypto.randomUUID();
+  const refs = [];
+  for (const f of files) {
+    const full = path.resolve(UPLOAD_DIR, path.basename(String(f.path || '')));
+    if (!fs.existsSync(full)) continue;
+    refs.push(`[${IMAGE_TYPES.has(f.type) ? 'Ảnh' : 'Tệp'} đính kèm: ${f.name} — ${full}]`);
+  }
+  // Bối cảnh chỉ gắn vào tin đầu của hội thoại mới, giống claude -p.
+  const text = session ? prompt : `${await contextBlock(purpose || purposeFrom(prompt))}\n\n${prompt}`;
+  const full = [refs.join('\n'), text].filter(Boolean).join('\n\n');
+
+  const cliArgs = ['-p', '--mode', 'json'];
+  if (session) cliArgs.push('--resume', session);
+  else cliArgs.push('--session-id', sessionId);
+  cliArgs.push(...OMP_ARGS, '--append-system-prompt', SYSTEM_NOTE, '--', full);
+  // shortcut: prompt đi qua argv để không phải chờ stdin; tin nhắn khổng lồ (>~100KB) có thể vượt ARG_MAX.
+
+  // stdin phải là /dev/null: omp -p chờ đọc hết stdin khi nó là pipe (không phải TTY) rồi mới chạy.
+  const child = spawn('omp', cliArgs, { cwd: REPO_ROOT, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
+  Object.assign(chat, { child, session: session || sessionId, pending: new Map(), agent: 'omp' });
+  broadcast('chat', { running: true, agent: 'omp' });
+
+  const out = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+  out({ type: 'system', subtype: 'init', session_id: sessionId });
+
+  let textOpen = false, thinkOpen = false;
+  const endText = () => { if (textOpen) { out({ type: 'stream_event', event: { type: 'content_block_stop' } }); textOpen = false; } };
+  const endThink = () => { if (thinkOpen) { out({ type: 'stream_event', event: { type: 'content_block_stop' } }); thinkOpen = false; } };
+  const ensureText = () => { endThink(); if (!textOpen) { out({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'text' } } }); textOpen = true; } };
+  const ensureThink = () => { endText(); if (!thinkOpen) { out({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'thinking' } } }); thinkOpen = true; } };
+  let startedAt = Date.now();
+
+  const onLine = (line) => {
+    let o;
+    try { o = JSON.parse(line); } catch { return; }
+    const usageCost = o.message?.usage?.cost?.total;
+    if (usageCost != null && chat) chat.cost = usageCost;
+    if (o.type === 'message_update') {
+      const e = o.assistantMessageEvent || {};
+      if (e.type === 'thinking_delta') { ensureThink(); out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'thinking_delta', thinking: e.delta || '' } } }); }
+      else if (e.type === 'text_delta') { ensureText(); out({ type: 'stream_event', event: { type: 'content_block_delta', delta: { type: 'text_delta', text: e.delta || '' } } }); }
+      else if (e.type === 'toolcall_end' && e.toolCall) {
+        endText(); endThink();
+        out({ type: 'assistant', message: { content: [{ type: 'tool_use', id: e.toolCall.id, name: e.toolCall.name, input: e.toolCall.arguments || {} }] } });
+      } else if (e.type === 'thinking_end' || e.type === 'text_end') { endText(); endThink(); }
+    } else if (o.type === 'tool_execution_end') {
+      out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: o.toolCallId, is_error: !!o.isError, content: [{ type: 'text', text: clip(ompResultText(o.result), 8000) }] }] } });
+    } else if (o.type === 'turn_start') {
+      startedAt = Date.now();
+    } else if (o.type === 'notice' && o.level === 'error') {
+      out({ type: 'result', subtype: 'error', is_error: true, result: o.message || 'omp báo lỗi', session_id: chat?.session, duration_ms: Date.now() - startedAt, total_cost_usd: chat?.cost });
+    } else if (o.type === 'agent_end') {
+      endText(); endThink();
+      const err = o.isTerminal === false && o.error ? o.error : '';
+      out({ type: 'result', subtype: err ? 'error' : 'success', is_error: !!err, result: err, session_id: chat?.session, duration_ms: Date.now() - startedAt, total_cost_usd: chat?.cost });
+    }
+  };
+
+  let buf = '';
+  child.stdout.on('data', (d) => {
+    buf += d;
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim();
+      buf = buf.slice(i + 1);
+      if (line) onLine(line);
+    }
+  });
+  let err = '';
+  child.stderr.on('data', (d) => { err += d; });
+  child.on('error', (e) => { err += e.message; });
+  child.on('close', (code, signal) => {
+    if (buf.trim()) onLine(buf.trim());
+    endText(); endThink();
+    // cảnh báo MCP hỏng không phải lỗi của lượt chạy, đừng đẩy lên khung chat
+    const stderr = err.split('\n').filter((l) => l && !/^Warning: MCP server /.test(l)).join('\n');
+    out({ type: 'studio_end', code, signal, stderr: stderr.slice(-2000) });
+    res.end();
+    chat = null;
+    broadcast('chat', { running: false });
+  });
+  res.on('close', () => { /* coi như claude: để omp viết nốt */ });
 }
 
 // ---------------------------------------------------------------- Định vị nguồn
@@ -710,14 +927,14 @@ const server = http.createServer(async (req, res) => {
     if (p === '/events') {
       res.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
       res.write(`event: build\ndata: ${JSON.stringify(buildState)}\n\n`);
-      res.write(`event: chat\ndata: ${JSON.stringify({ running: !!chat })}\n\n`);
+      res.write(`event: chat\ndata: ${JSON.stringify({ running: !!chat, agent: chat?.agent })}\n\n`);
       clients.add(res);
       const ping = setInterval(() => res.write(': ping\n\n'), 25000);
       req.on('close', () => { clients.delete(res); clearInterval(ping); });
       return;
     }
     if (p === '/pdf') return serveFile(res, PDF_PATH, BUILD_DIR);
-    if (p === '/api/config') return json(res, 200, { defaultSession: DEFAULT_SESSION, reportDir: REPORT_DIR, permissionMode: PERMISSION_MODE });
+    if (p === '/api/config') return json(res, 200, { defaultSession: DEFAULT_SESSION, defaultAgent: DEFAULT_AGENT, agents: AGENTS, reportDir: REPORT_DIR, permissionMode: PERMISSION_MODE });
     if (p === '/api/build' && req.method === 'POST') { runBuild('bấm Build'); return json(res, 202, { ok: true }); }
     if (p === '/api/locate' && req.method === 'POST') {
       const { text } = JSON.parse(await readBody(req));
@@ -777,17 +994,17 @@ const server = http.createServer(async (req, res) => {
       if (!String(body.prompt || '').trim() && !(body.files || []).length) return json(res, 400, { error: 'tin nhắn trống' });
       const session = String(body.session || '').trim();
       if (session && !/^[0-9a-f-]{36}$/i.test(session)) return json(res, 400, { error: 'session id không hợp lệ' });
-      return startChat(res, { prompt: String(body.prompt || ''), session, files: Array.isArray(body.files) ? body.files : [], purpose: String(body.purpose || '').trim().slice(0, 300) });
+      return startChat(res, { prompt: String(body.prompt || ''), session, agent: String(body.agent || '').trim(), files: Array.isArray(body.files) ? body.files : [], purpose: String(body.purpose || '').trim().slice(0, 300) });
     }
     if (p === '/api/permission' && req.method === 'POST') {
       const { id, behavior, always } = JSON.parse(await readBody(req));
-      const ok = !!chat && chat.decide(String(id), behavior === 'allow' ? 'allow' : 'deny', !!always);
+      const ok = !!chat && typeof chat.decide === 'function' && chat.decide(String(id), behavior === 'allow' ? 'allow' : 'deny', !!always);
       return json(res, ok ? 200 : 404, { ok });
     }
     if (p === '/api/chat/stop' && req.method === 'POST') {
       if (chat) {
-        for (const id of [...chat.pending.keys()]) chat.decide(id, 'deny', false);
-        chat.child.kill('SIGINT');
+        for (const id of [...chat.pending.keys()]) chat.decide?.(id, 'deny', false);
+        chat.child?.kill('SIGINT');
       }
       return json(res, 200, { ok: true });
     }
