@@ -115,7 +115,80 @@ Các mục tiếp theo đi vào từng luồng xử lý: Mục~\ref{sec:vong-doi
 
 \section{Vòng đời một tác vụ biên dịch và cache theo nội dung}
 \label{sec:vong-doi}
-% Nguồn: internal/cache, internal/compiler, build.CacheKey.
+% Nguồn: cmd/hgbuild/main.go (wrap, runCompile), internal/compiler/parser.go (IsDistributable),
+% internal/cli/build/build.go (Service.Build, CacheKey), internal/cache/{key,store}.go,
+% internal/toolchain/identity.go.
+
+Mục này theo một tác vụ biên dịch C/C++ từ lúc công cụ build gọi trình biên dịch cho tới khi tệp đối tượng được ghi ra đĩa. Toàn bộ các bước dưới đây chạy trong tiến trình \texttt{hgbuild} trên máy người dùng; phần việc của coordinator và worker được trình bày ở Mục~\ref{sec:dispatch}.
+
+\subsection{Chặn lời gọi trình biên dịch}
+
+\texttt{hgbuild} không đọc tệp build của dự án mà chen vào đúng chỗ công cụ build gọi trình biên dịch. Khi người dùng chạy \texttt{hgbuild make} hoặc \texttt{hgbuild ninja}, \texttt{hgbuild} tạo một thư mục tạm chứa hai chương trình bọc cho trình biên dịch C và C++, đặt biến môi trường \texttt{CC} và \texttt{CXX} trỏ tới chúng, rồi chạy công cụ build như bình thường. Mỗi lần công cụ build gọi trình biên dịch, lời gọi đi vào \texttt{hgbuild} cùng nguyên các tham số. Người dùng cũng có thể tự đặt \texttt{CC="hgbuild cc"} và \texttt{CXX="hgbuild c++"} khi cấu hình dự án bằng CMake. Nhờ vậy công cụ build vẫn giữ quyền quyết định thứ tự build và mức song song \texttt{-j}, đúng như yêu cầu PCN1.
+
+Không phải lời gọi nào cũng đáng gửi đi. \texttt{hgbuild} phân tích tham số và chỉ phân tán lời gọi thỏa đồng thời các điều kiện: chỉ biên dịch (có \texttt{-c}), không phải lời gọi chỉ tiền xử lý, không sinh thêm tệp phụ ngoài tệp đối tượng (như \texttt{-save-temps}, \texttt{-gsplit-dwarf} hay \texttt{-{}-coverage}), có đúng một tệp đầu vào và tệp đó là mã nguồn. Tệp hợp ngữ (\texttt{.s}, \texttt{.S}) luôn được dịch tại chỗ, vì việc hợp dịch rẻ và đưa tệp hợp ngữ qua đường tiền xử lý rồi gửi đi có thể sinh tệp đối tượng thiếu ký hiệu. Các lời gọi còn lại, mà quan trọng nhất là lời gọi liên kết, được chuyển nguyên vẹn cho trình biên dịch cục bộ.
+
+\subsection{Các bước xử lý một tác vụ}
+
+Hình~\ref{fig:vong-doi-tac-vu} tóm tắt các bước xử lý một lời gọi biên dịch được phân tán.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  buoc/.style={draw,rounded corners=2pt,align=center,font=\small,minimum width=4.4cm,minimum height=0.8cm,inner sep=3pt},
+  hoi/.style={draw,diamond,aspect=2.4,align=center,font=\small,inner sep=1pt},
+  ket/.style={draw,rounded corners=6pt,align=center,font=\small,minimum height=0.8cm,inner sep=3pt,fill=black!5},
+  nhan/.style={font=\footnotesize},
+  node distance=0.5cm,
+  >={Stealth}]
+\node[buoc] (tien) {Tiền xử lý tại máy cục bộ\\{\footnotesize (\texttt{gcc -E}), sinh tệp \texttt{.i}}};
+\node[buoc,below=of tien] (khoa) {Tính khóa cache};
+\node[hoi,below=of khoa] (tra) {Có trong\\cache?};
+\node[ket,right=1.2cm of tra] (trung) {Trả tệp đối tượng\\đã lưu};
+\node[buoc,below=0.6cm of tra] (gui) {Gửi tác vụ cho coordinator,\\worker biên dịch tệp \texttt{.i}};
+\node[hoi,below=of gui] (kq) {Kết quả?};
+\node[ket,right=1.7cm of kq] (loi) {Trả lỗi biên dịch\\cho công cụ build};
+\node[buoc,left=1.2cm of kq,minimum width=3.4cm] (cucbo) {Biên dịch tệp \texttt{.i}\\tại máy cục bộ};
+\node[buoc,below=0.6cm of kq] (luu) {Lưu vào cache,\\ghi tệp đối tượng};
+\draw[->] (tien) -- (khoa);
+\draw[->] (khoa) -- (tra);
+\draw[->] (tra) -- node[nhan,above]{có} (trung);
+\draw[->] (tra) -- node[nhan,right]{không} (gui);
+\draw[->] (gui) -- (kq);
+\draw[->] (kq) -- node[nhan,above]{lỗi mã nguồn} (loi);
+\draw[->] (kq) -- node[nhan,above,align=center]{lỗi mạng,\\cụm} (cucbo);
+\draw[->] (kq) -- node[nhan,right]{thành công} (luu);
+\draw[->] (cucbo) |- (luu);
+\end{tikzpicture}
+\caption{Vòng đời một tác vụ biên dịch C/C++ trong \texttt{hgbuild}}
+\label{fig:vong-doi-tac-vu}
+\end{figure}
+
+\textit{Bước 1, tiền xử lý.} \texttt{hgbuild} chạy trình biên dịch cục bộ ở chế độ tiền xử lý để có đơn vị dịch. Bước này dùng các tệp tiêu đề có trên máy người dùng, và nếu lời gọi gốc yêu cầu sinh tệp phụ thuộc (\texttt{-MD}, \texttt{-MF}) thì tệp đó cũng được ghi ra ở đây, để công cụ build vẫn theo dõi được tệp tiêu đề như khi build thường.
+
+\textit{Bước 2, tra cache.} Từ đơn vị dịch, \texttt{hgbuild} tính khóa cache (Mục~\ref{subsec:cache}) và tra trong cache cục bộ. Nếu trúng, tệp đối tượng đã lưu được trả về ngay mà không cần liên hệ worker nào; \texttt{hgbuild} chỉ báo cho coordinator một lần trúng cache để dashboard thống kê, và lỗi của lời báo này không ảnh hưởng tới lần biên dịch. Nếu tiền xử lý thất bại, hệ thống không thể tính khóa một cách an toàn nên bỏ qua cache cho lời gọi đó.
+
+\textit{Bước 3, biên dịch từ xa.} Khi không trúng cache, \texttt{hgbuild} gửi đơn vị dịch cùng các cờ sinh mã đi biên dịch. Các cờ chỉ có nghĩa với bước tiền xử lý, như đường dẫn \texttt{-I} hay các cờ sinh tệp phụ thuộc, được bỏ đi, vì đơn vị dịch đã chứa đủ nội dung các tệp tiêu đề. Kèm theo tác vụ là định danh của trình biên dịch đã tiền xử lý, gồm họ trình biên dịch (GCC, Clang hay Apple Clang), phiên bản và bộ ba kiến trúc đích. Lý do là đơn vị dịch đã mang theo các tệp tiêu đề của trình biên dịch cục bộ: tệp tiêu đề của một phiên bản GCC mới có thể dùng cú pháp mà phiên bản cũ hơn không hiểu, và lỗi sinh ra trông giống hệt lỗi trong mã nguồn. Coordinator vì vậy chỉ ghép tác vụ với worker có trình biên dịch cùng họ, cùng kiến trúc đích và cùng phiên bản chính; thông tin nào không xác định được ở một phía thì không đem ra so, để thiếu thông tin không loại oan một worker. Khi lời gọi tới coordinator gặp lỗi mạng tạm thời, \texttt{hgbuild} thử lại một số lần với thời gian chờ tăng gấp đôi sau mỗi lần.
+
+\textit{Bước 4, xử lý kết quả.} Có ba khả năng. Nếu worker biên dịch thành công, tệp đối tượng được lưu vào cache rồi ghi ra đường dẫn mà công cụ build yêu cầu. Nếu worker báo lỗi biên dịch, lỗi đó được trả nguyên cho công cụ build như khi biên dịch tại chỗ, vì đây là lỗi của mã nguồn và biên dịch lại ở máy khác cũng không khác. Nếu lỗi nằm ở phía hệ thống, như không có coordinator, mạng hỏng hoặc coordinator đã thử hết các worker phù hợp mà vẫn thất bại, \texttt{hgbuild} biên dịch chính đơn vị dịch đó trên máy cục bộ (CN5), trừ khi người dùng đã tắt cơ chế này. Kết quả của lần biên dịch cục bộ thành công cũng được lưu vào cache.
+
+Một trường hợp riêng là biên dịch chéo, khi kiến trúc đích khác kiến trúc của máy người dùng. Tiền xử lý tại máy cục bộ sẽ nhúng tệp tiêu đề hệ thống của kiến trúc cục bộ vào đơn vị dịch, cho kết quả sai với kiến trúc đích. Với trường hợp này, \texttt{hgbuild} gửi mã nguồn chưa tiền xử lý kèm các tệp tiêu đề của dự án trong các thư mục \texttt{-I}, để worker có bộ công cụ cho kiến trúc đích tự tiền xử lý và biên dịch. Khóa cache khi đó được tính từ mã nguồn gốc và nội dung các tệp tiêu đề gửi kèm. Biên dịch chéo không có đường quay về biên dịch cục bộ, vì trình biên dịch cục bộ chỉ sinh mã cho kiến trúc của chính máy đó.
+
+\subsection{Cache theo nội dung}
+\label{subsec:cache}
+
+Cache của Hybrid-Grid dùng lại kết quả theo \textit{nội dung} đầu vào chứ không theo tên tệp hay thời điểm sửa đổi. Khóa cache là giá trị băm xxHash tính từ các thành phần sau:
+\begin{itemize}[leftmargin=*]
+\item tên trình biên dịch và định danh của nó (họ, phiên bản, kiến trúc đích của trình biên dịch);
+\item kiến trúc đích của tác vụ;
+\item tập cờ biên dịch và tập macro định nghĩa bằng \texttt{-D}, được sắp xếp trước khi băm để thứ tự viết trên dòng lệnh không làm đổi khóa;
+\item giá trị băm của đơn vị dịch cùng dãy cờ tiền xử lý giữ nguyên thứ tự, vì với cặp \texttt{-D} và \texttt{-U} cho cùng một macro, thứ tự quyết định kết quả.
+\end{itemize}
+
+Băm đơn vị dịch thay vì tệp nguồn gốc là lựa chọn quan trọng nhất của thiết kế này. Đơn vị dịch đã chứa nội dung mọi tệp tiêu đề mà tệp nguồn dùng, nên sửa một tệp tiêu đề sẽ làm đổi khóa của mọi tệp nguồn \texttt{\#include} nó, kể cả gián tiếp. Hệ thống không cần tự theo dõi đồ thị phụ thuộc giữa các tệp tiêu đề mà vẫn không trả về kết quả cũ. Cái giá phải trả là bước tiền xử lý luôn phải chạy, kể cả khi cuối cùng trúng cache; như đã nêu ở Chương~\ref{chap:tong-quan}, bước này nhanh hơn nhiều so với biên dịch. ccache cũng dùng cách tương tự ở chế độ tiền xử lý.
+
+Chỉ kết quả biên dịch thành công mới được lưu. Cache nằm trong thư mục của người dùng trên từng máy, mỗi tệp đối tượng là một tệp đặt tên theo khóa, kèm một tệp chỉ mục ghi kích thước, thời điểm tạo, thời điểm truy cập gần nhất và số lần trúng. Cache có giới hạn dung lượng: khi vượt giới hạn, các mục lâu không được dùng nhất bị xóa trước (LRU). Mỗi mục cũng có thời hạn, quá hạn thì không được dùng nữa. Vì công cụ build chạy nhiều tiến trình \texttt{hgbuild} song song cùng ghi vào một cache, tệp chỉ mục được ghi theo kiểu thay thế nguyên tử dưới một khóa tệp để các tiến trình không ghi đè lẫn nhau.
+
+Cache biên dịch C/C++ nói trên là cache cục bộ của từng máy người dùng; hai lập trình viên build cùng một mã nguồn không dùng chung kết quả của nhau qua cache này. Với build cả dự án, coordinator có cache kết quả riêng, được trình bày ở Mục~\ref{sec:build-du-an}.
 
 \section{Đường dispatch, circuit breaker và quay về biên dịch cục bộ}
 \label{sec:dispatch}
