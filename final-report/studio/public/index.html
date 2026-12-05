@@ -24,6 +24,9 @@
     <symbol id="i-file" viewBox="0 0 16 16"><path d="M4 1.8h5l3 3v9.4H4z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M9 1.8v3h3" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
     <symbol id="i-push" viewBox="0 0 16 16"><path d="M8 11.5V3M4.5 6.5 8 3l3.5 3.5M3 13.5h10" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"/></symbol>
     <symbol id="i-check" viewBox="0 0 16 16"><path d="m3.5 8.5 3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-pencil" viewBox="0 0 16 16"><path d="M11.3 2.6a1.4 1.4 0 0 1 2 2L6 12l-3 1 1-3z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 16 16"><path d="M3 4.5h10M6.5 4.5V3h3v1.5M4.5 4.5l.6 8.5h5.8l.6-8.5M6.7 7v3.8M9.3 7v3.8" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linecap="round" stroke-linejoin="round"/></symbol>
+    <symbol id="i-model" viewBox="0 0 16 16"><rect x="2.5" y="4" width="11" height="8" rx="2.2" fill="none" stroke="currentColor" stroke-width="1.3"/><path d="M5.6 7v2M10.4 7v2" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></symbol>
   </svg>
 
   <div id="app">
@@ -58,6 +61,10 @@
           <div class="composer-row">
             <button id="attach" class="icon-btn" title="Đính kèm tệp (hoặc kéo thả, dán ảnh)"><svg class="ic"><use href="#i-clip"/></svg></button>
             <input id="file-input" type="file" multiple hidden>
+            <button id="model-btn" class="chip-btn model-btn" title="Model cho lượt tiếp theo">
+              <span id="model-label">Model mặc định</span>
+              <svg class="ic sm"><use href="#i-chevron"/></svg>
+            </button>
             <span id="chat-status"></span>
             <button id="stop" class="round stop" hidden title="Dừng"><span></span></button>
             <button id="send" class="round send" title="Gửi (Enter)">
@@ -65,7 +72,7 @@
             </button>
           </div>
         </div>
-        <div class="hint">Bôi đen trên PDF rồi <kbd>⌘L</kbd> để đưa vào chat · <kbd>R</kbd> để khoanh vùng</div>
+        <div class="hint"><kbd>Enter</kbd> gửi · <kbd>Esc</kbd> dừng · bôi đen trên PDF rồi <kbd>⌘L</kbd> để đưa vào chat · <kbd>R</kbd> khoanh vùng</div>
       </div>
     </section>
 
@@ -121,6 +128,35 @@
       <input id="session-search" placeholder="Tìm cuộc trò chuyện hoặc dán session ID…" spellcheck="false" autocomplete="off">
     </div>
     <div id="session-list" class="pop-list tall"></div>
+  </div>
+
+  <!-- Bộ chọn model -->
+  <div id="model-menu" class="popover wide" hidden>
+    <div class="pop-search">
+      <svg class="ic"><use href="#i-search"/></svg>
+      <input id="model-search" placeholder="Tìm model (provider/model)…" spellcheck="false" autocomplete="off">
+    </div>
+    <div id="model-list" class="pop-list tall"></div>
+  </div>
+
+  <!-- Xem diff rồi chọn file để commit + push -->
+  <div id="push-menu" class="popover push-pop" hidden>
+    <div class="pop-head">
+      <div class="pop-title">Push <code id="push-branch">…</code></div>
+      <div class="pop-sub" id="push-sub"></div>
+    </div>
+    <div class="push-body">
+      <div class="push-side">
+        <label class="push-all"><input type="checkbox" id="push-all" checked> Chọn tất cả file sẽ commit</label>
+        <div id="push-files"></div>
+      </div>
+      <pre id="push-diff" class="push-diff">Chọn một file để xem diff.</pre>
+    </div>
+    <div class="pop-foot push-foot">
+      <span id="push-note" class="muted"></span>
+      <span class="spacer"></span>
+      <button id="push-go" class="small-btn primary">Push</button>
+    </div>
   </div>
 
   <script type="module" src="/app.js"></script>

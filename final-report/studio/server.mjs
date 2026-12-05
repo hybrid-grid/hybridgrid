@@ -71,6 +71,29 @@ function pdfVersion() {
 }
 buildState.version = pdfVersion();
 
+// Tectonic in lỗi dạng "error: chuong/x.tex:12: Undefined control sequence"; gom thành mục bấm được.
+function parseBuildOutput(out) {
+  const items = [];
+  const seen = new Set();
+  for (const raw of out.split('\n')) {
+    const line = raw.trim();
+    if (!line) continue;
+    const m = /^(?:error:\s*)?(.+?\.(?:tex|sty|cls|bib|def|cfg|fd|clo)):(\d+):\s*(.+)$/.exec(line);
+    if (m) {
+      const key = `${m[1]}:${m[2]}`;
+      if (!seen.has(key)) { seen.add(key); items.push({ file: m[1], line: Number(m[2]), message: m[3].trim() }); }
+      continue;
+    }
+    if (/^(?:error|!)\s*:?\s+\S/.test(line)) {
+      const message = line.replace(/^(?:error|!)\s*:?\s*/, '').trim();
+      if (message && !/^(the XeTeX engine|something bad happened)/.test(message)) items.push({ file: '', line: 0, message });
+    }
+    if (items.length >= 30) break;
+  }
+  // "! Undefined control sequence." trùng với lỗi đã có file:dòng; bỏ bản không có vị trí.
+  return items.filter((x) => x.file || !items.some((y) => y.file && y.message.toLowerCase().startsWith(x.message.toLowerCase().replace(/[.!]$/, ''))));
+}
+
 function runBuild(reason) {
   if (building) { pending = true; return; }
   building = true;
@@ -86,10 +109,12 @@ function runBuild(reason) {
   child.on('error', (err) => { out += `\n${err.message}`; });
   child.on('close', (code) => {
     const errors = out.split('\n').filter((l) => /^error|^!|Overfull/.test(l)).slice(0, 20);
+    const items = code === 0 ? [] : parseBuildOutput(out);
     buildState = {
       status: code === 0 ? 'ok' : 'error',
       version: pdfVersion(),
       errors,
+      items,
       log: code === 0 ? '' : out.slice(-4000),
       startedAt,
       finishedAt: Date.now(),
@@ -535,6 +560,58 @@ async function listSessions() {
   return [...infos, ...ompInfos].filter((i) => i && i.id && (i.first || i.title)).sort((a, b) => b.updated - a.updated).slice(0, 80);
 }
 
+// ---------------------------------------------------------------- Model
+// omp có hàng trăm model; chỉ liệt kê khi mở bộ chọn, cache 6 giờ.
+let ompModelsCache = { at: 0, list: [] };
+const claudeModels = () => [{ value: 'sonnet', label: 'Sonnet' }, { value: 'opus', label: 'Opus' }, { value: 'haiku', label: 'Haiku' }];
+async function ompModels() {
+  if (ompModelsCache.at && Date.now() - ompModelsCache.at < 6 * 3600e3) return ompModelsCache.list;
+  const raw = await new Promise((resolve) => {
+    const c = spawn('omp', ['models', '--json'], { env: process.env });
+    let o = '';
+    c.stdout.on('data', (d) => { o += d; });
+    c.stderr.on('data', () => {});
+    c.on('close', () => resolve(o));
+    c.on('error', () => resolve(o));
+    setTimeout(() => { c.kill(); }, 15000).unref();
+  });
+  const list = [];
+  try {
+    for (const m of JSON.parse(raw).models || []) {
+      if (m.kind !== 'chat' || !m.selector) continue;
+      list.push({ value: m.selector, label: `${m.name} · ${m.provider}` });
+    }
+  } catch { /* liệt kê lỗi: bộ chọn chỉ còn mục mặc định */ }
+  ompModelsCache = { at: Date.now(), list };
+  return list;
+}
+
+// ---------------------------------------------------------------- Sửa session
+const sessionFileOf = (id) => findOmpTranscript(id) || findTranscript(id);
+async function renameSession(id, title) {
+  const name = String(title || '').trim().slice(0, 160);
+  if (!name) return { ok: false, error: 'Tên trống.' };
+  const file = sessionFileOf(id);
+  if (!file) return { ok: false, error: 'Không tìm thấy session trên máy.' };
+  const st = await fsp.stat(file);
+  // Claude Code đọc custom-title, omp đọc title — ghi đúng loại cho từng kho.
+  const rec = findOmpTranscript(id) === file
+    ? { type: 'title', v: 1, title: name, source: 'user', updatedAt: new Date().toISOString() }
+    : { type: 'custom-title', customTitle: name, sessionId: id };
+  await fsp.appendFile(file, (st.size ? '\n' : '') + JSON.stringify(rec) + '\n');
+  sessionCache.delete(file);
+  return { ok: true, title: name };
+}
+async function deleteSession(id) {
+  const file = sessionFileOf(id);
+  if (!file) return { ok: false, error: 'Không tìm thấy session trên máy.' };
+  if (chat && chat.session === id) return { ok: false, error: 'Session đang chạy, dừng lại rồi hãy xoá.' };
+  // đổi tên đuôi để không còn được quét; đổi lại là khôi phục được
+  await fsp.rename(file, `${file}.deleted-${Date.now()}`);
+  sessionCache.delete(file);
+  return { ok: true };
+}
+
 // ---------------------------------------------------------------- Git
 // Chỉ cho chuyển giữa các nhánh dựng từ nhánh gốc của báo cáo (mặc định final-report):
 // nhánh đó cùng các nhánh chứa commit đầu tiên tạo thư mục final-report/.
@@ -569,7 +646,7 @@ async function branchState() {
     }
   }
   const status = (await git(['status', '--porcelain'])).out.split('\n').filter(Boolean);
-  const toCommit = await commitCandidates();
+  const toCommitFiles = await commitStatus();
   const gitDir = (await git(['rev-parse', '--absolute-git-dir'])).out;
   const merging = !!gitDir && fs.existsSync(path.join(gitDir, 'MERGE_HEAD'));
   const conflicts = merging ? (await git(['diff', '--name-only', '--diff-filter=U'])).out.split('\n').filter(Boolean) : [];
@@ -591,12 +668,12 @@ async function branchState() {
     }
   }
   const branches = [...names.values()].sort((a, b) => (a.name === BASE_BRANCH ? -1 : b.name === BASE_BRANCH ? 1 : b.date - a.date));
-  return { current: cur, base: BASE_BRANCH, branches, dirty: status.length, dirtyFiles: status.slice(0, 20), merging, mergingFrom, conflicts, hasOrigin, upstream, ahead, behind, toCommit: toCommit.length };
+  return { current: cur, base: BASE_BRANCH, branches, dirty: status.length, dirtyFiles: status.slice(0, 20), merging, mergingFrom, conflicts, hasOrigin, upstream, ahead, behind, toCommit: toCommitFiles.length, toCommitFiles: toCommitFiles.slice(0, 100) };
 }
 // Nút Push tự commit trước: chỉ các thay đổi của quyển báo cáo và Studio (final-report/) cùng
 // skill/lệnh dùng chung trong .claude/. File khác trong repo (code hệ thống, settings.local.json) không đụng tới.
 const COMMIT_PATHS = [MARKER_PATH, '.claude/skills', '.claude/commands', '.claude/settings.json'];
-async function commitCandidates() {
+async function commitStatus() {
   const r = await git(['status', '--porcelain', '-z', '-uall', '--', ...COMMIT_PATHS]);
   const out = [];
   const parts = r.raw.split('\0').filter(Boolean);
@@ -608,9 +685,12 @@ async function commitCandidates() {
       const abs = path.join(REPO_ROOT, file);
       if (fs.lstatSync(abs).isSymbolicLink() && !fs.realpathSync(abs).startsWith(REPO_ROOT + path.sep)) continue;
     } catch { /* file đã xoá: vẫn commit việc xoá */ }
-    out.push(file);
+    out.push({ file, code: code.trim() || 'M' });
   }
   return out;
+}
+async function commitCandidates() {
+  return (await commitStatus()).map((x) => x.file);
 }
 function commitMessage(files) {
   const rel = files.map((f) => f.replace(/^final-report\/bao-cao\//, '').replace(/^final-report\//, ''));
@@ -621,8 +701,9 @@ function commitMessage(files) {
   const more = files.length > list.length ? ` và ${files.length - list.length} file khác` : '';
   return `docs(${scope}): cập nhật ${shown}${more}`;
 }
-async function autoCommit() {
-  const files = await commitCandidates();
+async function autoCommit(only) {
+  const candidates = await commitCandidates();
+  const files = only ? candidates.filter((f) => only.includes(f)) : candidates;
   if (!files.length) return { committed: 0 };
   const add = await git(['add', '-A', '--', ...files]);
   if (add.code !== 0) return { error: `git add lỗi: ${add.err || add.out}` };
@@ -633,13 +714,13 @@ async function autoCommit() {
 }
 
 // Bấm Push: tự commit rồi đẩy nhánh hiện tại lên origin (không bao giờ force). Lần đầu thì đặt upstream.
-async function pushBranch() {
-  if (chat) return { ok: false, error: 'Claude đang chạy, chờ xong rồi hãy push.' };
+async function pushBranch(files) {
+  if (chat) return { ok: false, error: 'Agent đang chạy, chờ xong rồi hãy push.' };
   const st = await branchState();
   if (st.current === '(detached)') return { ok: false, error: 'Đang không ở nhánh nào, không push được.' };
   if (!st.hasOrigin) return { ok: false, error: 'Repo chưa có remote origin.' };
   if (st.merging) return { ok: false, error: 'Đang merge dở, giải xong conflict và commit trước khi push.' };
-  const cm = await autoCommit();
+  const cm = await autoCommit(files);
   if (cm.error) { broadcast('git', await branchState()); return { ok: false, error: cm.error }; }
   const before = await branchState();
   const r = await git(['push', '--porcelain', '-u', 'origin', `HEAD:refs/heads/${st.current}`]);
@@ -731,7 +812,7 @@ const alwaysAllow = new Set();
 const permKey = (tool, input) => (tool === 'Bash' ? `Bash:${input?.command || ''}` : tool);
 const label = (agent) => (agent === 'omp' ? 'omp' : 'Claude');
 
-function startChat(res, { prompt, session, agent = DEFAULT_AGENT, files = [], purpose = '' }) {
+function startChat(res, { prompt, session, agent = DEFAULT_AGENT, files = [], purpose = '', model = '' }) {
   if (chat) {
     res.writeHead(409, { 'content-type': 'application/json' });
     res.end(JSON.stringify({ error: `${label(chat.agent)} đang trả lời tin trước, hãy chờ hoặc bấm Dừng.` }));
@@ -744,17 +825,17 @@ function startChat(res, { prompt, session, agent = DEFAULT_AGENT, files = [], pu
   chat = { agent: use, pending: new Map(), child: null };
   broadcast('chat', { running: true, agent: use });
   if (use === 'omp') {
-    startOmpChat(res, { prompt, session, files, purpose }).catch((e) => {
+    startOmpChat(res, { prompt, session, files, purpose, model }).catch((e) => {
       if (!res.writableEnded) res.write(JSON.stringify({ type: 'studio_end', code: -1, stderr: String(e?.stack || e) }) + '\n');
       res.end();
       chat = null;
       broadcast('chat', { running: false });
     });
-  } else startClaudeChat(res, { prompt, session, files, purpose });
+  } else startClaudeChat(res, { prompt, session, files, purpose, model });
 }
 
 // Claude Code: claude -p nói stream-json hai chiều; dòng CLI chuyển thẳng cho giao diện.
-function startClaudeChat(res, { prompt, session, files, purpose }) {
+function startClaudeChat(res, { prompt, session, files, purpose, model }) {
   const cliArgs = [
     '-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose', '--include-partial-messages',
     '--permission-mode', PERMISSION_MODE,
@@ -764,6 +845,7 @@ function startClaudeChat(res, { prompt, session, files, purpose }) {
     '--add-dir', REPORT_DIR, UPLOAD_DIR,
   ];
   if (ALLOWED_TOOLS.length) cliArgs.push('--allowedTools', ...ALLOWED_TOOLS);
+  if (model) cliArgs.push('--model', model);
   if (session) cliArgs.push('--resume', session);
 
   const child = spawn('claude', cliArgs, { cwd: REPO_ROOT, env: process.env });
@@ -820,14 +902,17 @@ function startClaudeChat(res, { prompt, session, files, purpose }) {
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
-      if (line) onLine(line);
+      if (!line) continue;
+      let o;
+      try { o = JSON.parse(line); } catch { continue; }
+      onLine(o);
     }
   });
   let err = '';
   child.stderr.on('data', (d) => { err += d; });
   child.on('error', (e) => { err += e.message; });
   child.on('close', (code, signal) => {
-    if (buf.trim()) onLine(buf.trim());
+    if (buf.trim()) { try { onLine(JSON.parse(buf.trim())); } catch { /* dòng dở */ } }
     out({ type: 'studio_end', code, signal, stderr: err.slice(-2000) });
     res.end();
     chat = null;
@@ -836,17 +921,16 @@ function startClaudeChat(res, { prompt, session, files, purpose }) {
   res.on('close', () => { /* trình duyệt đóng: vẫn để claude chạy hết để không mất sửa đổi dở */ });
 }
 
-// omp: `omp -p --mode json` in sự kiện NDJSON một chiều. Dịch sang đúng dạng dòng mà giao diện
-// đang hiểu (system/stream_event/assistant/user/result) để không phải viết thêm bộ vẽ thứ hai.
+// omp: `omp --mode rpc` nói JSONL hai chiều. Dịch sự kiện sang đúng dạng dòng giao diện đang hiểu
+// (system/stream_event/assistant/user/result); hộp thoại xin quyền thành thẻ studio_permission.
 function ompResultText(r) {
   if (typeof r === 'string') return r;
   if (Array.isArray(r)) return ompResultText({ content: r });
   if (Array.isArray(r?.content)) return r.content.filter((x) => x.type === 'text').map((x) => x.text).join('\n');
   return r ? JSON.stringify(r) : '';
 }
-// Quyền cho omp: CLI chạy không tương tác nên không hỏi được giữa lượt như claude -p.
-// Lượt nào cũng chỉ một lần: nếu cần quyền mà ARGS chưa cho, omp tự từ chối tool đó và trả lời tiếp.
-async function startOmpChat(res, { prompt, session, files, purpose }) {
+const OMP_TOOL_NAMES = { bash: 'Bash', edit: 'Edit', write: 'Write', read: 'Read', grep: 'Grep', glob: 'Glob', find: 'Glob', eval: 'Bash' };
+async function startOmpChat(res, { prompt, session, files, purpose, model }) {
   const sessionId = session || crypto.randomUUID();
   const refs = [];
   for (const f of files) {
@@ -858,30 +942,85 @@ async function startOmpChat(res, { prompt, session, files, purpose }) {
   const text = session ? prompt : `${await contextBlock(purpose || purposeFrom(prompt))}\n\n${prompt}`;
   const full = [refs.join('\n'), text].filter(Boolean).join('\n\n');
 
-  const cliArgs = ['-p', '--mode', 'json'];
+  const cliArgs = ['--mode', 'rpc'];
   if (session) cliArgs.push('--resume', session);
   else cliArgs.push('--session-id', sessionId);
-  cliArgs.push(...OMP_ARGS, '--append-system-prompt', SYSTEM_NOTE, '--', full);
-  // shortcut: prompt đi qua argv để không phải chờ stdin; tin nhắn khổng lồ (>~100KB) có thể vượt ARG_MAX.
+  if (model) cliArgs.push('--model', model);
+  cliArgs.push(...OMP_ARGS, '--append-system-prompt', SYSTEM_NOTE);
 
-  // stdin phải là /dev/null: omp -p chờ đọc hết stdin khi nó là pipe (không phải TTY) rồi mới chạy.
-  const child = spawn('omp', cliArgs, { cwd: REPO_ROOT, env: process.env, stdio: ['ignore', 'pipe', 'pipe'] });
-  Object.assign(chat, { child, session: session || sessionId, pending: new Map(), agent: 'omp' });
+  const child = spawn('omp', cliArgs, { cwd: REPO_ROOT, env: process.env, stdio: ['pipe', 'pipe', 'pipe'] });
+  const pending = new Map();
+  Object.assign(chat, { child, session: session || sessionId, pending, agent: 'omp' });
   broadcast('chat', { running: true, agent: 'omp' });
 
   const out = (o) => { if (!res.writableEnded) res.write(JSON.stringify(o) + '\n'); };
+  const toCli = (o) => { if (child.stdin.writable) child.stdin.write(JSON.stringify(o) + '\n'); };
   out({ type: 'system', subtype: 'init', session_id: sessionId });
 
-  let textOpen = false, thinkOpen = false;
+  let textOpen = false, thinkOpen = false, resultSent = false;
   const endText = () => { if (textOpen) { out({ type: 'stream_event', event: { type: 'content_block_stop' } }); textOpen = false; } };
   const endThink = () => { if (thinkOpen) { out({ type: 'stream_event', event: { type: 'content_block_stop' } }); thinkOpen = false; } };
   const ensureText = () => { endThink(); if (!textOpen) { out({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'text' } } }); textOpen = true; } };
   const ensureThink = () => { endText(); if (!thinkOpen) { out({ type: 'stream_event', event: { type: 'content_block_start', content_block: { type: 'thinking' } } }); thinkOpen = true; } };
   let startedAt = Date.now();
+  const finish = (err) => {
+    if (resultSent) return;
+    resultSent = true;
+    endText(); endThink();
+    out({ type: 'result', subtype: err ? 'error' : 'success', is_error: !!err, result: err || '', session_id: chat?.session, duration_ms: Date.now() - startedAt, total_cost_usd: chat?.cost });
+    setTimeout(() => { if (!child.stdin.destroyed) child.stdin.end(); }, 200);
+  };
 
-  const onLine = (line) => {
-    let o;
-    try { o = JSON.parse(line); } catch { return; }
+  // Tiêu đề thẻ quyền: "Allow tool: bash\nCommand: …" (hoặc File: …).
+  const parseApproval = (o) => {
+    const title = String(o.title || '');
+    const m = /^Allow tool:\s*([^\n]+)/.exec(title);
+    if (!m) return null;
+    const rawTool = m[1].trim();
+    const detail = title.split('\n').slice(1).join('\n').trim();
+    const options = (Array.isArray(o.options) ? o.options : []).map(String);
+    const approve = options.find((x) => /^(Approve|Allow|Cho phép)$/i.test(x.trim()))
+      || options.find((x) => /^(Approve|Allow|Cho phép)/i.test(x.trim()) && !/(session|Always|luôn)/i.test(x))
+      || options.find((x) => /^(Approve|Allow|Cho phép)/i.test(x.trim())) || '';
+    const always = options.find((x) => /(session|Always|luôn)/i.test(x) && /(Approve|Allow|cho phép)/i.test(x)) || '';
+    const deny = options.find((x) => /^(Deny|Từ chối|Cancel|Huỷ)/i.test(x.trim())) || options[options.length - 1] || '';
+    const command = (/^Command:\s*([\s\S]+)$/m.exec(detail) || [])[1];
+    return { tool: OMP_TOOL_NAMES[rawTool.toLowerCase()] || rawTool, detail, approve, always, deny, input: command ? { command: command.trim() } : {} };
+  };
+  const reply = (p, behavior, always) => {
+    const value = behavior === 'allow' ? (always ? p.always || p.approve : p.approve) : p.deny;
+    toCli(value ? { type: 'extension_ui_response', id: p.uiId, value } : { type: 'extension_ui_response', id: p.uiId, cancelled: true });
+  };
+  chat.decide = (id, behavior, always) => {
+    const p = pending.get(id);
+    if (!p) return false;
+    pending.delete(id);
+    if (behavior === 'allow' && always) alwaysAllow.add(permKey(p.tool, p.input));
+    reply(p, behavior, always);
+    out({ type: 'studio_permission_resolved', id, behavior, always: !!always });
+    return true;
+  };
+
+  const onLine = (o) => {
+    if (o.type === 'ready') { toCli({ id: 'studio-prompt', type: 'prompt', message: full }); return; }
+    if (o.type === 'extension_ui_request') {
+      if (o.method === 'select') {
+        const p = parseApproval(o);
+        if (!p) { toCli({ type: 'extension_ui_response', id: o.id, cancelled: true }); return; }
+        p.uiId = o.id;
+        if (alwaysAllow.has(permKey(p.tool, p.input))) {
+          toCli({ type: 'extension_ui_response', id: o.id, value: p.approve });
+          out({ type: 'studio_permission_auto', tool_name: p.tool, input: p.input });
+          return;
+        }
+        pending.set(o.id, p);
+        out({ type: 'studio_permission', id: o.id, tool_name: p.tool, input: p.input, description: p.detail, agent: 'omp' });
+        return;
+      }
+      // hộp thoại khác của extension không có UI trong Studio: huỷ để lượt không bị treo
+      if (['confirm', 'input', 'editor', 'form', 'ask'].includes(o.method)) toCli({ type: 'extension_ui_response', id: o.id, cancelled: true });
+      return;
+    }
     const usageCost = o.message?.usage?.cost?.total;
     if (usageCost != null && chat) chat.cost = usageCost;
     if (o.type === 'message_update') {
@@ -898,10 +1037,9 @@ async function startOmpChat(res, { prompt, session, files, purpose }) {
       startedAt = Date.now();
     } else if (o.type === 'notice' && o.level === 'error') {
       out({ type: 'result', subtype: 'error', is_error: true, result: o.message || 'omp báo lỗi', session_id: chat?.session, duration_ms: Date.now() - startedAt, total_cost_usd: chat?.cost });
-    } else if (o.type === 'agent_end') {
-      endText(); endThink();
-      const err = o.isTerminal === false && o.error ? o.error : '';
-      out({ type: 'result', subtype: err ? 'error' : 'success', is_error: !!err, result: err, session_id: chat?.session, duration_ms: Date.now() - startedAt, total_cost_usd: chat?.cost });
+    } else if (o.type === 'agent_end' && o.isTerminal !== false) {
+      const last = Array.isArray(o.messages) ? [...o.messages].reverse().find((m) => m.role === 'assistant') : null;
+      finish(o.error || (last?.stopReason === 'error' ? (last.errorMessage || 'Lỗi từ nhà cung cấp mô hình') : ''));
     }
   };
 
@@ -912,14 +1050,17 @@ async function startOmpChat(res, { prompt, session, files, purpose }) {
     while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim();
       buf = buf.slice(i + 1);
-      if (line) onLine(line);
+      if (!line) continue;
+      let o;
+      try { o = JSON.parse(line); } catch { continue; }
+      onLine(o);
     }
   });
   let err = '';
   child.stderr.on('data', (d) => { err += d; });
   child.on('error', (e) => { err += e.message; });
   child.on('close', (code, signal) => {
-    if (buf.trim()) onLine(buf.trim());
+    if (buf.trim()) { try { onLine(JSON.parse(buf.trim())); } catch { /* dòng dở */ } }
     endText(); endThink();
     // cảnh báo MCP hỏng không phải lỗi của lượt chạy, đừng đẩy lên khung chat
     const stderr = err.split('\n').filter((l) => l && !/^Warning: MCP server /.test(l)).join('\n');
@@ -1018,6 +1159,7 @@ async function readBody(req, max = 20 * 1024 * 1024) {
 }
 
 const json = (res, code, obj) => { res.writeHead(code, { 'content-type': 'application/json' }); res.end(JSON.stringify(obj)); };
+const readJsonBody = async (req) => { const t = await readBody(req); return t.trim() ? JSON.parse(t) : {}; };
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://localhost');
@@ -1040,6 +1182,24 @@ const server = http.createServer(async (req, res) => {
       return json(res, 200, { source: await locate(String(text || '')) });
     }
     if (p === '/api/sessions') return json(res, 200, { sessions: await listSessions() });
+    if (p === '/api/models') {
+      const agent = url.searchParams.get('agent') === 'omp' ? 'omp' : 'claude';
+      return json(res, 200, { agent, models: agent === 'omp' ? await ompModels() : claudeModels() });
+    }
+    if (p === '/api/session/rename' && req.method === 'POST') {
+      const b = await readJsonBody(req);
+      const id = String(b.session || '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return json(res, 400, { ok: false, error: 'session id không hợp lệ' });
+      const r = await renameSession(id, b.title);
+      return json(res, r.ok ? 200 : 400, r);
+    }
+    if (p === '/api/session/delete' && req.method === 'POST') {
+      const b = await readJsonBody(req);
+      const id = String(b.session || '');
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return json(res, 400, { ok: false, error: 'session id không hợp lệ' });
+      const r = await deleteSession(id);
+      return json(res, r.ok ? 200 : 400, r);
+    }
     if (p.startsWith('/api/img/')) {
       const img = images.get(p.slice('/api/img/'.length));
       if (!img) { res.writeHead(404); res.end(); return; }
@@ -1048,6 +1208,26 @@ const server = http.createServer(async (req, res) => {
       return;
     }
     if (p === '/api/git') return json(res, 200, await branchState());
+    if (p === '/api/git/diff') {
+      const file = String(url.searchParams.get('file') || '');
+      const st = (await commitStatus()).find((x) => x.file === file);
+      if (!st) return json(res, 404, { error: 'File không nằm trong danh sách commit của Studio.' });
+      let patch = '', binary = false, isNew = false;
+      if (st.code === '??') {
+        isNew = true;
+        try {
+          const buf = await fsp.readFile(path.join(REPO_ROOT, file));
+          binary = buf.includes(0);
+          if (!binary) patch = buf.toString('utf8').slice(0, 120000);
+        } catch { /* vừa bị xoá */ }
+      } else {
+        let d = await git(['diff', '--no-color', '-U3', '--', file]);
+        if (!d.out) d = await git(['diff', '--cached', '--no-color', '-U3', '--', file]);
+        patch = d.out.slice(0, 200000);
+        binary = /^Binary files .* differ$/m.test(patch);
+      }
+      return json(res, 200, { file, status: st.code, isNew, binary, patch });
+    }
     if (p === '/api/git/switch' && req.method === 'POST') {
       const { name, create } = JSON.parse(await readBody(req));
       const r = await switchBranch(String(name || ''), !!create);
@@ -1059,7 +1239,9 @@ const server = http.createServer(async (req, res) => {
       return json(res, r.ok || r.conflict ? 200 : 400, r);
     }
     if (p === '/api/git/push' && req.method === 'POST') {
-      const r = await pushBranch();
+      const b = await readJsonBody(req);
+      const files = Array.isArray(b.files) ? b.files.map(String) : null;
+      const r = await pushBranch(files);
       return json(res, r.ok ? 200 : 400, r);
     }
     if (p === '/api/git/merge-abort' && req.method === 'POST') {
@@ -1093,7 +1275,9 @@ const server = http.createServer(async (req, res) => {
       if (!String(body.prompt || '').trim() && !(body.files || []).length) return json(res, 400, { error: 'tin nhắn trống' });
       const session = String(body.session || '').trim();
       if (session && !/^[0-9a-f-]{36}$/i.test(session)) return json(res, 400, { error: 'session id không hợp lệ' });
-      return startChat(res, { prompt: String(body.prompt || ''), session, agent: String(body.agent || '').trim(), files: Array.isArray(body.files) ? body.files : [], purpose: String(body.purpose || '').trim().slice(0, 300) });
+      const model = String(body.model || '').trim();
+      if (model && !/^[\w.:@\/+-]{1,120}$/.test(model)) return json(res, 400, { error: 'model không hợp lệ' });
+      return startChat(res, { prompt: String(body.prompt || ''), session, agent: String(body.agent || '').trim(), model, files: Array.isArray(body.files) ? body.files : [], purpose: String(body.purpose || '').trim().slice(0, 300) });
     }
     if (p === '/api/permission' && req.method === 'POST') {
       const { id, behavior, always } = JSON.parse(await readBody(req));

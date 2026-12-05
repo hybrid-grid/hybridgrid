@@ -273,12 +273,13 @@ export class Thread {
     this.endText();
     const card = el('div', 'perm');
     const [verb, target] = toolTitle(info.tool_name, info.input || {});
+    const isBash = String(info.tool_name).toLowerCase() === 'bash';
     const head = el('div', 'perm-head');
-    head.append(el('span', 'perm-icon', '⚠'), el('span', null, `Claude muốn dùng ${info.tool_name === 'Bash' ? 'lệnh shell' : info.tool_name.replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '')}`));
+    head.append(el('span', 'perm-icon', '⚠'), el('span', null, `${info.agent === 'omp' ? 'omp' : 'Claude'} muốn dùng ${isBash ? 'lệnh shell' : String(info.tool_name).replace(/^mcp__[^_]+(?:_[^_]+)*?__/, '')}`));
     card.append(head);
     const desc = info.description || [verb, target].filter(Boolean).join(' ');
     if (desc) card.append(el('div', 'perm-desc', desc));
-    card.append(toolDetail(info.tool_name, info.input || {}));
+    if (info.input && Object.keys(info.input).length) card.append(toolDetail(info.tool_name, info.input));
     const row = el('div', 'perm-actions');
     const deny = el('button', 'perm-deny', 'Từ chối');
     const always = el('button', 'perm-always', info.tool_name === 'Bash' ? 'Luôn cho phép lệnh này' : 'Luôn cho phép công cụ này');

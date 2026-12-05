@@ -206,17 +206,38 @@ function showBuild(b) {
   if (b.status === 'building') els.buildInfo.textContent = b.reason || '';
   else if (b.finishedAt) els.buildInfo.textContent = `${(b.durationMs / 1000).toFixed(1)} s · ${new Date(b.finishedAt).toLocaleTimeString('vi-VN')}`;
   else els.buildInfo.textContent = '';
-  if (b.status === 'error') {
-    const errs = (b.errors || []).filter((l) => !/^warning/.test(l));
-    els.buildErrors.hidden = false;
-    els.buildErrors.textContent = errs.join('\n') + (b.log ? '\n\n' + b.log : '');
-  } else {
-    els.buildErrors.hidden = true;
-  }
+  if (b.status === 'error') renderBuildErrors(b);
+  else els.buildErrors.hidden = true;
   buildingNow = b.status === 'building';
   if (b.status === 'error') aiEditPending = false;
   updateGlow();
   if (b.status !== 'building' && b.version) loadPdf(b.version);
+}
+function renderBuildErrors(b) {
+  els.buildErrors.hidden = false;
+  els.buildErrors.replaceChildren();
+  const items = (b.items || []).filter((x) => x && x.message);
+  els.buildErrors.append(mk('div', 'be-head', `Lỗi build${items.length ? ` · ${items.length}` : ''}`));
+  for (const it of items.length ? items : [{ file: '', line: 0, message: 'Build lỗi, xem log bên dưới' }]) {
+    const row = mk('button', 'be-item');
+    row.append(mk('span', 'be-loc', it.file ? `${it.file}:${it.line}` : 'build'));
+    row.append(mk('span', 'be-msg', it.message));
+    row.title = 'Đưa lỗi này vào ô nhắn để nhờ agent sửa';
+    row.onclick = () => {
+      const text = `Sửa lỗi build: ${it.file ? `${it.file}:${it.line}` : it.message}`;
+      if (running) { thread.system(text); return; }
+      els.input.value = text;
+      autosize();
+      els.input.focus();
+    };
+    els.buildErrors.append(row);
+  }
+  if (b.log) {
+    const det = mk('details');
+    det.append(mk('summary', null, 'Xem log đầy đủ'));
+    det.append(mk('pre', 'be-log', b.log));
+    els.buildErrors.append(det);
+  }
 }
 const serverEvents = new EventSource('/events');
 serverEvents.addEventListener('build', (e) => showBuild(JSON.parse(e.data)));
@@ -545,7 +566,7 @@ async function send() {
   try {
     res = await fetch('/api/chat', {
       method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ prompt, session: currentSession, agent: currentAgent, purpose, files: files.map((f) => ({ path: f.path, name: f.name, type: f.mime })) }),
+      body: JSON.stringify({ prompt, session: currentSession, agent: currentAgent, model: currentModel || undefined, purpose, files: files.map((f) => ({ path: f.path, name: f.name, type: f.mime })) }),
     });
   } catch (e) { thread.error(String(e)); setRunning(false); return; }
   if (!res.ok) { thread.error((await res.json().catch(() => ({}))).error || res.statusText); setRunning(false); return; }
@@ -579,9 +600,10 @@ function autosize() {
 }
 els.input.addEventListener('input', autosize);
 els.send.onclick = send;
-els.stop.onclick = () => fetch('/api/chat/stop', { method: 'POST' });
+function stopChat() { fetch('/api/chat/stop', { method: 'POST' }); }
+els.stop.onclick = stopChat;
 els.input.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
+  if (e.key === 'Enter' && !e.shiftKey && !e.isComposing && !e.metaKey && !e.ctrlKey) { e.preventDefault(); send(); }
 });
 
 async function loadHistory() {
@@ -603,12 +625,20 @@ $('new-session').onclick = () => { if (running) return; setSession(''); loadHist
 // ================================================================ phím tắt, chia khung
 window.addEventListener('keydown', (e) => {
   const typing = ['INPUT', 'TEXTAREA'].includes(document.activeElement?.tagName);
+  if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
+    e.preventDefault();
+    if (!running) { els.input.focus(); send(); }
+    return;
+  }
+  if (e.key === 'Escape') {
+    if (running) { stopChat(); return; }
+    if (openPop) { closePop(); return; }
+    if (regionMode) { setRegionMode(false); return; }
+  }
   if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'l') {
     if (addCurrentSelection()) e.preventDefault();
   } else if (!typing && e.key.toLowerCase() === 'r' && !e.metaKey && !e.ctrlKey) {
     setRegionMode(!regionMode);
-  } else if (e.key === 'Escape' && regionMode) {
-    setRegionMode(false);
   }
 });
 
@@ -681,8 +711,20 @@ function togglePop(btn, menu, onOpen) {
   closePop();
   const r = btn.getBoundingClientRect();
   menu.hidden = false;
+  const spaceBelow = window.innerHeight - r.bottom - 8;
+  const spaceAbove = r.top - 8;
+  // menu mở từ đáy màn hình (model) phải neo đáy vào nút để nội dung tải xong vẫn không tràn xuống
+  const openAbove = spaceBelow < 280 && spaceAbove > spaceBelow;
   menu.style.left = `${Math.max(8, Math.min(r.left, window.innerWidth - menu.offsetWidth - 8))}px`;
-  menu.style.top = `${r.bottom + 6}px`;
+  menu.style.maxHeight = `${Math.max(140, openAbove ? spaceAbove : spaceBelow)}px`;
+  menu.classList.toggle('above', openAbove);
+  if (openAbove) {
+    menu.style.top = 'auto';
+    menu.style.bottom = `${window.innerHeight - r.top + 6}px`;
+  } else {
+    menu.style.bottom = 'auto';
+    menu.style.top = `${r.bottom + 6}px`;
+  }
   btn.classList.add('open');
   openPop = { btn, menu };
   onOpen?.();
@@ -733,25 +775,116 @@ function renderPush(g) {
   if (other > 0) lines.push(`${other} file khác trong repo (ngoài báo cáo) không được commit`);
   btn.title = lines.join('\n');
 }
-$('push-btn').onclick = async () => {
+// ---------- push: xem diff, chọn file, rồi commit + push
+let pushFiles = [];
+let pushSel = new Set();
+const pushStatus = (code) => (code === '??' ? 'A' : code || 'M');
+function renderPushMenu() {
   const g = gitState;
   if (!g) return;
-  if (running) { thread.error('Claude đang chạy, chờ xong rồi hãy push.'); return; }
-  if (g.upstream && !g.ahead && !g.behind && !g.toCommit) { thread.system(`Nhánh ${g.current} đã đồng bộ với ${g.upstream}, không có gì để push.`); return; }
-  const btn = $('push-btn');
-  btn.classList.add('busy'); btn.disabled = true;
+  $('push-branch').textContent = g.current;
+  const files = g.toCommitFiles || [];
+  if (files.length !== pushFiles.length || files.some((f, i) => f.file !== (pushFiles[i] || {}).file)) {
+    pushFiles = files.slice();
+    pushSel = new Set(files.map((f) => f.file));
+  }
+  const sub = [g.upstream ? `${g.ahead} commit chưa push` : 'nhánh chưa có trên origin'];
+  if (g.behind) sub.push(`${g.behind} commit trên origin chưa merge`);
+  if (g.dirty > files.length) sub.push(`${g.dirty - files.length} file ngoài báo cáo không đụng tới`);
+  $('push-sub').textContent = sub.join(' · ');
+  const box = $('push-files');
+  box.replaceChildren();
+  if (!files.length) box.append(mk('div', 'pop-empty', 'Không có file nào trong báo cáo/Studio cần commit.'));
+  for (const f of files) {
+    const row = mk('div', 'push-file');
+    const cb = document.createElement('input');
+    cb.type = 'checkbox';
+    cb.checked = pushSel.has(f.file);
+    cb.onchange = () => { if (cb.checked) pushSel.add(f.file); else pushSel.delete(f.file); renderPushMenu(); };
+    const st = mk('span', `st ${pushStatus(f.code)}`, pushStatus(f.code));
+    const p = mk('button', 'path', f.file);
+    p.type = 'button';
+    p.title = f.file;
+    p.onclick = () => showPushDiff(f.file);
+    row.append(cb, st, p);
+    box.append(row);
+  }
+  $('push-all').checked = files.length > 0 && pushSel.size === files.length;
+  updatePushGo();
+}
+function updatePushGo() {
+  const g = gitState;
+  const btn = $('push-go');
+  const n = pushSel.size;
+  const fresh = !!g && !g.upstream;
+  if (n) btn.textContent = `Commit & Push (${n})`;
+  else if (g?.ahead) btn.textContent = `Push ${g.ahead} commit`;
+  else if (fresh) btn.textContent = 'Push nhánh mới';
+  else btn.textContent = 'Push';
+  const nothing = !n && !(g?.ahead) && !fresh;
+  btn.disabled = nothing;
+  const notes = [];
+  if (n) notes.push(`commit ${n} file đã chọn`);
+  if (pushFiles.length > n) notes.push(`bỏ ${pushFiles.length - n} file`);
+  if (g?.behind) notes.push(`${g.behind} commit chưa merge về`);
+  if (nothing) notes.push(g?.upstream ? `đã đồng bộ với ${g.upstream}` : 'không có gì để push');
+  $('push-note').textContent = notes.join(' · ');
+}
+async function showPushDiff(file) {
+  const pre = $('push-diff');
+  pre.textContent = 'Đang tải diff…';
   try {
-    const r = await fetch('/api/git/push', { method: 'POST' }).then((x) => x.json());
+    const r = await fetch(`/api/git/diff?file=${encodeURIComponent(file)}`).then((x) => x.json());
+    if (r.error) { pre.textContent = r.error; return; }
+    if (r.binary) { pre.textContent = 'File nhị phân — không hiển thị diff.'; return; }
+    if (!r.patch.trim()) { pre.textContent = '(không có thay đổi nội dung)'; return; }
+    pre.replaceChildren();
+    for (const line of r.patch.split('\n')) {
+      const cls = line.startsWith('@@') ? 'hunk'
+        : line.startsWith('+') && !line.startsWith('+++') ? 'add'
+          : line.startsWith('-') && !line.startsWith('---') ? 'del' : '';
+      pre.append(mk('span', cls, line));
+    }
+  } catch (e) { pre.textContent = String(e); }
+}
+$('push-btn').onclick = async () => {
+  if (running) { thread.error('Agent đang chạy, chờ xong rồi hãy push.'); return; }
+  await refreshGit();
+  const g = gitState;
+  if (!g || !g.hasOrigin || g.current === '(detached)') return;
+  togglePop($('push-btn'), $('push-menu'), () => {
+    pushFiles = [];
+    pushSel = new Set();
+    renderPushMenu();
+    if (pushFiles[0]) showPushDiff(pushFiles[0].file);
+  });
+};
+$('push-all').onchange = () => {
+  pushSel = new Set($('push-all').checked ? pushFiles.map((f) => f.file) : []);
+  renderPushMenu();
+};
+$('push-go').onclick = async () => {
+  const g = gitState;
+  if (!g) return;
+  const files = [...pushSel];
+  const btn = $('push-go');
+  btn.disabled = true;
+  try {
+    const r = await fetch('/api/git/push', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ files }),
+    }).then((x) => x.json());
+    closePop();
     await refreshGit();
     if (r.ok) {
       thread.divider(`Đã push ${r.branch} lên origin${r.pushed ? ` (${r.pushed} commit)` : ''}`);
-      if (r.committed) thread.system(`Đã tự commit ${r.committed} file: “${r.message}”`);
-      if (r.dirty) thread.system(`Còn ${r.dirty} file ngoài báo cáo chưa commit, không nằm trong lần push này.`);
+      if (r.committed) thread.system(`Đã commit ${r.committed} file: “${r.message}”`);
+      if (r.dirty) thread.system(`Còn ${r.dirty} file chưa commit (không chọn hoặc ngoài báo cáo).`);
     } else {
       thread.error(r.error || 'Push không thành công.');
-      if (r.rejected && confirm(`origin/${g.current} có commit mới. Merge về nhánh ${g.current} ngay bây giờ?\nNếu có conflict, Claude sẽ được nhờ giải.`)) doMerge(g.current, true);
+      if (r.rejected && confirm(`origin/${g.current} có commit mới. Merge về nhánh ${g.current} ngay bây giờ?\nNếu có conflict, agent sẽ được nhờ giải.`)) doMerge(g.current, true);
     }
-  } finally { btn.classList.remove('busy'); btn.disabled = false; }
+  } finally { btn.disabled = false; }
 };
 async function refreshGit() { try { showGit(await fetch('/api/git').then((r) => r.json())); } catch { /* bỏ qua */ } }
 function renderBranchMenu() {
@@ -868,11 +1001,57 @@ async function loadSessions() {
   try { sessionsCache = (await fetch('/api/sessions').then((r) => r.json())).sessions || []; } catch { sessionsCache = []; }
   return sessionsCache;
 }
+function popRow(cls = 'pop-item') {
+  const d = mk('div', cls);
+  d.tabIndex = 0;
+  d.setAttribute('role', 'button');
+  d.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); d.click(); } });
+  return d;
+}
+function sessionActions(x) {
+  const acts = mk('div', 'acts');
+  const ren = mk('button', 'act');
+  ren.type = 'button';
+  ren.title = 'Đổi tên';
+  ren.innerHTML = '<svg class="ic"><use href="#i-pencil"/></svg>';
+  ren.onclick = async (e) => {
+    e.stopPropagation();
+    const name = prompt('Tên mới cho cuộc trò chuyện:', (x.title || x.first || '').split('\n')[0].slice(0, 120));
+    if (name == null || !name.trim()) return;
+    const r = await fetch('/api/session/rename', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session: x.id, title: name.trim() }),
+    }).then((v) => v.json());
+    if (!r.ok) { thread.error(r.error || 'Không đổi tên được.'); return; }
+    await loadSessions();
+    if (x.id === currentSession) setSession(x.id, r.title);
+    renderSessionMenu();
+  };
+  const del = mk('button', 'act danger');
+  del.type = 'button';
+  del.title = 'Xoá (đổi tên file, có thể khôi phục)';
+  del.innerHTML = '<svg class="ic"><use href="#i-trash"/></svg>';
+  del.onclick = async (e) => {
+    e.stopPropagation();
+    const label = (x.title || x.first || x.id).split('\n')[0];
+    if (!confirm(`Xoá cuộc trò chuyện "${label}"?\nFile session được đổi tên chứ không xoá hẳn, có thể khôi phục lại.`)) return;
+    const r = await fetch('/api/session/delete', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ session: x.id }),
+    }).then((v) => v.json());
+    if (!r.ok) { thread.error(r.error || 'Không xoá được.'); return; }
+    if (x.id === currentSession) { setSession(''); loadHistory(); }
+    await loadSessions();
+    renderSessionMenu();
+  };
+  acts.append(ren, del);
+  return acts;
+}
 function renderSessionMenu() {
   const q = $('session-search').value.trim().toLowerCase();
   const list = $('session-list');
   list.innerHTML = '';
-  const newItem = mk('button', 'pop-item' + (!currentSession ? ' current' : ''));
+  const newItem = popRow('pop-item' + (!currentSession ? ' current' : ''));
   newItem.append(icon('i-plus'));
   const nm = mk('div', 'main');
   nm.append(mk('div', 'name', 'Cuộc trò chuyện mới'));
@@ -880,7 +1059,7 @@ function renderSessionMenu() {
   newItem.onclick = () => pickSession('');
   if (!q) list.append(newItem);
   if (/^[0-9a-f-]{36}$/i.test(q) && !sessionsCache.some((x) => x.id === q)) {
-    const it = mk('button', 'pop-item');
+    const it = popRow();
     it.append(icon('i-chat'));
     const m = mk('div', 'main');
     m.append(mk('div', 'name', `Mở session ${q.slice(0, 8)}…`), mk('div', 'sub', q));
@@ -891,7 +1070,7 @@ function renderSessionMenu() {
   const items = sessionsCache.filter((x) => !q || [x.title, x.first, x.last, x.id, x.branch].join(' ').toLowerCase().includes(q));
   if (!items.length && q) list.append(mk('div', 'pop-empty', 'Không có cuộc trò chuyện khớp.'));
   for (const x of items) {
-    const it = mk('button', 'pop-item' + (x.id === currentSession ? ' current' : ''));
+    const it = popRow('pop-item' + (x.id === currentSession ? ' current' : ''));
     it.append(x.id === currentSession ? icon('i-check') : icon('i-chat'));
     const main = mk('div', 'main');
     const row = mk('div', 'row');
@@ -905,7 +1084,7 @@ function renderSessionMenu() {
     if (x.title && x.first) { sn.append(mk('span', 'lbl', 'Mở đầu: '), document.createTextNode(x.first.split('\n')[0])); }
     if (last) { if (sn.childNodes.length) sn.append(document.createElement('br')); sn.append(mk('span', 'lbl', 'Gần nhất: '), document.createTextNode(last.split('\n')[0])); }
     if (sn.childNodes.length) main.append(sn);
-    it.append(main);
+    it.append(main, sessionActions(x));
     it.title = x.id;
     it.onclick = () => pickSession(x.id, x.agent);
     list.append(it);
@@ -914,7 +1093,7 @@ function renderSessionMenu() {
 function pickSession(id, agent) {
   closePop();
   if (running) { thread.error(`${agentLabel()} đang chạy, chờ xong rồi hãy đổi cuộc trò chuyện.`); return; }
-  if (agent && agent !== currentAgent) { currentAgent = agent; localStorage.setItem(AGENT_KEY, agent); syncAgentSelect(); }
+  if (agent && agent !== currentAgent) { currentAgent = agent; localStorage.setItem(AGENT_KEY, agent); syncAgentSelect(); applyAgentModel(); }
   setSession(id);
   loadHistory();
 }
@@ -928,9 +1107,86 @@ function switchAgent(agent) {
   currentAgent = agent;
   localStorage.setItem(AGENT_KEY, agent);
   syncAgentSelect();
+  applyAgentModel();
   setSession(localStorage.getItem(`${SESSION_KEY}.${agent}`) || '');
   loadHistory();
 }
+// ---------- chọn model cho lượt tiếp theo
+const MODEL_KEY = 'studio.model';
+let currentModel = '';
+let modelList = null;
+let modelAgent = '';
+const modelFor = (agent) => localStorage.getItem(`${MODEL_KEY}.${agent}`) || '';
+function modelLabel(value) {
+  if (!value) return 'Model mặc định';
+  const hit = (modelList || []).find((m) => m.value === value);
+  return hit ? hit.label : String(value).split('/').pop();
+}
+function updateModelChip() {
+  $('model-label').textContent = modelLabel(currentModel);
+  $('model-btn').title = currentModel
+    ? `Model ${currentModel} — áp dụng cho lượt tiếp theo`
+    : 'Model mặc định của agent (bấm để chọn)';
+}
+function applyAgentModel() {
+  currentModel = modelFor(currentAgent);
+  modelList = null;
+  modelAgent = '';
+  updateModelChip();
+}
+async function loadModels(agent) {
+  modelAgent = agent;
+  modelList = null;
+  try { modelList = (await fetch(`/api/models?agent=${agent}`).then((r) => r.json())).models || []; } catch { modelList = []; }
+}
+function pickModel(value) {
+  currentModel = value;
+  if (value) localStorage.setItem(`${MODEL_KEY}.${currentAgent}`, value);
+  else localStorage.removeItem(`${MODEL_KEY}.${currentAgent}`);
+  updateModelChip();
+  closePop();
+}
+function renderModelMenu() {
+  const q = $('model-search').value.trim().toLowerCase();
+  const list = $('model-list');
+  list.replaceChildren();
+  const def = mk('button', 'pop-item' + (currentModel ? '' : ' current'));
+  def.append(icon('i-check'));
+  const dmain = mk('div', 'main');
+  dmain.append(mk('div', 'name', 'Model mặc định'), mk('div', 'sub', currentAgent === 'omp' ? 'Theo cấu hình omp' : 'Theo cấu hình Claude Code'));
+  def.append(dmain);
+  def.onclick = () => pickModel('');
+  if (!q) list.append(def);
+  if (!modelList) { list.append(mk('div', 'pop-empty', 'Đang tải danh sách model…')); return; }
+  const items = modelList.filter((m) => !q || `${m.label} ${m.value}`.toLowerCase().includes(q));
+  if (!items.length) { list.append(mk('div', 'pop-empty', 'Không có model khớp.')); return; }
+  for (const m of items.slice(0, 100)) {
+    const it = mk('button', 'pop-item' + (m.value === currentModel ? ' current' : ''));
+    it.append(icon(m.value === currentModel ? 'i-check' : 'i-model'));
+    const main = mk('div', 'main');
+    main.append(mk('div', 'name', m.label), mk('div', 'sub', m.value));
+    it.append(main);
+    it.onclick = () => pickModel(m.value);
+    list.append(it);
+  }
+  if (items.length > 100) list.append(mk('div', 'pop-empty', `… và ${items.length - 100} model nữa, gõ để lọc`));
+}
+$('model-btn').onclick = () => {
+  togglePop($('model-btn'), $('model-menu'), async () => {
+    $('model-search').value = '';
+    renderModelMenu();
+    if (!modelList || modelAgent !== currentAgent) {
+      await loadModels(currentAgent);
+      if (openPop?.menu === $('model-menu')) renderModelMenu();
+    }
+    $('model-search').focus();
+  });
+};
+$('model-search').addEventListener('input', renderModelMenu);
+$('model-search').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') $('model-list').querySelector('.pop-item')?.click();
+});
+
 $('session-btn').onclick = () => togglePop($('session-btn'), $('session-menu'), async () => {
   $('session-search').value = '';
   renderSessionMenu();
@@ -960,6 +1216,7 @@ const initial = params.get('session') || localStorage.getItem(`${SESSION_KEY}.${
 await loadSessions();
 const known = initial && sessionsCache.find((x) => x.id === initial);
 if (known && known.agent) currentAgent = known.agent;
+applyAgentModel();
 syncAgentSelect();
 setSession(initial);
 loadHistory();

@@ -419,3 +419,62 @@ button.stop span { width: 10px; height: 10px; background: #fff; border-radius: 2
   .chg::before, .chg::after, #viewer-wrap::after { animation: none !important; }
   .chg::before { transform: scaleX(0); }
 }
+
+/* ---------- chọn model ---------- */
+.model-btn { max-width: 180px; padding: 0 8px; color: var(--muted); font-size: 12px; }
+.model-btn #model-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.model-btn:hover { color: var(--text-2); }
+
+/* ---------- hành động trong danh sách session ---------- */
+.pop-item .acts { display: flex; gap: 2px; margin-left: 4px; opacity: 0; flex-shrink: 0; align-self: center; }
+.pop-item:hover .acts, .pop-item.current .acts, .pop-item .acts:focus-within { opacity: 1; }
+.pop-item .act { border: 0; background: none; color: var(--muted); width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; padding: 0; }
+.pop-item .act:hover { background: var(--bg-3); color: var(--text); }
+.pop-item .act.danger:hover { color: var(--err); background: #fbefed; }
+
+/* ---------- push + diff ---------- */
+.push-pop { width: 680px; }
+.push-body { display: flex; height: min(430px, 60vh); border-top: 1px solid var(--line); }
+.push-side { width: 270px; flex-shrink: 0; border-right: 1px solid var(--line); display: flex; flex-direction: column; min-height: 0; }
+.push-all { display: flex; align-items: center; gap: 7px; padding: 7px 10px; font-size: 12px; color: var(--muted); border-bottom: 1px solid var(--line); flex-shrink: 0; }
+#push-files { overflow: auto; padding: 4px; flex: 1; }
+.push-file { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 6px; min-width: 0; }
+.push-file:hover { background: var(--bg-2); }
+.push-file .st { font: 10.5px var(--mono); color: var(--muted); border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; flex-shrink: 0; min-width: 20px; text-align: center; }
+.push-file .st.M, .push-file .st.R { color: var(--warn); border-color: #e7d7b0; }
+.push-file .st.A { color: var(--ok); border-color: #cfe0d3; }
+.push-file .st.D { color: var(--err); border-color: #f0d2ce; }
+.push-file .path { flex: 1; min-width: 0; border: 0; background: none; padding: 0; text-align: left; font: 12px var(--mono); color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.push-file .path:hover { color: var(--text); text-decoration: underline; }
+.push-diff { flex: 1; margin: 0; padding: 10px 12px; overflow: auto; font: 11.5px/1.5 var(--mono); white-space: pre; color: var(--text-2); background: var(--bg); }
+.push-diff span { display: block; }
+.push-diff .add { background: #e9f3ec; color: #2c6640; }
+.push-diff .del { background: #fbeceb; color: #8f2a22; }
+.push-diff .hunk { color: var(--accent); }
+.push-foot { display: flex; align-items: center; gap: 8px; }
+#push-go.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+#push-go.primary:hover { background: var(--accent-hover); }
+#push-note { font-size: 12px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* ---------- lỗi build bấm được ---------- */
+#build-errors { white-space: normal; font: 12.5px var(--sans); }
+#build-errors .be-head { font-weight: 600; margin-bottom: 4px; }
+#build-errors .be-item { display: flex; gap: 8px; align-items: baseline; width: 100%; text-align: left; border: 0; background: none; color: inherit; padding: 2px 0; cursor: pointer; font: inherit; }
+#build-errors .be-item:hover .be-msg { text-decoration: underline; }
+#build-errors .be-loc { font: 11.5px var(--mono); flex-shrink: 0; opacity: .85; }
+#build-errors .be-msg { overflow-wrap: anywhere; }
+#build-errors details { margin-top: 4px; }
+#build-errors summary { cursor: pointer; font-size: 12px; opacity: .8; }
+#build-errors .be-log { white-space: pre-wrap; font: 11.5px/1.45 var(--mono); margin: 4px 0 0; max-height: 120px; overflow: auto; }
+
+/* mô tả thẻ quyền của omp: tiêu đề nhiều dòng "Allow tool: …\nCommand: …" */
+.perm-desc { white-space: pre-wrap; font: 12.5px/1.55 var(--mono); background: var(--bg-2); border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px; }
+
+/* menu model mở từ đáy khung chat: co theo chiều cao màn hình, danh sách tự cuộn */
+#model-menu { display: flex; flex-direction: column; max-height: calc(100vh - 16px); }
+#model-menu .pop-list { flex: 1 1 auto; min-height: 0; }
+
+/* menu mở lên trên: neo đáy, nội dung co giãn theo chiều cao còn lại */
+.popover.above { transform-origin: bottom left; }
+#session-menu { display: flex; flex-direction: column; }
+#session-menu .pop-list { flex: 1 1 auto; min-height: 0; }
