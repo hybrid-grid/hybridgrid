@@ -171,17 +171,19 @@ function renderPuml(abs) {
     });
   });
 }
+// Chỉ dòng @startuml thật mới tính là sơ đồ; comment trong file include cũng nhắc tới nó.
+const hasDiagram = (text) => /^\s*@startuml\b/m.test(text);
 async function pumlTargets(rel) {
   const abs = path.join(REPORT_DIR, rel);
   let text = '';
   try { text = await fsp.readFile(abs, 'utf8'); } catch { return []; } // file vừa bị xoá
-  if (/@startuml/.test(text)) return [abs];
+  if (hasDiagram(text)) return [abs];
   const dir = path.dirname(abs);
   const all = [];
   for (const f of await fsp.readdir(dir)) {
     if (!f.endsWith('.puml')) continue;
     const t = await fsp.readFile(path.join(dir, f), 'utf8').catch(() => '');
-    if (/@startuml/.test(t)) all.push(path.join(dir, f));
+    if (hasDiagram(t)) all.push(path.join(dir, f));
   }
   return all;
 }
@@ -209,7 +211,10 @@ async function renderStalePumls() {
       if (!e.name.endsWith('.puml')) continue;
       const out = abs.replace(/\.puml$/, '.tex');
       const [a, b] = await Promise.all([fsp.stat(abs), fsp.stat(out).catch(() => null)]);
-      if (!b || b.mtimeMs < a.mtimeMs) stale.push(path.relative(REPORT_DIR, abs));
+      if (b && b.mtimeMs >= a.mtimeMs) continue;
+      // file include (vp-style.puml) không sinh .tex: chỉ dịch khi chính nó là sơ đồ
+      if (!hasDiagram(await fsp.readFile(abs, 'utf8').catch(() => ''))) continue;
+      stale.push(path.relative(REPORT_DIR, abs));
     }
   };
   await walk(REPORT_DIR);
