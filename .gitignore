@@ -108,3 +108,6 @@ test/stress/docker-compose-exp.yml
 
 # Local build output markers
 /.hg-outputs
+
+# Agent worktrees (created by subagents; 224 MB, never tracked)
+.claude/worktrees/

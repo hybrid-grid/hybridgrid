@@ -117,5 +117,6 @@ Sơ đồ UML (use case, tuần tự, lớp, hoạt động, trạng thái, thà
    \end{figure}
    ```
 4. Studio tự dịch `.puml` thành `.tex` (TikZ) cạnh nó mỗi khi lưu rồi build lại PDF. Ngoài Studio thì dịch tay: `java -jar final-report/studio/vendor/plantuml.jar -charset UTF-8 -failfast2 -tlatex:nopreamble hinh/uml/<ten>.puml`. Commit cả `.puml` lẫn `.tex` (Overleaf không chạy được PlantUML).
+   - `vp-style.puml` và `vp-erd.puml` là file dùng chung, không có dòng `@startuml` nên **không** sinh `.tex`; sửa chúng thì Studio dịch lại mọi sơ đồ trong thư mục, nên chỉ commit hai file đó. Cần Java 17+; lần đầu Studio tự tải `vendor/plantuml.jar` (~26 MB, đã ignore).
 5. Lỗi cú pháp hiện ở thanh lỗi build của Studio dạng "sai cú pháp ở dòng N". Mẫu tham khảo: `hinh/uml/luong-bien-dich.puml` (sơ đồ tuần tự).
 6. Sơ đồ phải khớp code thật: đọc mã nguồn (`internal/`, `cmd/`, `proto/`) trước khi vẽ, không vẽ thành phần hay luồng mà code không có.
